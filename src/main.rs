@@ -915,11 +915,11 @@ fn main() {
         let theme_json = include_str!("../themes/picoforge-zinc.json");
         if let Ok(theme_set) = serde_json::from_str::<ThemeSet>(theme_json) {
             let second_theme = theme_set.themes.into_iter().nth(1);
-            if let Some(config) = second_theme {
-                if config.mode == ThemeMode::Dark {
-                    let config = Rc::new(config);
-                    Theme::update(cx, |theme| theme.apply_config(&config));
-                }
+            if let Some(config) = second_theme
+                && config.mode == ThemeMode::Dark
+            {
+                let config = Rc::new(config);
+                Theme::update(cx, |theme| theme.apply_config(&config));
             }
         }
 
