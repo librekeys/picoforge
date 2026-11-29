@@ -35,7 +35,7 @@ bip39 = "3"           # For rendering the FIDO seed backup as a 24-word mnemonic
 
 # For Application UI:
 gpui-kit = "=0.9.0"
-rust-embed = "8.13"
+rust-embed = "8.14"
 
 [profile.dev]
 incremental = true  # Compile your binary in smaller steps.
