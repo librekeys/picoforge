@@ -72,7 +72,7 @@
 //!
 //! ### Prerequisites
 //!
-//! - **Rust toolchain** (edition 2024, Rust 1.85 or newer)
+//! - **Rust toolchain** (edition 2024, Rust 1.98 or newer)
 //! - **Linux**: `pcscd` daemon running (`sudo systemctl start pcscd`)
 //! - **NixOS**: Use `nix develop` for a complete development environment
 //!
@@ -979,6 +979,7 @@ fn main() {
             view
         })
         .expect("failed to open PicoForge window");
+        log::info!("PicoForge window opened");
 
         // Quit the application when the window is closed (specifically needed for macOS)
         #[cfg(target_os = "macos")]

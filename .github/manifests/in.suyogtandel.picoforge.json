@@ -51,7 +51,7 @@
             "name": "picoforge",
             "buildsystem": "simple",
             "build-commands": [
-                "cargo build --release --manifest-path Cargo.toml",
+                "cargo build --locked --release --manifest-path Cargo.toml",
                 "install -Dm755 target/release/picoforge /app/bin/picoforge",
                 "install -Dm644 static/appIcons/in.suyogtandel.picoforge.svg /app/share/icons/hicolor/scalable/apps/in.suyogtandel.picoforge.svg",
                 "install -Dm644 data/in.suyogtandel.picoforge.desktop /app/share/applications/in.suyogtandel.picoforge.desktop",

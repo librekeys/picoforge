@@ -23,48 +23,21 @@ Welcome to the official installation guide for PicoForge. This document will hel
 
 ## macOS
 
-> [!WARNING]
-> The macOS version of this application is tested rarely, while it does work fine, it might have some bugs that I have not experienced, feel free to report it on issues.
-> 
-> If you are a developer or user who can assist with testing and debugging on macOS, contributions are highly appreciated. Please check the Issues tab or join our Discord server.
+1. Download the DMG for your Mac: `arm64` for Apple Silicon or `x86_64` for Intel.
+2. Open the DMG and drag `picoforge.app` to Applications.
+3. Open PicoForge from Applications.
 
-#### Setup Instructions:
+The release app has an ad-hoc signature that seals the complete application
+bundle. It is not signed with an Apple Developer ID or notarized, so macOS can
+ask you to approve the first launch. After attempting to open it, use
+**System Settings > Privacy & Security > Open Anyway**, then confirm **Open**.
+Subsequent launches use the saved exception. See
+[Apple's instructions](https://support.apple.com/en-us/102445).
 
-- Download the application from the [Latest Releases](https://github.com/librekeys/picoforge/releases/latest).
-- No additional driver setup is usually required as the PC/SC framework is built into macOS.
-  
-> [!IMPORTANT]
-> Note on Security: Picoforge images are currently unsigned. You will need to manually authorize the application to run.
-
-1. Download the App: Get the latest version from the Releases Page.
-
-  + Apple Silicon (M1/M2/M3): Download the arm64 version for native performance.
-  + Intel Macs: Download the x64 version.
-
-2. Authorization (Apple Silicon): Since the app is unsigned, choose one of the following methods to get it running on Apple Silicon:
-
-#### Option A: The "Rosetta" Path (Easiest)
-
-If you prefer a GUI approach, you can run the Intel version via translation.
-
-+ Download the x64 image (e.g., picoforge_0.3.1_x64.dmg).
-+ Open the file. If prompted, agree to install Rosetta.
-+ Go to System Settings > Privacy & Security.
-+ Scroll down to the Security section and click "Open Anyway" for Picoforge.
-
-#### Option B: The "Terminal" Path (Recommended for Performance)
-
-Use this to run the native arm64 version by stripping the "quarantine" flag.
-
-+ Download and extract the arm64 zip file to find picoforge.app.
-+ Open your Terminal and navigate to the folder containing the app.
-+ Run the following command to clear the extended attributes:
- 
-```
-xattr -cr picoforge.app
-```
-
- + Right-click (or Control-click) the app and select Open.
+A "damaged" error is not the expected first-launch prompt. Report it with the
+release version and Mac architecture. Release packaging verifies the signature
+again after copying the app out of its DMG; removing quarantine attributes is
+not part of installation.
 
 ## Linux
 

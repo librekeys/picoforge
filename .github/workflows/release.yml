@@ -8,13 +8,49 @@ on:
     types:
       - completed
 
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-stable
+  cancel-in-progress: false
+
 jobs:
-  build-and-release:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    permissions:
-      contents: write
-      issues: write
-      pull-requests: write
+  prepare:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - name: Identify release source
+        id: source
+        run: |
+          python3 - <<'PYTHON'
+          import os, subprocess, tomllib
+          with open("Cargo.toml", "rb") as manifest:
+              version = tomllib.load(manifest)["package"]["version"]
+          sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          tag = f"refs/tags/v{version}"
+          if subprocess.run(["git", "show-ref", "--verify", "--quiet", tag]).returncode == 0:
+              tagged = subprocess.check_output(["git", "rev-parse", f"{tag}^{{commit}}"], text=True).strip()
+              if tagged != sha:
+                  raise SystemExit(f"v{version} already points to another commit; bump the version before publishing")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"sha={sha}", file=output)
+              print(f"version={version}", file=output)
+          PYTHON
+
+  build:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -22,8 +58,10 @@ jobs:
           # MacOS Builds:
           - platform: "macos-latest"
             args: "--target aarch64-apple-darwin"
-          - platform: "macos-latest"
+            target: "aarch64-apple-darwin"
+          - platform: "macos-15-intel"
             args: "--target x86_64-apple-darwin"
+            target: "x86_64-apple-darwin"
 
           # Linux AppImage Builds (via container):
           - platform: "ubuntu-latest"
@@ -50,24 +88,29 @@ jobs:
           # Windows Builds:
           - platform: "windows-latest"
             args: "--target x86_64-pc-windows-msvc"
+            target: "x86_64-pc-windows-msvc"
           - platform: "windows-latest"
             args: "--target i686-pc-windows-msvc"
+            target: "i686-pc-windows-msvc"
           - platform: "windows-latest"
             args: "--target aarch64-pc-windows-msvc"
+            target: "aarch64-pc-windows-msvc"
 
     runs-on: ${{ matrix.platform }}
+    env:
+      version: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.sha }}
 
-      - name: Install Rust stable
+      - name: Install pinned Rust toolchain
         if: runner.os != 'Linux'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: >
-            ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' ||
-            matrix.platform == 'windows-latest' && 'x86_64-pc-windows-msvc,i686-pc-windows-msvc,aarch64-pc-windows-msvc' || '' }}
+        shell: bash
+        run: |
+          rustup show
+          rustup target add ${{ matrix.target }}
 
       - name: Cache Cargo registry and target
         if: runner.os != 'Linux'
@@ -75,28 +118,23 @@ jobs:
         with:
           key: ${{ matrix.platform }}-${{ matrix.args }}
 
-      - name: Extract version from Cargo.toml
-        id: get_version
-        shell: bash
-        run: |
-          cargo_file="Cargo.toml"
-          version=$(grep -m 1 '^version' "$cargo_file" | sed -E 's/.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/')
-          echo "Version found: $version"
-          echo "version=$version" >> $GITHUB_ENV
-
       - name: Install cargo-packager
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-packager
+          tool: cargo-packager@0.11.8
 
       - name: Build Binary
         if: runner.os != 'Linux'
-        run: cargo build --release ${{ matrix.args }}
+        run: cargo build --locked --release ${{ matrix.args }}
 
-      - name: Build and Package
-        if: runner.os != 'Linux'
+      - name: Package Windows app
+        if: runner.os == 'Windows'
         run: cargo packager --release ${{ matrix.args }}
+
+      - name: Package and validate macOS app
+        if: runner.os == 'macOS'
+        run: .github/scripts/package_macos.sh ${{ matrix.target }}
 
       - name: Build AppImage
         if: matrix.build_type == 'appimage'
@@ -122,40 +160,65 @@ jobs:
           chmod +x .github/scripts/build_flatpak.sh
           ./.github/scripts/build_flatpak.sh ${{ matrix.platform }}
 
-      - name: Upload Release Assets
+      - name: Collect and verify release assets
+        shell: bash
+        env:
+          BUILD_TYPE: ${{ matrix.build_type }}
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          shopt -s nullglob
+          mkdir -p dist
+          case "$BUILD_TYPE" in
+            appimage) assets=(target/release/picoforge_"$version"_*.AppImage target/release/picoforge_"$version"_*.appimage);;
+            flatpak) assets=(picoforge_"$version"_*.flatpak);;
+            *)
+              if [[ "$RUNNER_OS" == macOS ]]; then
+                assets=(target/"$BUILD_TARGET"/release/picoforge_"$version"_*.dmg)
+              else
+                assets=(target/"$BUILD_TARGET"/release/*"$version"*.msi target/"$BUILD_TARGET"/release/*"$version"*-setup.exe)
+              fi;;
+          esac
+          test "${#assets[@]}" -gt 0
+          for asset in "${assets[@]}"; do test -s "$asset"; cp "$asset" dist/; done
+          if [[ "$BUILD_TYPE" == appimage ]]; then
+            updates=(target/release/picoforge_"$version"_*.zsync)
+            if [[ "${#updates[@]}" -gt 0 ]]; then cp "${updates[@]}" dist/; fi
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.platform }}-${{ matrix.target || matrix.appimage_variant || matrix.build_type }}
+          path: dist/*
+          archive: true
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Publish verified release assets
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v${{ env.version }}
-          name: "PicoForge-v${{ env.version }}"
+          tag_name: v${{ needs.prepare.outputs.version }}
+          target_commitish: ${{ needs.prepare.outputs.sha }}
+          name: "PicoForge-v${{ needs.prepare.outputs.version }}"
           body: |
             > [!WARNING]
             > This is a Beta release and thus can have some bugs, report them using github issues.
 
-            #### Check the Installation guide for the Application on the wiki: https://github.com/librekeys/picoforge/wiki/Installation
+            Installation guide: https://github.com/librekeys/picoforge/wiki/Installation
           prerelease: false
-          files: |
-            *.flatpak
-            target/release/*.appimage
-            target/release/*.AppImage
-            target/release/*.zsync
-            target/release/*.msi
-            target/release/*.dmg
-            target/release/*.app
-            target/x86_64-apple-darwin/release/*.dmg
-            target/aarch64-apple-darwin/release/*.dmg
-            target/x86_64-apple-darwin/release/*.app
-            target/aarch64-apple-darwin/release/*.app
-            target/x86_64-pc-windows-msvc/release/*.msi
-            target/x86_64-pc-windows-msvc/release/*-setup.exe
-            target/i686-pc-windows-msvc/release/*.msi
-            target/i686-pc-windows-msvc/release/*-setup.exe
-            target/aarch64-pc-windows-msvc/release/*.msi
-            target/aarch64-pc-windows-msvc/release/*-setup.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          fail_on_unmatched_files: true
+          files: dist/*
 
   sync-spec:
-    needs: build-and-release
+    needs: [prepare, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -167,6 +230,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.sha }}
       - name: Sync Spec Version & Tag
         run: |
           chmod +x .github/scripts/sync_spec_version.sh
@@ -174,7 +238,7 @@ jobs:
             --security-opt label=disable \
             -v "$PWD":/workspace \
             -w /workspace \
-            -e GITHUB_TOKEN=$GITHUB_TOKEN \
-            -e GITHUB_REPOSITORY=$GITHUB_REPOSITORY \
+            -e GITHUB_TOKEN \
+            -e GITHUB_REPOSITORY \
             fedora:latest \
             /workspace/.github/scripts/sync_spec_version.sh

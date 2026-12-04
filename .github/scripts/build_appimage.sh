@@ -68,7 +68,7 @@ setup_update_info() {
 
 build_release() {
     echo "Building release binary with Cargo..."
-    cargo build --release
+    cargo build --release --locked
 }
 
 verify_assets() {
