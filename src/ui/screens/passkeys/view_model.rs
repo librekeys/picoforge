@@ -798,14 +798,14 @@ impl PasskeysViewModel {
                     let start = std::time::Instant::now();
                     while start.elapsed().as_secs() < 15 {
                         std::thread::sleep(std::time::Duration::from_millis(200));
-                        if !DeviceRepo::check_hid_available_blocking() {
+                        if !DeviceRepo::check_fido_available_blocking() {
                             break;
                         }
                     }
 
                     while start.elapsed().as_secs() < 15 {
                         std::thread::sleep(std::time::Duration::from_millis(500));
-                        if DeviceRepo::check_hid_available_blocking() {
+                        if DeviceRepo::check_fido_available_blocking() {
                             return true;
                         }
                     }

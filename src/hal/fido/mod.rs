@@ -11,38 +11,19 @@
 //!
 //! # Architecture
 //!
-//! Communication flows top-down:
+//! High-level operations use `CtapTransport::with` to select RS-Key CCID first,
+//! then keep one PC/SC transaction for the complete PIN/MSE operation. Firmware
+//! without a CCID CTAP binding uses HID. Transport selection happens before any
+//! command; failures never replay a command on the other transport.
 //!
-//! ```text
-//!  io::read_device_details()
-//!       │
-//!       ▼
-//!  fido::read_device_details()     ← this file
-//!       │
-//!       ▼
-//!  HidTransport::open()            ← transport/fido.rs
-//!       │
-//!       ▼
-//!  USB HID (CTAPHID protocol)
-//! ```
-//!
-//! [`constants`] contains the shared CTAP2 enums and protocol constants. Some
-//! local vendor schemas and CBOR keys remain next to the code that uses them;
-//! add reusable CTAP2 command, sub-command, or key definitions there.
-//!
-//! [`ops`] implements the [`FidoOperations`] trait on [`HidTransport`],
-//! owning the raw byte-level exchange: channel ID negotiation, packet
-//! framing (init + continuation packets), PIN token acquisition, ECDH key
-//! agreement, and CBOR serialization.
-//!
-//! This module contains the public functions called from [`super::io`].
-//! Each function opens an [`HidTransport`], performs the CTAP2 operation,
-//! and parses the CBOR response into the structs defined in [`super::types`].
+//! [`ops`] implements [`FidoOperations`] over [`CtapIo`], sharing PIN exchange,
+//! credential management and CBOR encoding between the two bindings. Device
+//! discovery combines CCID identities with supported HID authenticator AAGUIDs.
 //!
 //! # Vendor extensions
 //!
 //! Pico-fido firmware exposes vendor-specific CTAP commands (`0xC1`, `0xC2`)
-//! for hardware configuration and device details. RS-Key uses CTAPHID `0x41`
+//! for hardware configuration and device details. RS-Key uses CTAP `0x41`
 //! for config reads/writes, audit, backup, soft lock, organization attestation,
 //! and LED operations. Pico-fido legacy hardware-config support is version- or
 //! probe-gated; RS-Key's `0x41` path is separate from that legacy path.
@@ -60,7 +41,10 @@ pub mod audit;
 pub mod backup;
 pub mod constants;
 pub mod ops;
-use crate::hal::transport::fido::{CTAPHID_CBOR, HidTransport};
+use crate::hal::transport::{
+    ctap::{CtapIo, CtapTransport},
+    fido::{CTAPHID_CBOR, HidTransport},
+};
 
 use crate::{
     error::PFError,
@@ -125,18 +109,18 @@ const RSKEY_OPT_LED_STEADY: u16 = 0x08;
 pub(crate) fn get_fido_info() -> Result<FidoDeviceInfo, String> {
     log::info!("Reading FIDO device info via custom GetInfo...");
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+        let info_payload = [CtapCommand::GetInfo as u8];
+        let info_response = transport
+            .send_cbor(CTAPHID_CBOR, &info_payload)
+            .map_err(|e| format!("GetInfo CTAP command failed: {}", e))?;
 
-    let info_payload = [CtapCommand::GetInfo as u8];
-    let info_response = transport
-        .send_cbor(CTAPHID_CBOR, &info_payload)
-        .map_err(|e| format!("GetInfo CTAP command failed: {}", e))?;
+        let info_value: Value = from_slice(&info_response)
+            .map_err(|e| format!("Failed to parse GetInfo CBOR: {}", e))?;
 
-    let info_value: Value =
-        from_slice(&info_response).map_err(|e| format!("Failed to parse GetInfo CBOR: {}", e))?;
-
-    parse_fido_get_info(&info_value)
+        parse_fido_get_info(&info_value)
+    })
+    .map_err(|e| e.to_string())?
 }
 
 fn format_firmware_version(raw: i128) -> String {
@@ -437,10 +421,7 @@ pub(crate) fn change_fido_pin(
 ) -> Result<String, String> {
     log::info!("Starting change_fido_pin (custom implementation)...");
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-
-    match current_pin {
+    CtapTransport::with(|transport| match current_pin {
         Some(old) => {
             transport
                 .change_pin(&old, &new_pin)
@@ -451,7 +432,8 @@ pub(crate) fn change_fido_pin(
             transport.set_pin(&new_pin).map_err(|e| e.to_string())?;
             Ok("PIN Set Successfully".into())
         }
-    }
+    })
+    .map_err(|e| e.to_string())?
 }
 
 pub(crate) fn set_min_pin_length(
@@ -461,8 +443,8 @@ pub(crate) fn set_min_pin_length(
     log::info!("Starting set_min_pin_length (custom implementation)...");
 
     // 1. Open custom HidTransport
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+
 
     // 2. Obtain PIN token using the custom implementation
     let pin_token = transport
@@ -490,108 +472,109 @@ pub(crate) fn set_min_pin_length(
         "Minimum PIN length successfully set to {}",
         min_pin_length
     ))
+    }).map_err(|e| e.to_string())?
 }
 
 pub(crate) fn get_credentials(pin: String) -> Result<Vec<StoredCredential>, String> {
     log::info!("Listing FIDO credentials via custom implementation...");
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+        let rps = transport
+            .credential_management_enumerate_rps(&pin)
+            .map_err(|e| format!("Failed to enumerate Relying Parties: {}", e))?;
 
-    let rps = transport
-        .credential_management_enumerate_rps(&pin)
-        .map_err(|e| format!("Failed to enumerate Relying Parties: {}", e))?;
+        let mut all_credentials = Vec::new();
 
-    let mut all_credentials = Vec::new();
-
-    for rp_res in rps {
-        let rp_id = if let Value::Map(m) = &rp_res.rp {
-            match m.get(&Value::Text("id".into())) {
-                Some(Value::Text(s)) => s.clone(),
-                _ => "Unknown".to_string(),
-            }
-        } else {
-            "Unknown".to_string()
-        };
-
-        let rp_name = if let Value::Map(m) = &rp_res.rp {
-            match m.get(&Value::Text("name".into())) {
-                Some(Value::Text(s)) => s.clone(),
-                _ => rp_id.clone(),
-            }
-        } else {
-            rp_id.clone()
-        };
-
-        log::debug!("Enumerating credentials for RP: {}", rp_id);
-
-        let creds = transport
-            .credential_management_enumerate_credentials(&pin, &rp_res.rp_id_hash)
-            .map_err(|e| format!("Failed to enumerate credentials for RP {}: {}", rp_id, e))?;
-
-        for cred in creds {
-            let mut stored_cred = StoredCredential {
-                credential_id: "".to_string(),
-                rp_id: rp_id.clone(),
-                rp_name: rp_name.clone(),
-                user_name: "".to_string(),
-                user_display_name: "".to_string(),
-                user_id: "".to_string(),
+        for rp_res in rps {
+            let rp_id = if let Value::Map(m) = &rp_res.rp {
+                match m.get(&Value::Text("id".into())) {
+                    Some(Value::Text(s)) => s.clone(),
+                    _ => "Unknown".to_string(),
+                }
+            } else {
+                "Unknown".to_string()
             };
 
-            // Parse User Map
-            if let Value::Map(m) = &cred.user {
-                if let Some(Value::Text(s)) = m.get(&Value::Text("name".into())) {
-                    stored_cred.user_name = s.clone();
+            let rp_name = if let Value::Map(m) = &rp_res.rp {
+                match m.get(&Value::Text("name".into())) {
+                    Some(Value::Text(s)) => s.clone(),
+                    _ => rp_id.clone(),
                 }
-                if let Some(Value::Text(s)) = m.get(&Value::Text("displayName".into())) {
-                    stored_cred.user_display_name = s.clone();
-                }
-                if let Some(Value::Bytes(b)) = m.get(&Value::Text("id".into())) {
-                    stored_cred.user_id = hex::encode(b);
-                }
-            }
+            } else {
+                rp_id.clone()
+            };
 
-            // Parse Credential ID Descriptor
-            if let Value::Map(m) = &cred.credential_id
-                && let Some(Value::Bytes(b)) = m.get(&Value::Text("id".into()))
-            {
-                stored_cred.credential_id = hex::encode(b);
-            }
+            log::debug!("Enumerating credentials for RP: {}", rp_id);
 
-            all_credentials.push(stored_cred);
+            let creds = transport
+                .credential_management_enumerate_credentials(&pin, &rp_res.rp_id_hash)
+                .map_err(|e| format!("Failed to enumerate credentials for RP {}: {}", rp_id, e))?;
+
+            for cred in creds {
+                let mut stored_cred = StoredCredential {
+                    credential_id: "".to_string(),
+                    rp_id: rp_id.clone(),
+                    rp_name: rp_name.clone(),
+                    user_name: "".to_string(),
+                    user_display_name: "".to_string(),
+                    user_id: "".to_string(),
+                };
+
+                // Parse User Map
+                if let Value::Map(m) = &cred.user {
+                    if let Some(Value::Text(s)) = m.get(&Value::Text("name".into())) {
+                        stored_cred.user_name = s.clone();
+                    }
+                    if let Some(Value::Text(s)) = m.get(&Value::Text("displayName".into())) {
+                        stored_cred.user_display_name = s.clone();
+                    }
+                    if let Some(Value::Bytes(b)) = m.get(&Value::Text("id".into())) {
+                        stored_cred.user_id = hex::encode(b);
+                    }
+                }
+
+                // Parse Credential ID Descriptor
+                if let Value::Map(m) = &cred.credential_id
+                    && let Some(Value::Bytes(b)) = m.get(&Value::Text("id".into()))
+                {
+                    stored_cred.credential_id = hex::encode(b);
+                }
+
+                all_credentials.push(stored_cred);
+            }
         }
-    }
 
-    Ok(all_credentials)
+        Ok(all_credentials)
+    })
+    .map_err(|e| e.to_string())?
 }
 
 pub(crate) fn delete_credential(pin: String, credential_id_hex: String) -> Result<String, String> {
     log::info!("Deleting FIDO credential via custom implementation...");
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+        let cred_id_bytes = hex::decode(&credential_id_hex)
+            .map_err(|_| "Invalid Credential ID Hex string".to_string())?;
 
-    let cred_id_bytes = hex::decode(&credential_id_hex)
-        .map_err(|_| "Invalid Credential ID Hex string".to_string())?;
+        // Create PublicKeyCredentialDescriptor map: { "type": "public-key", "id": <bytes> }
+        let mut descriptor = BTreeMap::new();
+        descriptor.insert(Value::Text("type".into()), Value::Text("public-key".into()));
+        descriptor.insert(Value::Text("id".into()), Value::Bytes(cred_id_bytes));
 
-    // Create PublicKeyCredentialDescriptor map: { "type": "public-key", "id": <bytes> }
-    let mut descriptor = BTreeMap::new();
-    descriptor.insert(Value::Text("type".into()), Value::Text("public-key".into()));
-    descriptor.insert(Value::Text("id".into()), Value::Bytes(cred_id_bytes));
+        transport
+            .credential_management_delete_credential(&pin, Value::Map(descriptor))
+            .map_err(|e| format!("Failed to delete credential: {}", e))?;
 
-    transport
-        .credential_management_delete_credential(&pin, Value::Map(descriptor))
-        .map_err(|e| format!("Failed to delete credential: {}", e))?;
-
-    Ok("Credential deleted successfully".into())
+        Ok("Credential deleted successfully".into())
+    })
+    .map_err(|e| e.to_string())?
 }
 
 pub(crate) fn reset_device() -> Result<String, String> {
     log::info!("Starting FIDO authenticatorReset...");
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+
 
     transport.reset().map_err(|e| {
         let error_text = e.to_string();
@@ -605,6 +588,7 @@ pub(crate) fn reset_device() -> Result<String, String> {
     })?;
 
     Ok("Device has been factory reset. All credentials and PIN have been erased.".to_string())
+    }).map_err(|e| e.to_string())?
 }
 
 // Custom Fido functions ( works only with pico-fido firmware )
@@ -619,7 +603,7 @@ pub(crate) struct ManagementInfo {
 }
 
 pub(crate) fn read_rskey_management_info(
-    transport: &HidTransport,
+    transport: &impl CtapIo,
 ) -> Result<ManagementInfo, PFError> {
     // Enabled-apps info is NOT readable over the 0x41 CONFIG_READ path — the
     // firmware exposes only PHY/LED there and rejects DEV_CONF. Both RS-Key and
@@ -635,13 +619,21 @@ pub(crate) fn read_rskey_management_info(
 /// These protocol values distinguish the supported firmware family and pair
 /// interfaces; they are self-reported and are not cryptographic attestation.
 pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
+    let mut keys: Vec<_> = crate::hal::transport::pcsc::discover_keys()?
+        .into_iter()
+        .map(|identity| SupportedKey {
+            serial: identity.serial,
+            firmware_type: identity.firmware_type,
+        })
+        .collect();
     let transports = match HidTransport::open_all() {
         Ok(transports) => transports,
-        Err(PFError::NoDevice) => return Ok(Vec::new()),
-        Err(error) => return Err(error),
+        Err(error) => {
+            log::debug!("HID discovery unavailable: {error}");
+            Vec::new()
+        }
     };
 
-    let mut keys = Vec::new();
     for transport in transports {
         let firmware_type = match read_device_info(&transport) {
             Ok(info) if info.aaguid == RSKEY_AAGUID => FirmwareType::RSKey,
@@ -675,109 +667,114 @@ pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
     Ok(keys)
 }
 
-/// Read full device status (info, config, security flags) over the FIDO HID transport.
+/// Read full device status (info, config, security flags) over the selected CTAP transport.
 ///
-/// Opens a CTAPHID channel, performs `GetInfo`, reads hardware config
+/// Selects a CTAP connection, performs `GetInfo`, reads hardware config
 /// via vendor or standard config commands, and returns everything as
 /// a [`FullDeviceStatus`].
 pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
     log::info!("Starting FIDO device details read...");
 
-    let transport = HidTransport::open().map_err(|e| {
-        if matches!(e, PFError::NoDevice) {
-            PFError::NoDevice
+    CtapTransport::with(|transport| {
+        let fido_info = read_device_info(transport)?;
+
+        log::info!(
+            "Device identified: AAGUID={}, FW={}",
+            fido_info.aaguid,
+            fido_info.firmware_version
+        );
+
+        let firmware_type = if fido_info.aaguid == RSKEY_AAGUID {
+            FirmwareType::RSKey
+        } else if fido_info.aaguid == PICOFIDO_AAGUID || fido_info.aaguid == LKONE_AAGUID {
+            FirmwareType::PicoFido
         } else {
-            log::error!("Failed to open HID transport: {}", e);
-            PFError::Device(e.to_string())
-        }
-    })?;
-
-    let fido_info = read_device_info(&transport)?;
-
-    log::info!(
-        "Device identified: AAGUID={}, FW={}",
-        fido_info.aaguid,
-        fido_info.firmware_version
-    );
-
-    let firmware_type = if fido_info.aaguid == RSKEY_AAGUID {
-        FirmwareType::RSKey
-    } else if fido_info.aaguid == PICOFIDO_AAGUID || fido_info.aaguid == LKONE_AAGUID {
-        FirmwareType::PicoFido
-    } else {
-        FirmwareType::Unknown
-    };
-    let has_legacy_vendor =
-        firmware_type == FirmwareType::PicoFido && probe_legacy_vendor_support(&transport);
-    let firmware = AnyFirmware::new_with_legacy(
-        firmware_type.clone(),
-        &fido_info.firmware_version,
-        has_legacy_vendor,
-    );
-    let supports_legacy_hardware_config = firmware.supports_legacy_fido_hardware_config();
-    let management = read_management_info(&transport);
-    let config = AppConfig {
-        vid: format!("{:04X}", transport.vid),
-        pid: format!("{:04X}", transport.pid),
-        product_name: transport.product_name.clone(),
-        // The effective iManufacturer string, so the field mirrors Product Name;
-        // a phy 0x0F override (read below) then wins if one is set.
-        manufacturer_name: transport.manufacturer.clone().unwrap_or_default(),
-        ..Default::default()
-    };
-    let config = if firmware_type == FirmwareType::RSKey {
-        // RS-Key uses 0x41 CONFIG_READ via CTAPHID_CBOR — not the
-        // legacy 0xC1 vendor command. Always attempt it; pre-v0.3.1
-        // firmware gracefully returns the config unchanged with a log.
-        read_rskey_physical_config(&transport, config)
-    } else if supports_legacy_hardware_config {
-        read_legacy_physical_config(&transport, config)
-    } else {
-        config
-    };
-    let mem_stats = if supports_legacy_hardware_config {
-        read_legacy_memory_stats(&transport).unwrap_or_else(|e| {
-            log::info!("Legacy FIDO memory stats unavailable: {}", e);
+            FirmwareType::Unknown
+        };
+        let has_legacy_vendor =
+            firmware_type == FirmwareType::PicoFido && probe_legacy_vendor_support(transport);
+        let firmware = AnyFirmware::new_with_legacy(
+            firmware_type.clone(),
+            &fido_info.firmware_version,
+            has_legacy_vendor,
+        );
+        let supports_legacy_hardware_config = firmware.supports_legacy_fido_hardware_config();
+        let management = read_management_info(transport);
+        let config = AppConfig {
+            vid: transport
+                .hid()
+                .map(|hid| format!("{:04X}", hid.vid))
+                .unwrap_or_default(),
+            pid: transport
+                .hid()
+                .map(|hid| format!("{:04X}", hid.pid))
+                .unwrap_or_default(),
+            product_name: transport
+                .hid()
+                .map(|hid| hid.product_name.clone())
+                .unwrap_or_default(),
+            // The effective iManufacturer string, so the field mirrors Product Name;
+            // a phy 0x0F override (read below) then wins if one is set.
+            manufacturer_name: transport
+                .hid()
+                .and_then(|hid| hid.manufacturer.clone())
+                .unwrap_or_default(),
+            ..Default::default()
+        };
+        let config = if firmware_type == FirmwareType::RSKey {
+            // RS-Key uses 0x41 CONFIG_READ via CTAPHID_CBOR — not the
+            // legacy 0xC1 vendor command. Always attempt it; pre-v0.3.1
+            // firmware gracefully returns the config unchanged with a log.
+            read_rskey_physical_config(transport, config)
+        } else if supports_legacy_hardware_config {
+            read_legacy_physical_config(transport, config)
+        } else {
+            config
+        };
+        let mem_stats = if supports_legacy_hardware_config {
+            read_legacy_memory_stats(transport).unwrap_or_else(|e| {
+                log::info!("Legacy FIDO memory stats unavailable: {}", e);
+                None
+            })
+        } else {
             None
+        };
+
+        log::info!("Successfully read all device details.");
+
+        let firmware_version = if fido_info.firmware_version != "0.0" {
+            fido_info.firmware_version
+        } else {
+            management
+                .as_ref()
+                .and_then(|info| info.firmware_version.clone())
+                .unwrap_or_else(|| "Unknown".to_string())
+        };
+
+        Ok(FullDeviceStatus {
+            info: DeviceInfo {
+                serial: management
+                    .and_then(|info| info.serial)
+                    .unwrap_or_else(|| "Unknown".to_string()),
+                flash_used: mem_stats.map(|(used, _)| used / 1024),
+                flash_total: mem_stats.map(|(_, total)| total / 1024),
+                firmware_version,
+                bcd_device: transport.hid().map(|hid| hid.release_number),
+                manufacturer: transport.hid().and_then(|hid| hid.manufacturer.clone()),
+                // Object count / chip size come from the Rescue FlashInfo, not FIDO.
+                flash_files: None,
+                flash_chip_size: None,
+            },
+            config,
+            secure_boot: false,
+            secure_lock: false,
+            method: DeviceMethod::Fido,
+            firmware_type: firmware.firmware_type(),
         })
-    } else {
-        None
-    };
-
-    log::info!("Successfully read all device details.");
-
-    let firmware_version = if fido_info.firmware_version != "0.0" {
-        fido_info.firmware_version
-    } else {
-        management
-            .as_ref()
-            .and_then(|info| info.firmware_version.clone())
-            .unwrap_or_else(|| "Unknown".to_string())
-    };
-
-    Ok(FullDeviceStatus {
-        info: DeviceInfo {
-            serial: management
-                .and_then(|info| info.serial)
-                .unwrap_or_else(|| "Unknown".to_string()),
-            flash_used: mem_stats.map(|(used, _)| used / 1024),
-            flash_total: mem_stats.map(|(_, total)| total / 1024),
-            firmware_version,
-            bcd_device: Some(transport.release_number),
-            manufacturer: transport.manufacturer.clone(),
-            // Object count / chip size come from the Rescue FlashInfo, not FIDO.
-            flash_files: None,
-            flash_chip_size: None,
-        },
-        config,
-        secure_boot: false,
-        secure_lock: false,
-        method: DeviceMethod::Fido,
-        firmware_type: firmware.firmware_type(),
-    })
+    })?
 }
 
-fn read_device_info(transport: &HidTransport) -> Result<FidoDeviceInfo, PFError> {
+fn read_device_info(transport: &impl CtapIo) -> Result<FidoDeviceInfo, PFError> {
     log::debug!("Sending GetInfo command (0x04)...");
     let info_payload = [CtapCommand::GetInfo as u8];
     let info_res = transport
@@ -797,7 +794,7 @@ fn read_device_info(transport: &HidTransport) -> Result<FidoDeviceInfo, PFError>
     parse_fido_get_info(&info_val).map_err(PFError::Io)
 }
 
-fn read_management_info(transport: &HidTransport) -> Option<ManagementInfo> {
+fn read_management_info(transport: &impl CtapIo) -> Option<ManagementInfo> {
     // pico-fido v7.6 src/fido/cbor.c handles HID cmd 0xC2 as raw
     // man_get_config() TLV bytes, not as CTAP CBOR with a status byte.
     match transport.send_raw(CTAP_VENDOR_CONFIG_CMD, &[]) {
@@ -887,7 +884,7 @@ fn parse_management_u16(val: &[u8]) -> Option<u16> {
     }
 }
 
-fn read_legacy_memory_stats(transport: &HidTransport) -> Result<Option<(u32, u32)>, PFError> {
+fn read_legacy_memory_stats(transport: &impl CtapIo) -> Result<Option<(u32, u32)>, PFError> {
     let mut mem_req = BTreeMap::new();
     mem_req.insert(
         Value::Integer(1),
@@ -922,7 +919,7 @@ fn read_legacy_memory_stats(transport: &HidTransport) -> Result<Option<(u32, u32
 /// old pico-fido ≤ v7.2) from pico-fido v7.4+ which removed this handler.
 ///
 /// Sends a single PhysicalOptions read CBOR command — a cheap round-trip.
-fn probe_legacy_vendor_support(transport: &HidTransport) -> bool {
+fn probe_legacy_vendor_support(transport: &impl CtapIo) -> bool {
     let mut params = BTreeMap::new();
     params.insert(
         Value::Integer(1),
@@ -939,7 +936,7 @@ fn probe_legacy_vendor_support(transport: &HidTransport) -> bool {
     }
 }
 
-fn read_legacy_physical_config(transport: &HidTransport, mut config: AppConfig) -> AppConfig {
+fn read_legacy_physical_config(transport: &impl CtapIo, mut config: AppConfig) -> AppConfig {
     let mut phy_params = BTreeMap::new();
     phy_params.insert(
         Value::Integer(1),
@@ -971,11 +968,11 @@ fn read_legacy_physical_config(transport: &HidTransport, mut config: AppConfig) 
     config
 }
 
-/// Read PHY configuration from an RS-Key via CTAPHID 0x41 CONFIG_READ.
+/// Read PHY configuration from an RS-Key via CTAP 0x41 CONFIG_READ.
 ///
 /// Falls back to returning the unchanged config if the command is not
 /// supported by the device (pre-v0.3.1 firmware) or the transport errors.
-fn read_rskey_physical_config(transport: &HidTransport, mut config: AppConfig) -> AppConfig {
+fn read_rskey_physical_config(transport: &impl CtapIo, mut config: AppConfig) -> AppConfig {
     // `rs_key_config_read` unwraps the CBOR `{1: blob}` and returns the raw
     // `EF_PHY` TLV record — a bare `TAG LEN VALUE` sequence, no length prefix.
     let Ok((data, effective)) = transport.rs_key_config_read(RSKEY_CFG_TARGET_PHY) else {
@@ -1193,9 +1190,9 @@ fn build_rskey_phy_tlv(config: &AppConfigInput) -> Result<Vec<u8>, PFError> {
     Ok(tlv)
 }
 
-/// Write PHY config to an RS-Key via CTAPHID 0x41 CONFIG_WRITE.
+/// Write PHY config to an RS-Key via CTAP 0x41 CONFIG_WRITE.
 fn write_rskey_config(
-    transport: &HidTransport,
+    transport: &impl CtapIo,
     config: &AppConfigInput,
     pin: &str,
 ) -> Result<String, PFError> {
@@ -1242,7 +1239,7 @@ fn write_rskey_config(
     Ok(msg.to_string())
 }
 
-/// Write device configuration over the FIDO HID transport.
+/// Write device configuration over the selected CTAP transport.
 ///
 /// Applies the partial [`AppConfigInput`] to the authenticator using
 /// the appropriate vendor or standard config command path for the
@@ -1254,51 +1251,49 @@ pub fn write_config(config: AppConfigInput, pin: Option<String>) -> Result<Strin
         return Ok("No FIDO-only hardware configuration changes were needed.".to_string());
     }
 
-    let transport = HidTransport::open().map_err(|e| {
-        log::error!("Failed to open HID transport: {}", e);
-        PFError::Device(format!("Could not open HID transport: {}", e))
-    })?;
-    let fido_info = read_device_info(&transport)?;
-    let firmware_type = if fido_info.aaguid == RSKEY_AAGUID {
-        FirmwareType::RSKey
-    } else if fido_info.aaguid == PICOFIDO_AAGUID || fido_info.aaguid == LKONE_AAGUID {
-        FirmwareType::PicoFido
-    } else {
-        FirmwareType::Unknown
-    };
-    let has_legacy_vendor =
-        firmware_type == FirmwareType::PicoFido && probe_legacy_vendor_support(&transport);
-    let firmware = AnyFirmware::new_with_legacy(
-        firmware_type.clone(),
-        &fido_info.firmware_version,
-        has_legacy_vendor,
-    );
+    CtapTransport::with(|transport| {
+        let fido_info = read_device_info(transport)?;
+        let firmware_type = if fido_info.aaguid == RSKEY_AAGUID {
+            FirmwareType::RSKey
+        } else if fido_info.aaguid == PICOFIDO_AAGUID || fido_info.aaguid == LKONE_AAGUID {
+            FirmwareType::PicoFido
+        } else {
+            FirmwareType::Unknown
+        };
+        let has_legacy_vendor =
+            firmware_type == FirmwareType::PicoFido && probe_legacy_vendor_support(transport);
+        let firmware = AnyFirmware::new_with_legacy(
+            firmware_type.clone(),
+            &fido_info.firmware_version,
+            has_legacy_vendor,
+        );
 
-    validate_fido_config_changes(&config, &firmware)?;
+        validate_fido_config_changes(&config, &firmware)?;
 
-    let pin_val = pin.as_deref().ok_or_else(|| {
-        log::error!("write_config called without any security PIN provided");
-        PFError::Device(
-            "A security PIN is required to change hardware configuration over FIDO.".into(),
-        )
-    })?;
+        let pin_val = pin.as_deref().ok_or_else(|| {
+            log::error!("write_config called without any security PIN provided");
+            PFError::Device(
+                "A security PIN is required to change hardware configuration over FIDO.".into(),
+            )
+        })?;
 
-    match firmware_type {
-        FirmwareType::RSKey => write_rskey_config(&transport, &config, pin_val),
-        FirmwareType::PicoFido if firmware.supports_fido_config_write() => {
-            write_legacy_hardware_config(&transport, &config, pin_val)
-        }
-        _ => {
-            log::error!(
-                "write_config called on unsupported firmware (pico-fido requires rescue mode)"
-            );
-            Err(PFError::Device(
-                "Hardware configuration over FIDO is not supported on this device. \
+        match firmware_type {
+            FirmwareType::RSKey => write_rskey_config(transport, &config, pin_val),
+            FirmwareType::PicoFido if firmware.supports_fido_config_write() => {
+                write_legacy_hardware_config(transport, &config, pin_val)
+            }
+            _ => {
+                log::error!(
+                    "write_config called on unsupported firmware (pico-fido requires rescue mode)"
+                );
+                Err(PFError::Device(
+                    "Hardware configuration over FIDO is not supported on this device. \
                  Use rescue mode (CCID/PCSC) instead."
-                    .into(),
-            ))
+                        .into(),
+                ))
+            }
         }
-    }
+    })?
 }
 
 fn is_empty_config_input(config: &AppConfigInput) -> bool {
@@ -1356,7 +1351,7 @@ fn validate_fido_config_changes(
 }
 
 fn write_legacy_hardware_config(
-    transport: &HidTransport,
+    transport: &impl CtapIo,
     config: &AppConfigInput,
     pin: &str,
 ) -> Result<String, PFError> {
@@ -1477,8 +1472,8 @@ pub(crate) fn upload_enterprise_attestation_cert(
     let cert_der = parse_cert_bytes(raw)?;
     log::info!("Certificate parsed. Uploading to device...");
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+
 
     let pin_token = transport
         .get_pin_token_with_permission(
@@ -1504,13 +1499,14 @@ pub(crate) fn upload_enterprise_attestation_cert(
 
     log::info!("Enterprise attestation certificate uploaded successfully.");
     Ok("Enterprise attestation certificate uploaded successfully.".to_string())
+    }).map_err(|e| e.to_string())?
 }
 
 pub(crate) fn enable_enterprise_attestation(pin: String) -> Result<String, String> {
     log::info!("Enabling enterprise attestation...");
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+
 
     let pin_token = transport
         .get_pin_token_with_permission(
@@ -1532,39 +1528,40 @@ pub(crate) fn enable_enterprise_attestation(pin: String) -> Result<String, Strin
         .map_err(|e| format!("Failed to enable enterprise attestation: {}", e))?;
 
     Ok("Enterprise attestation enabled successfully.".into())
+    }).map_err(|e| e.to_string())?
 }
 
 /// Request a Certificate Signing Request (CSR) from the device.
 pub(crate) fn get_enterprise_attestation_csr() -> Result<String, String> {
     log::info!("Requesting Attestation CSR from device...");
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+        let csr_der = transport
+            .get_enterprise_attestation_csr()
+            .map_err(|e| format!("Failed to retrieve CSR: {}", e))?;
 
-    let csr_der = transport
-        .get_enterprise_attestation_csr()
-        .map_err(|e| format!("Failed to retrieve CSR: {}", e))?;
+        log::info!(
+            "CSR retrieved ({} bytes). Converting to PEM...",
+            csr_der.len()
+        );
 
-    log::info!(
-        "CSR retrieved ({} bytes). Converting to PEM...",
-        csr_der.len()
-    );
+        // Base64-encode the DER bytes and wrap in PEM
+        let b64 = general_purpose::STANDARD.encode(&csr_der);
+        let wrapped: String = b64
+            .as_bytes()
+            .chunks(64)
+            .map(|c| std::str::from_utf8(c).unwrap_or(""))
+            .collect::<Vec<&str>>()
+            .join("\n");
 
-    // Base64-encode the DER bytes and wrap in PEM
-    let b64 = general_purpose::STANDARD.encode(&csr_der);
-    let wrapped: String = b64
-        .as_bytes()
-        .chunks(64)
-        .map(|c| std::str::from_utf8(c).unwrap_or(""))
-        .collect::<Vec<&str>>()
-        .join("\n");
+        let pem = format!(
+            "-----BEGIN CERTIFICATE REQUEST-----\n{}\n-----END CERTIFICATE REQUEST-----\n",
+            wrapped
+        );
 
-    let pem = format!(
-        "-----BEGIN CERTIFICATE REQUEST-----\n{}\n-----END CERTIFICATE REQUEST-----\n",
-        wrapped
-    );
-
-    Ok(pem)
+        Ok(pem)
+    })
+    .map_err(|e| e.to_string())?
 }
 
 // ── RS-Key audit journal (0x41 vendor AUDIT_READ / AUDIT_CHECKPOINT) ─────
@@ -1617,10 +1614,7 @@ fn m_bool(m: &BTreeMap<Value, Value>, k: i128) -> bool {
 }
 
 /// Read AUDIT_READ into a journal window (gated by PIN, or a touch if `pin` is None).
-fn read_journal(
-    transport: &HidTransport,
-    pin: Option<&str>,
-) -> Result<audit::AuditJournal, String> {
+fn read_journal(transport: &impl CtapIo, pin: Option<&str>) -> Result<audit::AuditJournal, String> {
     let (status, map) = transport
         .rs_key_vendor(RSKEY_VENDOR_AUDIT_READ, None, pin)
         .map_err(|e| e.to_string())?;
@@ -1637,9 +1631,8 @@ fn read_journal(
 
 /// Export the audit journal (PIN or touch gated).
 pub(crate) fn audit_log(pin: Option<String>) -> Result<audit::AuditJournal, String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    read_journal(&transport, pin.as_deref())
+    CtapTransport::with(|transport| read_journal(transport, pin.as_deref()))
+        .map_err(|e| e.to_string())?
 }
 
 /// Export the journal, then verify a fresh DEVK-signed checkpoint over it.
@@ -1648,82 +1641,85 @@ pub(crate) fn audit_verify(
     pin: Option<String>,
     expect_key: Option<String>,
 ) -> Result<audit::AuditVerification, String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let journal = read_journal(&transport, pin.as_deref())?;
+    CtapTransport::with(|transport| {
+        let journal = read_journal(transport, pin.as_deref())?;
 
-    let mut challenge = [0u8; 16];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
-        .map_err(|_| "RNG failure".to_string())?;
+        let mut challenge = [0u8; 16];
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
+            .map_err(|_| "RNG failure".to_string())?;
 
-    let mut params = BTreeMap::new();
-    params.insert(Value::Integer(1), Value::Bytes(challenge.to_vec()));
-    let (status, map) = transport
-        .rs_key_vendor(
-            RSKEY_VENDOR_AUDIT_CHECKPOINT,
-            Some(Value::Map(params)),
-            pin.as_deref(),
-        )
-        .map_err(|e| e.to_string())?;
-    let m = vendor_map(status, map, "checkpoint")?;
+        let mut params = BTreeMap::new();
+        params.insert(Value::Integer(1), Value::Bytes(challenge.to_vec()));
+        let (status, map) = transport
+            .rs_key_vendor(
+                RSKEY_VENDOR_AUDIT_CHECKPOINT,
+                Some(Value::Map(params)),
+                pin.as_deref(),
+            )
+            .map_err(|e| e.to_string())?;
+        let m = vendor_map(status, map, "checkpoint")?;
 
-    let head_signed = m_bytes(&m, 1).ok_or("checkpoint: missing head")?;
-    let seq_signed = m_int(&m, 2).ok_or("checkpoint: missing seq")? as u32;
-    let sig = m_bytes(&m, 3).ok_or("checkpoint: missing signature")?;
-    let pubkey = m_bytes(&m, 4).ok_or("checkpoint: missing public key")?;
+        let head_signed = m_bytes(&m, 1).ok_or("checkpoint: missing head")?;
+        let seq_signed = m_int(&m, 2).ok_or("checkpoint: missing seq")? as u32;
+        let sig = m_bytes(&m, 3).ok_or("checkpoint: missing signature")?;
+        let pubkey = m_bytes(&m, 4).ok_or("checkpoint: missing public key")?;
 
-    let signature_ok =
-        audit::verify_checkpoint(&head_signed, seq_signed, &sig, &pubkey, &challenge);
-    let head_matches = head_signed == journal.head;
-    let fingerprint = audit::fingerprint(&pubkey);
-    let pubkey_hex = hex::encode(&pubkey);
-    let expected_match = expect_key.map(|k| {
-        let k = k.trim().to_lowercase();
-        !k.is_empty() && (k == pubkey_hex || k == fingerprint)
-    });
+        let signature_ok =
+            audit::verify_checkpoint(&head_signed, seq_signed, &sig, &pubkey, &challenge);
+        let head_matches = head_signed == journal.head;
+        let fingerprint = audit::fingerprint(&pubkey);
+        let pubkey_hex = hex::encode(&pubkey);
+        let expected_match = expect_key.map(|k| {
+            let k = k.trim().to_lowercase();
+            !k.is_empty() && (k == pubkey_hex || k == fingerprint)
+        });
 
-    Ok(audit::AuditVerification {
-        journal,
-        signature_ok,
-        head_matches,
-        pubkey_hex,
-        fingerprint,
-        seq_signed,
-        signed_head_hex: hex::encode(&head_signed),
-        signature_hex: hex::encode(&sig),
-        expected_match,
+        Ok(audit::AuditVerification {
+            journal,
+            signature_ok,
+            head_matches,
+            pubkey_hex,
+            fingerprint,
+            seq_signed,
+            signed_head_hex: hex::encode(&head_signed),
+            signature_hex: hex::encode(&sig),
+            expected_match,
+        })
     })
+    .map_err(|e| e.to_string())?
 }
 
 /// Whether the audit journal is currently on (ungated status query, no touch).
 pub(crate) fn audit_status() -> Result<bool, String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let mut params = BTreeMap::new();
-    params.insert(Value::Integer(1), Value::Integer(2)); // target 2 = read-only status
-    let (status, map) = transport
-        .rs_key_vendor(RSKEY_VENDOR_AUDIT_CONFIG, Some(Value::Map(params)), None)
-        .map_err(|e| e.to_string())?;
-    let m = vendor_map(status, map, "audit status")?;
-    Ok(m_bool(&m, 1))
+    CtapTransport::with(|transport| {
+        let mut params = BTreeMap::new();
+        params.insert(Value::Integer(1), Value::Integer(2)); // target 2 = read-only status
+        let (status, map) = transport
+            .rs_key_vendor(RSKEY_VENDOR_AUDIT_CONFIG, Some(Value::Map(params)), None)
+            .map_err(|e| e.to_string())?;
+        let m = vendor_map(status, map, "audit status")?;
+        Ok(m_bool(&m, 1))
+    })
+    .map_err(|e| e.to_string())?
 }
 
 /// Turn the audit journal on/off (PIN + touch); returns the resulting state.
 /// Journalling is opt-in, so nothing is written to flash until it is enabled.
 pub(crate) fn audit_set_enabled(on: bool, pin: Option<String>) -> Result<bool, String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let mut params = BTreeMap::new();
-    params.insert(Value::Integer(1), Value::Integer(if on { 1 } else { 0 }));
-    let (status, map) = transport
-        .rs_key_vendor(
-            RSKEY_VENDOR_AUDIT_CONFIG,
-            Some(Value::Map(params)),
-            pin.as_deref(),
-        )
-        .map_err(|e| e.to_string())?;
-    let m = vendor_map(status, map, "audit config")?;
-    Ok(m_bool(&m, 1))
+    CtapTransport::with(|transport| {
+        let mut params = BTreeMap::new();
+        params.insert(Value::Integer(1), Value::Integer(if on { 1 } else { 0 }));
+        let (status, map) = transport
+            .rs_key_vendor(
+                RSKEY_VENDOR_AUDIT_CONFIG,
+                Some(Value::Map(params)),
+                pin.as_deref(),
+            )
+            .map_err(|e| e.to_string())?;
+        let m = vendor_map(status, map, "audit config")?;
+        Ok(m_bool(&m, 1))
+    })
+    .map_err(|e| e.to_string())?
 }
 
 // ── RS-Key seed backup (0x41 vendor MSE / EXPORT / LOAD / FINALIZE / STATE) ──
@@ -1733,7 +1729,7 @@ pub(crate) fn audit_set_enabled(on: bool, pin: Option<String>) -> Result<bool, S
 /// Sends the host's P-256 public point as a COSE key; the device replies with
 /// its point, and both sides derive the same ChaCha20-Poly1305 key. The device
 /// falls back to this classical channel when no ML-KEM key is offered.
-fn mse_handshake(transport: &HidTransport) -> Result<([u8; 32], Vec<u8>), String> {
+fn mse_handshake(transport: &impl CtapIo) -> Result<([u8; 32], Vec<u8>), String> {
     use ring::{agreement, rand::SystemRandom};
 
     let rng = SystemRandom::new();
@@ -1787,77 +1783,81 @@ fn mse_handshake(transport: &HidTransport) -> Result<([u8; 32], Vec<u8>), String
 
 /// Read `{sealed, has_seed, locked, unlocked}` (ungated).
 pub(crate) fn backup_status() -> Result<backup::BackupStatus, String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let (status, map) = transport
-        .rs_key_vendor(RSKEY_VENDOR_STATE, None, None)
-        .map_err(|e| e.to_string())?;
-    let m = vendor_map(status, map, "state")?;
-    Ok(backup::BackupStatus {
-        sealed: m_bool(&m, 1),
-        has_seed: m_bool(&m, 2),
-        locked: m_bool(&m, 3),
-        unlocked: m_bool(&m, 4),
+    CtapTransport::with(|transport| {
+        let (status, map) = transport
+            .rs_key_vendor(RSKEY_VENDOR_STATE, None, None)
+            .map_err(|e| e.to_string())?;
+        let m = vendor_map(status, map, "state")?;
+        Ok(backup::BackupStatus {
+            sealed: m_bool(&m, 1),
+            has_seed: m_bool(&m, 2),
+            locked: m_bool(&m, 3),
+            unlocked: m_bool(&m, 4),
+        })
     })
+    .map_err(|e| e.to_string())?
 }
 
 /// Seal the one-time export window (touch-gated).
 pub(crate) fn backup_finalize() -> Result<(), String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let (status, _) = transport
-        .rs_key_vendor(RSKEY_VENDOR_FINALIZE, None, None)
-        .map_err(|e| e.to_string())?;
-    if status != 0 {
-        return Err(vendor_error(status, "finalize"));
-    }
-    Ok(())
+    CtapTransport::with(|transport| {
+        let (status, _) = transport
+            .rs_key_vendor(RSKEY_VENDOR_FINALIZE, None, None)
+            .map_err(|e| e.to_string())?;
+        if status != 0 {
+            return Err(vendor_error(status, "finalize"));
+        }
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?
 }
 
 /// Export the master seed as a 24-word BIP-39 phrase (PIN or touch gated).
 pub(crate) fn backup_export(pin: Option<String>) -> Result<String, String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let (key, aad) = mse_handshake(&transport)?;
-    let (status, map) = transport
-        .rs_key_vendor(RSKEY_VENDOR_EXPORT, None, pin.as_deref())
-        .map_err(|e| e.to_string())?;
-    let m = vendor_map(status, map, "export (already sealed?)")?;
-    let enc = m_bytes(&m, 1).ok_or("export: missing sealed seed")?;
-    let seed = backup::chacha_open(&key, &enc, &aad)?;
-    let seed: [u8; 32] = seed
-        .try_into()
-        .map_err(|_| "exported seed is not 32 bytes".to_string())?;
-    backup::seed_to_mnemonic(&seed)
+    CtapTransport::with(|transport| {
+        let (key, aad) = mse_handshake(transport)?;
+        let (status, map) = transport
+            .rs_key_vendor(RSKEY_VENDOR_EXPORT, None, pin.as_deref())
+            .map_err(|e| e.to_string())?;
+        let m = vendor_map(status, map, "export (already sealed?)")?;
+        let enc = m_bytes(&m, 1).ok_or("export: missing sealed seed")?;
+        let seed = backup::chacha_open(&key, &enc, &aad)?;
+        let seed: [u8; 32] = seed
+            .try_into()
+            .map_err(|_| "exported seed is not 32 bytes".to_string())?;
+        backup::seed_to_mnemonic(&seed)
+    })
+    .map_err(|e| e.to_string())?
 }
 
 /// Restore a seed from a 24-word BIP-39 phrase (PIN or touch gated).
 pub(crate) fn backup_restore(pin: Option<String>, mnemonic: String) -> Result<(), String> {
     let seed = backup::mnemonic_to_seed(&mnemonic)?;
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let (key, aad) = mse_handshake(&transport)?;
+    CtapTransport::with(|transport| {
+        let (key, aad) = mse_handshake(transport)?;
 
-    let mut nonce = [0u8; 12];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut nonce)
-        .map_err(|_| "RNG failure".to_string())?;
-    let blob = backup::chacha_seal(&key, &nonce, &seed, &aad)?;
+        let mut nonce = [0u8; 12];
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut nonce)
+            .map_err(|_| "RNG failure".to_string())?;
+        let blob = backup::chacha_seal(&key, &nonce, &seed, &aad)?;
 
-    let mut params = BTreeMap::new();
-    params.insert(Value::Integer(1), Value::Bytes(blob));
-    let (status, _) = transport
-        .rs_key_vendor(RSKEY_VENDOR_LOAD, Some(Value::Map(params)), pin.as_deref())
-        .map_err(|e| e.to_string())?;
-    if status != 0 {
-        return Err(vendor_error(status, "restore"));
-    }
-    Ok(())
+        let mut params = BTreeMap::new();
+        params.insert(Value::Integer(1), Value::Bytes(blob));
+        let (status, _) = transport
+            .rs_key_vendor(RSKEY_VENDOR_LOAD, Some(Value::Map(params)), pin.as_deref())
+            .map_err(|e| e.to_string())?;
+        if status != 0 {
+            return Err(vendor_error(status, "restore"));
+        }
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?
 }
 
 // ── RS-Key at-rest soft lock (0x41 UNLOCK + authConfig AUT_ENABLE/DISABLE) ──
 
 /// MSE-wrap a 32-byte secret for the vendor channel: `nonce(12) ‖ ct‖tag`.
-fn wrap_secret(transport: &HidTransport, secret: &[u8; 32]) -> Result<Vec<u8>, String> {
+fn wrap_secret(transport: &impl CtapIo, secret: &[u8; 32]) -> Result<Vec<u8>, String> {
     let (key, aad) = mse_handshake(transport)?;
     let mut nonce = [0u8; 12];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut nonce)
@@ -1869,21 +1869,22 @@ fn wrap_secret(transport: &HidTransport, secret: &[u8; 32]) -> Result<Vec<u8>, S
 /// as a BIP-39 phrase). Ungated over the 0x41 channel.
 pub(crate) fn lock_unlock(mnemonic: String) -> Result<(), String> {
     let key = backup::mnemonic_to_seed(&mnemonic)?;
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let blob = wrap_secret(&transport, &key)?;
-    let mut params = BTreeMap::new();
-    params.insert(Value::Integer(1), Value::Bytes(blob));
-    let (status, _) = transport
-        .rs_key_vendor(RSKEY_VENDOR_UNLOCK, Some(Value::Map(params)), None)
-        .map_err(|e| e.to_string())?;
-    if status == 0x3D {
-        return Err("device is not locked".into());
-    }
-    if status != 0 {
-        return Err(vendor_error(status, "unlock (wrong key?)"));
-    }
-    Ok(())
+    CtapTransport::with(|transport| {
+        let blob = wrap_secret(transport, &key)?;
+        let mut params = BTreeMap::new();
+        params.insert(Value::Integer(1), Value::Bytes(blob));
+        let (status, _) = transport
+            .rs_key_vendor(RSKEY_VENDOR_UNLOCK, Some(Value::Map(params)), None)
+            .map_err(|e| e.to_string())?;
+        if status == 0x3D {
+            return Err("device is not locked".into());
+        }
+        if status != 0 {
+            return Err(vendor_error(status, "unlock (wrong key?)"));
+        }
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?
 }
 
 /// Engage the lock: generate a random 32-byte key, wrap the seed under it, erase
@@ -1892,42 +1893,51 @@ pub(crate) fn lock_enable(pin: String) -> Result<String, String> {
     let mut key = [0u8; 32];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut key)
         .map_err(|_| "RNG failure".to_string())?;
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let blob = wrap_secret(&transport, &key)?;
-    let token = transport
-        .get_pin_token_with_permission(&pin, PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG, None)
-        .map_err(|e| e.to_string())?;
-    transport
-        .authconfig_vendor(&token, RSKEY_AUT_ENABLE, Some(Value::Bytes(blob)))
-        .map_err(|e| format!("engage lock failed: {e}"))?;
-    backup::seed_to_mnemonic(&key)
+    CtapTransport::with(|transport| {
+        let blob = wrap_secret(transport, &key)?;
+        let token = transport
+            .get_pin_token_with_permission(
+                &pin,
+                PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG,
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        transport
+            .authconfig_vendor(&token, RSKEY_AUT_ENABLE, Some(Value::Bytes(blob)))
+            .map_err(|e| format!("engage lock failed: {e}"))?;
+        backup::seed_to_mnemonic(&key)
+    })
+    .map_err(|e| e.to_string())?
 }
 
 /// Disable the lock: unlock with the phrase, then restore the plaintext seed.
 /// PIN required.
 pub(crate) fn lock_disable(pin: String, mnemonic: String) -> Result<(), String> {
     let key = backup::mnemonic_to_seed(&mnemonic)?;
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
+    CtapTransport::with(|transport| {
+        // Unlock first (loads the seed into RAM); tolerate "already unlocked".
+        let blob = wrap_secret(transport, &key)?;
+        let mut params = BTreeMap::new();
+        params.insert(Value::Integer(1), Value::Bytes(blob));
+        let (status, _) = transport
+            .rs_key_vendor(RSKEY_VENDOR_UNLOCK, Some(Value::Map(params)), None)
+            .map_err(|e| e.to_string())?;
+        if status != 0 && status != 0x3D {
+            return Err(vendor_error(status, "unlock (wrong key?)"));
+        }
 
-    // Unlock first (loads the seed into RAM); tolerate "already unlocked".
-    let blob = wrap_secret(&transport, &key)?;
-    let mut params = BTreeMap::new();
-    params.insert(Value::Integer(1), Value::Bytes(blob));
-    let (status, _) = transport
-        .rs_key_vendor(RSKEY_VENDOR_UNLOCK, Some(Value::Map(params)), None)
-        .map_err(|e| e.to_string())?;
-    if status != 0 && status != 0x3D {
-        return Err(vendor_error(status, "unlock (wrong key?)"));
-    }
-
-    let token = transport
-        .get_pin_token_with_permission(&pin, PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG, None)
-        .map_err(|e| e.to_string())?;
-    transport
-        .authconfig_vendor(&token, RSKEY_AUT_DISABLE, None)
-        .map_err(|e| format!("disable lock failed: {e}"))
+        let token = transport
+            .get_pin_token_with_permission(
+                &pin,
+                PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG,
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        transport
+            .authconfig_vendor(&token, RSKEY_AUT_DISABLE, None)
+            .map_err(|e| format!("disable lock failed: {e}"))
+    })
+    .map_err(|e| e.to_string())?
 }
 
 // ── RS-Key org attestation (0x41 vendor ATT_STATE / ATT_CLEAR / ATT_IMPORT) ──
@@ -1941,36 +1951,38 @@ pub struct AttStatus {
 
 /// Read `{installed, chain_hash}` (ungated).
 pub(crate) fn att_status() -> Result<AttStatus, String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let (status, map) = transport
-        .rs_key_vendor(RSKEY_VENDOR_ATT_STATE, None, None)
-        .map_err(|e| e.to_string())?;
-    let m = vendor_map(status, map, "attestation status")?;
-    let installed = m_bool(&m, 1);
-    let chain_hash = if installed {
-        m_bytes(&m, 2).map(hex::encode)
-    } else {
-        None
-    };
-    Ok(AttStatus {
-        installed,
-        chain_hash,
+    CtapTransport::with(|transport| {
+        let (status, map) = transport
+            .rs_key_vendor(RSKEY_VENDOR_ATT_STATE, None, None)
+            .map_err(|e| e.to_string())?;
+        let m = vendor_map(status, map, "attestation status")?;
+        let installed = m_bool(&m, 1);
+        let chain_hash = if installed {
+            m_bytes(&m, 2).map(hex::encode)
+        } else {
+            None
+        };
+        Ok(AttStatus {
+            installed,
+            chain_hash,
+        })
     })
+    .map_err(|e| e.to_string())?
 }
 
 /// Remove the org attestation (needs an MSE channel, then PIN/touch).
 pub(crate) fn att_clear(pin: Option<String>) -> Result<(), String> {
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    mse_handshake(&transport)?;
-    let (status, _) = transport
-        .rs_key_vendor(RSKEY_VENDOR_ATT_CLEAR, None, pin.as_deref())
-        .map_err(|e| e.to_string())?;
-    if status != 0 {
-        return Err(vendor_error(status, "attestation clear"));
-    }
-    Ok(())
+    CtapTransport::with(|transport| {
+        mse_handshake(transport)?;
+        let (status, _) = transport
+            .rs_key_vendor(RSKEY_VENDOR_ATT_CLEAR, None, pin.as_deref())
+            .map_err(|e| e.to_string())?;
+        if status != 0 {
+            return Err(vendor_error(status, "attestation clear"));
+        }
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?
 }
 
 /// Concatenate the DER of every PEM certificate, or pass raw DER through.
@@ -2027,24 +2039,25 @@ pub(crate) fn att_import(
         ));
     }
 
-    let transport =
-        HidTransport::open().map_err(|e| format!("Could not open HID transport: {}", e))?;
-    let blob = wrap_secret(&transport, &scalar)?;
+    CtapTransport::with(|transport| {
+        let blob = wrap_secret(transport, &scalar)?;
 
-    let mut params = BTreeMap::new();
-    params.insert(Value::Integer(1), Value::Bytes(blob));
-    params.insert(Value::Integer(2), Value::Bytes(chain));
-    let (status, _) = transport
-        .rs_key_vendor(
-            RSKEY_VENDOR_ATT_IMPORT,
-            Some(Value::Map(params)),
-            pin.as_deref(),
-        )
-        .map_err(|e| e.to_string())?;
-    if status != 0 {
-        return Err(vendor_error(status, "attestation import"));
-    }
-    Ok(())
+        let mut params = BTreeMap::new();
+        params.insert(Value::Integer(1), Value::Bytes(blob));
+        params.insert(Value::Integer(2), Value::Bytes(chain));
+        let (status, _) = transport
+            .rs_key_vendor(
+                RSKEY_VENDOR_ATT_IMPORT,
+                Some(Value::Map(params)),
+                pin.as_deref(),
+            )
+            .map_err(|e| e.to_string())?;
+        if status != 0 {
+            return Err(vendor_error(status, "attestation import"));
+        }
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?
 }
 
 // ── RS-Key FIDO LED config (CONFIG_READ/WRITE target 0x02) ──────────────
@@ -2054,12 +2067,12 @@ const RSKEY_LED_CONF_LEN: usize = 17;
 
 /// Read the LED configuration from an RS-Key over FIDO.
 ///
-/// Uses CTAPHID 0x41 CONFIG_READ (target 0x02) to retrieve the
+/// Uses CTAP 0x41 CONFIG_READ (target 0x02) to retrieve the
 /// 17-byte LED config block. Maps the device status fields
 /// (effect, color, brightness, speed) into the compatible
 /// [`LedStatusConfig`] type, keeping only color and brightness
 /// for backward compatibility with the Rescue LED UI.
-pub(crate) fn read_rskey_led_config(transport: &HidTransport) -> Result<LedStatusConfig, PFError> {
+pub(crate) fn read_rskey_led_config(transport: &impl CtapIo) -> Result<LedStatusConfig, PFError> {
     // `rs_key_config_read` unwraps the CBOR `{1: blob}`, so `data` is the raw
     // `EF_LED_CONF` block. `parse_led_block` handles the 17/13/9-byte layouts.
     let (data, _) = transport.rs_key_config_read(RSKEY_CFG_TARGET_LED)?;
@@ -2081,12 +2094,12 @@ pub(crate) fn read_rskey_led_config(transport: &HidTransport) -> Result<LedStatu
 /// Write the full LED configuration to an RS-Key over FIDO.
 ///
 /// Builds a 17-byte config block `[steady, (effect=0, color, brightness, speed=0) × 4]`
-/// and sends it via CTAPHID 0x41 CONFIG_WRITE (target 0x02). The firmware applies
+/// and sends it via CTAP 0x41 CONFIG_WRITE (target 0x02). The firmware applies
 /// the new config live — no reboot required.
 ///
 /// Requires a PIN token with `AUTHENTICATOR_CONFIG` permission.
 pub(crate) fn write_rskey_led_config(
-    transport: &HidTransport,
+    transport: &impl CtapIo,
     config: &LedStatusConfig,
     pin: &str,
 ) -> Result<String, PFError> {
@@ -2126,12 +2139,12 @@ const FIDO_MGMT_TAG_USB_ENABLED: u8 = 0x03;
 ///
 /// Builds a TLV blob (`tag 0x03, len 2, [enabled_be]`) matching the
 /// CCID Management applet WRITE CONFIG format, and sends it via
-/// CTAPHID 0x41 CONFIG_WRITE (target 0x00 = DEV_CONF). The firmware
+/// CTAP 0x41 CONFIG_WRITE (target 0x00 = DEV_CONF). The firmware
 /// persists the mask to `EF_DEV_CONF`; changes apply after a re-plug.
 ///
 /// Requires a PIN token with `AUTHENTICATOR_CONFIG` permission.
 pub(crate) fn write_rskey_dev_config(
-    transport: &HidTransport,
+    transport: &impl CtapIo,
     enabled_mask: u16,
     pin: &str,
 ) -> Result<String, PFError> {

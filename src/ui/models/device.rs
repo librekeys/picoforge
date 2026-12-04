@@ -607,15 +607,23 @@ impl DeviceRepo {
         io::read_device_details().ok().map(|s| s.info.serial)
     }
 
-    pub fn check_hid_available_blocking() -> bool {
-        crate::hal::transport::fido::HidTransport::open().is_ok()
+    pub fn check_fido_available_blocking() -> bool {
+        crate::hal::fido::get_fido_info().is_ok()
     }
 
-    /// Cheap, non-intrusive presence fingerprint of the attached FIDO device
-    /// (`vid:pid:serial`, or `None` when absent). Enumerates only — does not
-    /// open the device — so it is safe to poll from the hot-plug watcher.
+    /// Observe HID descriptors and PC/SC card events without selecting applets.
+    /// CCID-only keys participate even when the OS denies FIDO HID access.
     pub fn device_fingerprint_blocking() -> Option<String> {
-        crate::hal::transport::fido::HidTransport::fingerprint()
+        let hid = crate::hal::transport::fido::HidTransport::fingerprint();
+        let ccid = crate::hal::transport::pcsc::fingerprint();
+        match (hid, ccid) {
+            (None, None) => None,
+            (hid, ccid) => Some(format!(
+                "hid:{}\nccid:{}",
+                hid.unwrap_or_default(),
+                ccid.unwrap_or_default()
+            )),
+        }
     }
 
     // ── State mutation (called from ViewModel after background work) ───────

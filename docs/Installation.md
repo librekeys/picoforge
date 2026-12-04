@@ -18,8 +18,10 @@ Welcome to the official installation guide for PicoForge. This document will hel
     Get-Service SCardSvr | Start-Service
     ```
 
-> [!IMPORTANT]
-> Please run the application as **Administrator**. This is often required for the application to correctly detect and interact with the hardware device.
+RS-Key uses PC/SC for FIDO management as well as OATH, OTP, PIV, OpenPGP, and
+configuration. Run PicoForge as a normal user with CCID enabled on the key and
+the Windows Smart Card service available. Direct FIDO HID access, used by
+firmware without a CCID CTAP binding, can still require Administrator rights.
 
 ## macOS
 
@@ -38,6 +40,11 @@ A "damaged" error is not the expected first-launch prompt. Report it with the
 release version and Mac architecture. Release packaging verifies the signature
 again after copying the app out of its DMG; removing quarantine attributes is
 not part of installation.
+
+PC/SC is built into macOS. RS-Key FIDO management and the smart-card applets use
+CCID without sudo. The CCID interface must be enabled and recognized by the
+system's smart-card driver. Keep the HID interface enabled for browser/WebAuthn
+compatibility.
 
 ## Linux
 

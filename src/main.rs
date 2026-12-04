@@ -59,12 +59,11 @@
 //! The application communicates with security keys through two protocols:
 //!
 //! 1. **PC/SC / CCID**: ISO 7816 APDUs for the Rescue interface and OATH, OTP, PIV, and
-//!    OpenPGP applets.
-//! 2. **FIDO HID**: CTAPHID and CTAP2 for authenticator operations and firmware-specific
-//!    vendor commands.
+//!    OpenPGP applets, plus CTAP2 and vendor operations on RS-Key.
+//! 2. **FIDO HID**: CTAPHID for firmware without a CCID CTAP binding.
 //!
 //! Device discovery and dispatch are operation-specific. A full status read tries Rescue first,
-//! then FIDO HID, and merges the results when both transports are available.
+//! then CTAP, and merges the results when both transports are available.
 //!
 //! ---
 //!
@@ -712,7 +711,7 @@
 //! OpenPGP profiles are defined for RS-Key. RS-Key also provides its management
 //! applet and PicoForge-specific audit, backup, soft-lock, organization
 //! attestation, and offboarding operations. PicoFido hardware configuration is
-//! version/probe gated; RS-Key uses its separate CTAPHID `0x41` configuration path.
+//! version/probe gated; RS-Key uses its separate CTAP `0x41` configuration path over CCID or HID.
 //!
 //! ---
 //!

@@ -44,6 +44,7 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
     match DeviceHandle::try_rescue() {
         Ok(Some((handle, _identity))) => {
             rescue_fw_type = Some(handle.firmware_type());
+            drop(handle);
             match rescue::read_device_details() {
                 Ok(status) => {
                     log::info!("Rescue device details read successfully");
@@ -220,10 +221,9 @@ pub fn write_config(
 /// Read the LED status configuration via the specified transport method.
 pub fn read_led_config(method: DeviceMethod) -> Result<LedStatusConfig, PFError> {
     match method {
-        DeviceMethod::Fido => {
-            let transport = crate::hal::transport::fido::HidTransport::open()?;
-            fido::read_rskey_led_config(&transport)
-        }
+        DeviceMethod::Fido => crate::hal::transport::ctap::CtapTransport::with(|transport| {
+            fido::read_rskey_led_config(transport)
+        })?,
         DeviceMethod::Rescue => rescue::read_led_config(),
     }
 }
@@ -239,8 +239,9 @@ pub fn write_led_config(
             let pin = pin.ok_or_else(|| {
                 PFError::Device("PIN is required for FIDO LED config write".into())
             })?;
-            let transport = crate::hal::transport::fido::HidTransport::open()?;
-            fido::write_rskey_led_config(&transport, &config, &pin)
+            crate::hal::transport::ctap::CtapTransport::with(|transport| {
+                fido::write_rskey_led_config(transport, &config, &pin)
+            })?
         }
         DeviceMethod::Rescue => {
             for i in 0..4 {
@@ -256,15 +257,16 @@ pub fn write_led_config(
 pub fn read_management_config(method: DeviceMethod) -> Result<ManagementAppConfig, PFError> {
     match method {
         DeviceMethod::Fido => {
-            let transport = crate::hal::transport::fido::HidTransport::open()?;
-            let info = fido::read_rskey_management_info(&transport)?;
-            // Absent USB_ENABLED → all supported apps enabled (firmware default),
-            // not all-disabled, so a device without the field doesn't false-gate.
-            let usb_supported = info.usb_supported.unwrap_or(0);
-            Ok(ManagementAppConfig {
-                usb_supported,
-                usb_enabled: info.usb_enabled.unwrap_or(usb_supported),
-            })
+            crate::hal::transport::ctap::CtapTransport::with(|transport| {
+                let info = fido::read_rskey_management_info(transport)?;
+                // Absent USB_ENABLED → all supported apps enabled (firmware default),
+                // not all-disabled, so a device without the field doesn't false-gate.
+                let usb_supported = info.usb_supported.unwrap_or(0);
+                Ok(ManagementAppConfig {
+                    usb_supported,
+                    usb_enabled: info.usb_enabled.unwrap_or(usb_supported),
+                })
+            })?
         }
         DeviceMethod::Rescue => rescue::read_management_config(),
     }
@@ -281,8 +283,9 @@ pub fn write_management_config(
             let pin = pin.ok_or_else(|| {
                 PFError::Device("PIN is required for FIDO management config write".into())
             })?;
-            let transport = crate::hal::transport::fido::HidTransport::open()?;
-            fido::write_rskey_dev_config(&transport, enabled_mask, &pin)
+            crate::hal::transport::ctap::CtapTransport::with(|transport| {
+                fido::write_rskey_dev_config(transport, enabled_mask, &pin)
+            })?
         }
         DeviceMethod::Rescue => rescue::write_management_config(enabled_mask),
     }

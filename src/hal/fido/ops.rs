@@ -1,7 +1,7 @@
 //! Low-level FIDO2 operations implementing the CTAP2 PIN/UV auth protocol,
 //! credential management, and firmware-specific vendor commands.
 //!
-//! The [`FidoOperations`] trait is implemented on [`HidTransport`] and provides
+//! The [`FidoOperations`] trait is implemented on [`CtapIo`] and provides
 //! the building blocks used by the high-level functions in [`super`].
 
 use cbc::cipher::{Block, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit, block_padding::NoPadding};
@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 
 use crate::error::PFError;
 use crate::hal::fido::constants::*;
-use crate::hal::transport::fido::{CTAPHID_CBOR, HidTransport};
+use crate::hal::transport::{ctap::CtapIo, fido::CTAPHID_CBOR};
 
-/// Returned by [`HidTransport::credential_management_enumerate_rps`]. Each entry
+/// Returned by [`FidoOperations::credential_management_enumerate_rps`]. Each entry
 /// represents one RP stored on the authenticator.
 #[derive(Debug, Clone)]
 pub struct EnumerateRpResponse {
@@ -26,7 +26,7 @@ pub struct EnumerateRpResponse {
 
 /// Response from enumerating a credential via credential management.
 ///
-/// Returned by [`HidTransport::credential_management_enumerate_credentials`].
+/// Returned by [`FidoOperations::credential_management_enumerate_credentials`].
 /// Each entry represents one credential (public key) registered under an RP.
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -38,10 +38,10 @@ pub struct EnumerateCredentialResponse {
     pub total_credentials: Option<usize>,
 }
 
-/// Low-level CTAP2 operations implemented on the FIDO HID transport.
+/// Low-level CTAP2 operations implemented on the selected CTAP transport.
 ///
 /// Each method encodes the appropriate CBOR map, sends it via
-/// [`HidTransport::send_cbor`], and parses the response. PIN operations
+/// [`CtapIo::send_cbor`], and parses the response. PIN operations
 /// follow the ECDH + AES-256-CBC key-agreement flow defined in
 /// CTAP2 §11.5.4.
 pub trait FidoOperations {
@@ -149,7 +149,7 @@ pub trait FidoOperations {
     ) -> Vec<u8>;
 }
 
-impl FidoOperations for HidTransport {
+impl<T: CtapIo> FidoOperations for T {
     /// determines which CBOR key (0x02/0x03/0x04) is used.
     fn send_vendor_config(
         &self,
@@ -343,7 +343,7 @@ impl FidoOperations for HidTransport {
 
     /// Send authenticatorConfig command to enable Enterprise attestation.
     ///
-    /// Calls the EnableEnterpriseAttestation sub-command (0x01) via [`send_config`](HidTransport::send_config).
+    /// Calls the EnableEnterpriseAttestation sub-command (0x01) via [`send_config`](FidoOperations::send_config).
     /// Enterprise attestation allows RPs to receive a per-device attestation certificate
     /// during MakeCredential, enabling enterprise device identification.
     fn send_config_enable_ea(&self, pin_token: &[u8]) -> Result<(), PFError> {
@@ -370,7 +370,7 @@ impl FidoOperations for HidTransport {
 
     /// Send authenticatorConfig command to set minimum PIN length.
     ///
-    /// Calls the SetMinPinLength sub-command (0x03) via [`send_config`](HidTransport::send_config).
+    /// Calls the SetMinPinLength sub-command (0x03) via [`send_config`](FidoOperations::send_config).
     /// The minimum PIN length can only be increased; attempting to decrease it returns
     /// `PIN_POLICY_VIOLATION` (0x37). A device reset is required to lower the minimum.
     fn send_config_set_min_pin_length(
@@ -569,7 +569,7 @@ impl FidoOperations for HidTransport {
 
     /// Obtain a PIN token with specific permissions and optional RP ID scope.
     ///
-    /// Like [`get_pin_token`](HidTransport::get_pin_token) but uses the
+    /// Like [`get_pin_token`](FidoOperations::get_pin_token) but uses the
     /// `getPinUvAuthTokenUsingPinWithPermissions` sub-command (0x09). This allows
     /// requesting only the permissions needed (e.g., `CREDENTIAL_MANAGEMENT` for
     /// enumeration/deletion), following the principle of least privilege.
@@ -1448,7 +1448,7 @@ impl FidoOperations for HidTransport {
         Ok(())
     }
 
-    /// Read a device-config record from an RS-Key via CTAPHID 0x41 CONFIG_READ.
+    /// Read a device-config record from an RS-Key via CTAP 0x41 CONFIG_READ.
     ///
     /// Sends `{1: 0x0D, 2: {1: target}}` CBOR payload to the RS-Key vendor
     /// command handler inside a CTAPHID_CBOR message. The firmware answers with
@@ -1503,7 +1503,7 @@ impl FidoOperations for HidTransport {
         }
     }
 
-    /// Write physical configuration to an RS-Key via CTAPHID 0x41 CONFIG_WRITE.
+    /// Write physical configuration to an RS-Key via CTAP 0x41 CONFIG_WRITE.
     ///
     /// Sends `{1: 0x0C, 2: {1: target, 2: blob}, 3: protocol, 4: mac}` CBOR
     /// to the RS-Key vendor command handler. Requires a PIN token obtained with

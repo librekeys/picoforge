@@ -480,7 +480,7 @@ impl ConfigViewModel {
                 .text_color(rgb(0xf59e0b))
                 .w_full()
                 .max_w(px(800.0))
-                .child("Advanced. HID off disables all FIDO2/U2F; CCID off disables every smart-card app (and the rescue applet). The firmware always keeps one of them, so you can't lock yourself out here."),
+                .child("Advanced. RS-Key supports FIDO management over CCID. Keep HID enabled for browser compatibility. CCID off disables smart-card applets and requires direct HID access for FIDO management."),
         );
 
         let interfaces = [

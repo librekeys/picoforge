@@ -140,7 +140,7 @@ pub struct FullDeviceStatus {
 /// Protocol channel used to communicate with the device.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum DeviceMethod {
-    /// Communication over FIDO HID (CTAPHID / CTAP2).
+    /// CTAP commands over the selected HID or CCID binding.
     #[serde(rename = "FIDO")]
     Fido,
     /// Communication over PC/SC rescue channel (ISO 7816-4 APDU).

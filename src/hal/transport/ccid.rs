@@ -27,6 +27,7 @@ pub struct CcidSession {
     card: pcsc::Card,
     /// The applet's `SELECT` response (FCI / version block), parsed per applet.
     pub select_resp: Vec<u8>,
+    _session: std::sync::MutexGuard<'static, ()>,
 }
 
 impl CcidSession {
@@ -36,6 +37,7 @@ impl CcidSession {
     /// stays in effect for the following operation. Every enumerated reader is
     /// checked against the firmware-specific Rescue identity before use.
     pub fn open(aid: &[u8]) -> Result<Self, PFError> {
+        let session_guard = super::pcsc::session_guard();
         let ctx = Context::establish(Scope::User).map_err(PFError::Pcsc)?;
         let readers = ordered_readers(&ctx)?;
         if readers.is_empty() {
@@ -71,6 +73,7 @@ impl CcidSession {
             }
 
             let mut session = Self {
+                _session: session_guard,
                 card,
                 select_resp: Vec::new(),
             };
@@ -85,7 +88,7 @@ impl CcidSession {
                 }
                 Err(error) => {
                     log::debug!("Applet unavailable on reader {reader_name}: {error}");
-                    last_error = Some(error.to_string());
+                    return Err(error);
                 }
             }
         }

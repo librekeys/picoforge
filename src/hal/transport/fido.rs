@@ -142,9 +142,6 @@ const HID_RESP_READ_TIMEOUT_MS: i32 = 2000;
 /// Timeout in milliseconds for reading CTAPHID continuation packets.
 const HID_CONT_READ_TIMEOUT_MS: i32 = 500;
 
-/// Maximum total time in milliseconds allowed for a complete CBOR command/response exchange.
-const HID_TOTAL_TIMEOUT_MS: i32 = 5000;
-
 /// USB HID transport for CTAP2/FIDO2 communication.
 ///
 /// Wraps a `hidapi::HidDevice` and manages the CTAPHID framing layer:
@@ -362,39 +359,7 @@ impl HidTransport {
         ))
     }
 
-    /// Send a CTAP2 CBOR command and wait for the response using the default timeout.
-    ///
-    /// Convenience wrapper around [`send_cbor_with_timeout`](HidTransport::send_cbor_with_timeout).
-    pub fn send_cbor(&self, cmd: u8, payload: &[u8]) -> Result<Vec<u8>, PFError> {
-        self.send_cbor_with_timeout(cmd, payload, HID_TOTAL_TIMEOUT_MS)
-    }
-
-    /// Send a CTAP2 CBOR command and wait for the response with a custom timeout.
-    ///
-    /// Fragments `payload` into CTAPHID init + continuation packets, then reads
-    /// and reassembles the response. The `timeout_ms` parameter overrides the
-    /// default for the read phase (useful for operations that require user interaction).
-    pub fn send_cbor_with_timeout(
-        &self,
-        cmd: u8,
-        payload: &[u8],
-        timeout_ms: i32,
-    ) -> Result<Vec<u8>, PFError> {
-        self.write_cbor_request(cmd, payload)?;
-        self.read_cbor_response(cmd, timeout_ms)
-    }
-
-    /// Send a CTAP2 CBOR command and return the raw HID response without status-byte parsing.
-    ///
-    /// Unlike [`send_cbor`](HidTransport::send_cbor), this does not check the CTAP status byte
-    /// or strip it from the response. Useful for vendor commands that return non-standard payloads.
-    pub fn send_raw(&self, cmd: u8, payload: &[u8]) -> Result<Vec<u8>, PFError> {
-        self.write_cbor_request(cmd, payload)?;
-        self.read_hid_response(cmd, HID_TOTAL_TIMEOUT_MS)
-    }
-
-    /// Like [`send_raw`](HidTransport::send_raw) but with a caller-chosen read
-    /// timeout — for touch-gated vendor commands that block on a button press.
+    /// Exchange HID frames with a caller-chosen deadline for touch-gated commands.
     pub fn send_raw_with_timeout(
         &self,
         cmd: u8,
@@ -405,23 +370,6 @@ impl HidTransport {
         self.read_hid_response(cmd, timeout_ms)
     }
 
-    /// Send the CTAP authenticatorReset command (0x07).
-    ///
-    /// Resets the authenticator to its factory state: all credentials, PINs,
-    /// and configuration are erased. Uses a 30-second timeout to allow for
-    /// any required user interaction (e.g., touch confirmation).
-    pub fn reset(&self) -> Result<(), PFError> {
-        log::info!("Sending CTAP authenticatorReset (0x07)...");
-        self.write_cbor_request(CTAPHID_CBOR, &[0x07])?;
-        self.read_cbor_response(CTAPHID_CBOR, 30_000)?;
-        Ok(())
-    }
-
-    /// Fragment and write a CTAPHID request to the device.
-    ///
-    /// Encodes the command byte and payload into a CTAPHID init packet followed
-    /// by zero or more continuation packets, then writes each 65-byte HID report
-    /// (1 byte Report ID + 64 bytes payload) to the device.
     fn write_cbor_request(&self, cmd: u8, payload: &[u8]) -> Result<(), PFError> {
         log::debug!(
             "Sending CBOR Command: 0x{:02X}, Payload Size: {} bytes",
@@ -486,40 +434,6 @@ impl HidTransport {
         }
 
         Ok(())
-    }
-
-    /// Read a CTAPHID response and verify the CTAP status byte.
-    ///
-    /// Delegates to [`read_hid_response`](HidTransport::read_hid_response) for packet
-    /// reassembly, then checks the first byte for a non-zero CTAP status code and
-    /// strips it before returning the payload.
-    fn read_cbor_response(&self, cmd: u8, timeout_ms: i32) -> Result<Vec<u8>, PFError> {
-        let response_data = self.read_hid_response(cmd, timeout_ms)?;
-
-        // Check CTAP Status Byte (First byte of payload)
-        if response_data.is_empty() {
-            log::error!("Device sent empty payload response.");
-            return Err(PFError::Device("Empty response".into()));
-        }
-        let ctap_status_byte = response_data[0];
-        if ctap_status_byte != 0x00 {
-            log::error!(
-                "FIDO Operation returned failure status: 0x{:02X}",
-                ctap_status_byte
-            );
-            return Err(PFError::Device(format!(
-                "FIDO Operation Failed with Status: 0x{:02X}",
-                ctap_status_byte
-            )));
-        }
-
-        log::debug!(
-            "Command 0x{:02X} successful. Response payload len: {}",
-            cmd,
-            response_data.len() - 1
-        );
-        // Return payload without status byte
-        Ok(response_data[1..].to_vec())
     }
 
     /// Read and reassemble a CTAPHID response from the device.

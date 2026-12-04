@@ -9,7 +9,7 @@ use crate::hal::{rescue::constants::*, types::FirmwareType};
 use pcsc::{Context, Protocols, Scope, ShareMode};
 use std::{
     ffi::CString,
-    sync::{OnceLock, RwLock},
+    sync::{Mutex, MutexGuard, OnceLock, RwLock},
 };
 
 const RESCUE_PRODUCT_FIDO: u8 = 2;
@@ -17,6 +17,13 @@ const RESCUE_IDENTITY_LEN: usize = 12;
 const RESCUE_MCU_CODES: [u8; 5] = [0, 1, 2, 3, 4];
 
 static ACTIVE_DEVICE_SERIAL: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+static SESSION: Mutex<()> = Mutex::new(());
+
+pub(crate) fn session_guard() -> MutexGuard<'static, ()> {
+    SESSION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct PcscDeviceIdentity {
@@ -117,6 +124,7 @@ pub struct PcscTransport {
     pub firmware_type: FirmwareType,
     /// Raw response bytes from the SELECT AID command.
     pub select_resp: Vec<u8>,
+    _session: MutexGuard<'static, ()>,
 }
 
 impl PcscTransport {
@@ -130,6 +138,7 @@ impl PcscTransport {
     /// Scans all readers, validates the firmware-specific Rescue identity, then
     /// selects the requested applet on the matching PicoForge key.
     pub fn open_with_aid(aid: &[u8]) -> Result<Self, PFError> {
+        let session = session_guard();
         let ctx = Context::establish(Scope::User).map_err(|e| {
             log::error!("Failed to establish PCSC context: {}", e);
             PFError::Pcsc(e)
@@ -180,6 +189,7 @@ impl PcscTransport {
                 identity.firmware_type
             );
             return Ok(Self {
+                _session: session,
                 card,
                 firmware_type: identity.firmware_type,
                 select_resp: rx,
@@ -197,4 +207,102 @@ impl PcscTransport {
     pub fn transmit<'a>(&self, apdu: &[u8], rx_buf: &'a mut [u8]) -> Result<&'a [u8], PFError> {
         self.card.transmit(apdu, rx_buf).map_err(PFError::Pcsc)
     }
+}
+
+/// Discover applet-capable keys without opening their FIDO HID interface.
+pub(crate) fn discover_keys() -> Result<Vec<PcscDeviceIdentity>, PFError> {
+    let _guard = session_guard();
+    let ctx = match Context::establish(Scope::User) {
+        Ok(ctx) => ctx,
+        Err(error) => {
+            log::debug!("PC/SC inventory unavailable: {error}");
+            return Ok(Vec::new());
+        }
+    };
+    let mut keys = Vec::new();
+    for reader in ordered_readers(&ctx)? {
+        let Ok(mut card) = ctx.connect(&reader, ShareMode::Shared, Protocols::ANY) else {
+            continue;
+        };
+        let identity = match card.transaction() {
+            Ok(transaction) => probe_device_identity(&transaction),
+            Err(error) => Err(error.to_string()),
+        };
+        if let Ok(Some(identity)) = identity {
+            keys.push(identity);
+        }
+        if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {
+            log::debug!("Inventory disconnect: {error}");
+        }
+    }
+    Ok(keys)
+}
+
+/// Caller owns the session guard until all PIN/MSE commands have finished.
+pub(crate) fn open_rskey_card() -> Result<Option<pcsc::Card>, PFError> {
+    let ctx = Context::establish(Scope::User)?;
+    let expected = active_device_serial();
+    for reader in ordered_readers(&ctx)? {
+        let Ok(mut card) = ctx.connect(&reader, ShareMode::Shared, Protocols::ANY) else {
+            continue;
+        };
+        let identity = match card.transaction() {
+            Ok(transaction) => probe_device_identity(&transaction),
+            Err(error) => Err(error.to_string()),
+        };
+        if identity
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .is_some_and(|identity| {
+                identity.firmware_type == FirmwareType::RSKey
+                    && expected
+                        .as_deref()
+                        .is_none_or(|serial| serial == identity.serial)
+            })
+        {
+            // Older RS-Key firmware exposes Management but has no CCID FIDO AID.
+            let available = {
+                let transaction = card.transaction()?;
+                super::ctap_ccid::select_supported(
+                    select_aid(&transaction, super::ctap_ccid::FIDO_AID).map_err(PFError::Io)?,
+                )?
+            };
+            if available {
+                return Ok(Some(card));
+            }
+        }
+        if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {
+            log::debug!("Discovery disconnect: {error}");
+        }
+    }
+    Ok(None)
+}
+
+/// Observe reader/card changes without SELECT or any other card command.
+pub(crate) fn fingerprint() -> Option<String> {
+    let ctx = Context::establish(Scope::User).ok()?;
+    let readers = ordered_readers(&ctx).ok()?;
+    if readers.is_empty() {
+        return None;
+    }
+    let mut states: Vec<_> = readers
+        .into_iter()
+        .map(|name| pcsc::ReaderState::new(name, pcsc::State::UNAWARE))
+        .collect();
+    ctx.get_status_change(std::time::Duration::ZERO, &mut states)
+        .ok()?;
+    let entries: Vec<_> = states
+        .iter()
+        .map(|state| {
+            format!(
+                "{}:{:x}:{}:{}",
+                state.name().to_string_lossy(),
+                state.event_state().bits(),
+                state.event_count(),
+                hex::encode(state.atr())
+            )
+        })
+        .collect();
+    Some(entries.join("\n"))
 }

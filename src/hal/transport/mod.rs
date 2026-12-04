@@ -1,18 +1,11 @@
-//! Device discovery and transport abstraction.
+//! Device discovery and USB transport bindings.
 //!
-//! FIDO operations and smart-card applets use two physical transport families:
-//!
-//! * **FIDO HID** ([`fido::HidTransport`]) — the primary CTAP2 / CTAPHID channel
-//!   over USB HID. Used for normal operations (credential management, PIN,
-//!   authentication). Supports both pico-fido and RS-Key firmwares.
-//! * **PC/SC / CCID** — [`pcsc::PcscTransport`] sends Rescue APDUs, while
-//!   [`ccid::CcidSession`] keeps a card session open for OATH, OTP, PIV, and
-//!   OpenPGP applet commands during normal operation.
-//!
-//! The [`DeviceHandle::discover`] method tries Rescue PC/SC first and then FIDO
-//! HID. Higher-level operations can select a transport explicitly; device-detail
-//! reads attempt both transports and merge their results. Rescue configuration
-//! writes do not require FIDO PIN authentication.
+//! `ctap` shares CTAP operations between RS-Key CCID and FIDO HID. RS-Key uses
+//! the FIDO applet through PC/SC; other firmware retains its HID binding.
+//! `ccid::CcidSession` serves OATH, OTP, PIV and OpenPGP, while
+//! `pcsc::PcscTransport` serves Rescue and Management APDUs. CCID discovery and
+//! applet sessions are serialized so background probes cannot deselect an
+//! authenticated applet.
 
 use std::fmt;
 
@@ -26,6 +19,8 @@ pub mod pcsc;
 use pcsc::PcscTransport;
 
 pub mod ccid;
+pub(crate) mod ctap;
+mod ctap_ccid;
 
 /// A connected device handle over either the FIDO or rescue transport.
 pub enum DeviceHandle {
