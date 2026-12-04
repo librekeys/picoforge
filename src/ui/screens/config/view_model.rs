@@ -29,6 +29,7 @@ const POST_WRITE_READ_INTERVAL: Duration = Duration::from_millis(250);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsbIdentityPreset {
     Custom,
+    RSKey,
     Generic,
     LibreKeys,
     PicoHsm,
@@ -52,6 +53,7 @@ impl UsbIdentityPreset {
     pub fn details(&self) -> (SharedString, Option<&'static str>, Option<&'static str>) {
         match self {
             Self::Custom => ("Custom (Manual Entry)".into(), None, None),
+            Self::RSKey => ("RS-Key (1209:F1D2)".into(), Some("1209"), Some("F1D2")),
             Self::Generic => ("Generic (FEFF:FCFD)".into(), Some("FEFF"), Some("FCFD")),
             Self::LibreKeys => (
                 "LibreKeys One (1D50:619B)".into(),
@@ -93,6 +95,7 @@ impl UsbIdentityPreset {
         let pid = pid.to_uppercase();
 
         match (vid.as_str(), pid.as_str()) {
+            ("1209", "F1D2") => Self::RSKey,
             ("FEFF", "FCFD") => Self::Generic,
             ("1D50", "619B") => Self::LibreKeys,
             ("2E8A", "10FD") => Self::PicoHsm,
@@ -116,6 +119,7 @@ impl UsbIdentityPreset {
     pub fn all() -> &'static [Self] {
         &[
             Self::Custom,
+            Self::RSKey,
             Self::Generic,
             Self::LibreKeys,
             Self::PicoHsm,
@@ -1197,7 +1201,19 @@ impl ConfigViewModel {
 
 #[cfg(test)]
 mod tests {
-    use super::ConfigViewModel;
+    use super::{ConfigViewModel, UsbIdentityPreset};
+
+    #[test]
+    fn rskey_default_identity_is_selectable_and_round_trips() {
+        let preset = UsbIdentityPreset::from_vid_pid("1209", "F1D2");
+        assert_ne!(preset, UsbIdentityPreset::Custom);
+        assert!(UsbIdentityPreset::all().contains(&preset));
+        assert_eq!(
+            preset.details(),
+            ("RS-Key (1209:F1D2)".into(), Some("1209"), Some("F1D2"))
+        );
+        assert_eq!(UsbIdentityPreset::from_vid_pid("1209", "f1d2"), preset);
+    }
 
     #[test]
     fn driver_row_maps_none_to_sentinel_and_drivers_after() {
