@@ -304,7 +304,14 @@ impl RescueOperations for PcscTransport {
         }
 
         // Parse TLV
-        let mut config = AppConfig::default();
+        let usb = crate::hal::transport::usb::UsbDeviceInfo::read_pcsc(&self.card);
+        let mut config = AppConfig {
+            vid: usb.vid.map(|vid| format!("{vid:04X}")).unwrap_or_default(),
+            pid: usb.pid.map(|pid| format!("{pid:04X}")).unwrap_or_default(),
+            product_name: usb.product_name,
+            manufacturer_name: usb.manufacturer.clone().unwrap_or_default(),
+            ..Default::default()
+        };
         let data = &phy_response[..phy_response.len() - 2];
         let mut offset = 0;
         while offset < data.len() {
@@ -418,9 +425,8 @@ impl RescueOperations for PcscTransport {
                 flash_used: Some(used / 1024),
                 flash_total: Some(total / 1024),
                 firmware_version: format!("{}.{}", version_major, version_minor),
-                // No USB descriptor over the Rescue/PC-SC channel.
-                bcd_device: None,
-                manufacturer: None,
+                bcd_device: usb.release_number,
+                manufacturer: usb.manufacturer,
                 flash_files: Some(nfiles),
                 // 0 = an older firmware that doesn't report the chip size.
                 flash_chip_size: (chip_size > 0).then_some(chip_size),

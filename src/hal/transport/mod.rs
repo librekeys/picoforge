@@ -21,6 +21,7 @@ use pcsc::PcscTransport;
 pub mod ccid;
 pub(crate) mod ctap;
 mod ctap_ccid;
+pub(crate) mod usb;
 
 /// A connected device handle over either the FIDO or rescue transport.
 pub enum DeviceHandle {

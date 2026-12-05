@@ -25,13 +25,12 @@ pub struct DeviceInfo {
     pub flash_used: Option<u32>,
     pub flash_total: Option<u32>,
     pub firmware_version: String,
-    /// USB bcdDevice (FIDO transport only; `None` over the Rescue/PC-SC channel,
-    /// which has no USB descriptor). RS-Key's real build id, distinct from the
-    /// impersonated CTAP `firmware_version`.
+    /// USB bcdDevice when a descriptor is available. RS-Key's real build id,
+    /// distinct from the impersonated CTAP `firmware_version`.
     #[serde(default)]
     pub bcd_device: Option<u16>,
-    /// USB iManufacturer string (FIDO transport only). Display-only; RS-Key
-    /// derives it from the effective VID at runtime.
+    /// USB manufacturer string, read from HID or the connected PC/SC reader.
+    /// Display-only; RS-Key derives its default from the effective VID.
     #[serde(default)]
     pub manufacturer: Option<String>,
     /// Number of objects stored in the KV filesystem (RS-Key rescue FlashInfo).

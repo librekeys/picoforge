@@ -89,10 +89,10 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
                     flash_used: rescue.info.flash_used,
                     flash_total: rescue.info.flash_total,
                     firmware_version: fido.info.firmware_version,
-                    // The USB bcdDevice and iManufacturer come from the FIDO
-                    // transport; the Rescue PC-SC channel has no USB descriptor.
-                    bcd_device: fido.info.bcd_device,
-                    manufacturer: fido.info.manufacturer,
+                    // Descriptor metadata follows the selected CTAP transport;
+                    // CCID obtains the manufacturer's name from its reader.
+                    bcd_device: fido.info.bcd_device.or(rescue.info.bcd_device),
+                    manufacturer: fido.info.manufacturer.or(rescue.info.manufacturer),
                     // Object count / chip size come from the Rescue FlashInfo.
                     flash_files: rescue.info.flash_files,
                     flash_chip_size: rescue.info.flash_chip_size,

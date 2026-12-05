@@ -700,25 +700,12 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
         );
         let supports_legacy_hardware_config = firmware.supports_legacy_fido_hardware_config();
         let management = read_management_info(transport);
+        let usb = transport.read_usb_info();
         let config = AppConfig {
-            vid: transport
-                .hid()
-                .map(|hid| format!("{:04X}", hid.vid))
-                .unwrap_or_default(),
-            pid: transport
-                .hid()
-                .map(|hid| format!("{:04X}", hid.pid))
-                .unwrap_or_default(),
-            product_name: transport
-                .hid()
-                .map(|hid| hid.product_name.clone())
-                .unwrap_or_default(),
-            // The effective iManufacturer string, so the field mirrors Product Name;
-            // a phy 0x0F override (read below) then wins if one is set.
-            manufacturer_name: transport
-                .hid()
-                .and_then(|hid| hid.manufacturer.clone())
-                .unwrap_or_default(),
+            vid: usb.vid.map(|vid| format!("{vid:04X}")).unwrap_or_default(),
+            pid: usb.pid.map(|pid| format!("{pid:04X}")).unwrap_or_default(),
+            product_name: usb.product_name,
+            manufacturer_name: usb.manufacturer.clone().unwrap_or_default(),
             ..Default::default()
         };
         let config = if firmware_type == FirmwareType::RSKey {
@@ -759,8 +746,8 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
                 flash_used: mem_stats.map(|(used, _)| used / 1024),
                 flash_total: mem_stats.map(|(_, total)| total / 1024),
                 firmware_version,
-                bcd_device: transport.hid().map(|hid| hid.release_number),
-                manufacturer: transport.hid().and_then(|hid| hid.manufacturer.clone()),
+                bcd_device: usb.release_number,
+                manufacturer: usb.manufacturer,
                 // Object count / chip size come from the Rescue FlashInfo, not FIDO.
                 flash_files: None,
                 flash_chip_size: None,
