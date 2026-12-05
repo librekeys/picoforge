@@ -69,6 +69,7 @@ use std::collections::BTreeMap;
 pub(crate) struct SupportedKey {
     pub serial: String,
     pub firmware_type: FirmwareType,
+    pub usb_info: Option<crate::hal::transport::usb::UsbDeviceInfo>,
 }
 
 const LEGACY_PHY_OPT_DIMMABLE: u16 = 0x02;
@@ -624,6 +625,7 @@ pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
         .map(|identity| SupportedKey {
             serial: identity.serial,
             firmware_type: identity.firmware_type,
+            usb_info: None,
         })
         .collect();
     let transports = match HidTransport::open_all() {
@@ -656,10 +658,19 @@ pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
             continue;
         };
 
-        keys.push(SupportedKey {
-            serial,
-            firmware_type,
-        });
+        let usb_info = Some(crate::hal::transport::usb::UsbDeviceInfo::from(&transport));
+        if let Some(key) = keys
+            .iter_mut()
+            .find(|key| key.serial == serial && key.firmware_type == firmware_type)
+        {
+            key.usb_info = usb_info;
+        } else {
+            keys.push(SupportedKey {
+                serial,
+                firmware_type,
+                usb_info,
+            });
+        }
     }
 
     keys.sort_by(|left, right| left.serial.cmp(&right.serial));

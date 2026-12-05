@@ -103,7 +103,7 @@ running. A successful connection logs `Using CTAP over CCID`. If Passkeys still
 fails, include the subsequent `FIDO Info fetch failed` message in the report.
 
 
-## 3. USB identity fields are blank while RS-Key works over CCID on Windows
+## 3. USB identity fields are blank while RS-Key works over CCID
 
 The PHY configuration contains explicit overrides, so a key using its build
 identity can have no stored VID/PID or product-name record. These fields must
@@ -114,3 +114,9 @@ read its actual VID/PID, and queries that reader's manufacturer/model attributes
 This does not require opening the protected FIDO HID interface or changing the
 key's firmware. The same metadata path is used for CTAP and Rescue status reads.
 Drivers can omit optional string attributes; unavailable strings remain unknown.
+
+On macOS and Linux, USB descriptor metadata found during HID discovery is kept
+with the key's verified Management serial. Missing CCID status fields are filled
+only from the same key's descriptors. This preserves USB identity display while
+CTAP commands remain on CCID; it does not open a HID session during a PIN operation.
+Current status values and PHY overrides take precedence over discovery metadata.

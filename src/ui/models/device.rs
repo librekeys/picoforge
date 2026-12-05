@@ -464,8 +464,15 @@ impl DeviceRepo {
         } else {
             (None, None)
         };
+        let keys = match crate::hal::fido::discover_supported_keys() {
+            Ok(keys) => keys,
+            Err(error) => {
+                log::debug!("Post-write USB descriptor discovery unavailable: {error}");
+                Vec::new()
+            }
+        };
         Ok(FreshDeviceState {
-            status,
+            status: Self::complete_status(status, &keys),
             led_status,
             management_apps,
         })
@@ -626,6 +633,38 @@ impl DeviceRepo {
         }
     }
 
+    fn complete_status(
+        mut status: FullDeviceStatus,
+        keys: &[crate::hal::fido::SupportedKey],
+    ) -> FullDeviceStatus {
+        let Some(usb) = keys
+            .iter()
+            .find(|key| {
+                key.serial == status.info.serial && key.firmware_type == status.firmware_type
+            })
+            .and_then(|key| key.usb_info.as_ref())
+        else {
+            return status;
+        };
+        if status.config.vid.is_empty()
+            && status.config.pid.is_empty()
+            && let (Some(vid), Some(pid)) = (usb.vid, usb.pid)
+        {
+            status.config.vid = format!("{vid:04X}");
+            status.config.pid = format!("{pid:04X}");
+        }
+        if status.config.product_name.is_empty() {
+            status.config.product_name.clone_from(&usb.product_name);
+        }
+        if status.info.manufacturer.is_none() {
+            status.info.manufacturer.clone_from(&usb.manufacturer);
+        }
+        if status.info.bcd_device.is_none() {
+            status.info.bcd_device = usb.release_number;
+        }
+        status
+    }
+
     // ── State mutation (called from ViewModel after background work) ───────
 
     /// Push a freshly-read [`FreshDeviceState`] into the repo and emit
@@ -757,7 +796,7 @@ impl DeviceRepo {
                     .as_ref()
                     .map(|s| *s != status.info.serial)
                     .unwrap_or(true);
-                self.status = Some(status.clone());
+                self.status = Some(Self::complete_status(status.clone(), &self.connected_keys));
 
                 match io::get_fido_info() {
                     Ok(fido) => self.fido_info = Some(fido),
@@ -817,5 +856,88 @@ impl DeviceRepo {
         self.management_apps = None;
         self.loading = false;
         self.error = Some(error);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DeviceMethod, DeviceRepo, FirmwareType, FullDeviceStatus, types};
+    use crate::hal::{fido::SupportedKey, transport::usb::UsbDeviceInfo};
+
+    fn status(serial: &str) -> FullDeviceStatus {
+        FullDeviceStatus {
+            info: types::DeviceInfo {
+                serial: serial.into(),
+                flash_used: None,
+                flash_total: None,
+                firmware_version: "5.8.0".into(),
+                bcd_device: None,
+                manufacturer: None,
+                flash_files: None,
+                flash_chip_size: None,
+            },
+            config: Default::default(),
+            secure_boot: false,
+            secure_lock: false,
+            method: DeviceMethod::Rescue,
+            firmware_type: FirmwareType::RSKey,
+        }
+    }
+
+    fn key(serial: &str, vid: u16, pid: u16) -> SupportedKey {
+        SupportedKey {
+            serial: serial.into(),
+            firmware_type: FirmwareType::RSKey,
+            usb_info: Some(UsbDeviceInfo {
+                vid: Some(vid),
+                pid: Some(pid),
+                product_name: format!("Key {serial}"),
+                manufacturer: Some("RS-Key".into()),
+                release_number: Some(0x0BF6),
+            }),
+        }
+    }
+
+    #[test]
+    fn ccid_status_uses_descriptors_from_the_same_discovered_key() {
+        let mut repo = DeviceRepo::new();
+        repo.connected_keys = vec![
+            key("other", 0x1050, 0x0407),
+            key("selected", 0x1209, 0xF1D2),
+        ];
+        let status = DeviceRepo::complete_status(status("selected"), &repo.connected_keys);
+        assert_eq!(
+            (status.config.vid.as_str(), status.config.pid.as_str()),
+            ("1209", "F1D2")
+        );
+        assert_eq!(status.config.product_name, "Key selected");
+        assert_eq!(status.info.manufacturer.as_deref(), Some("RS-Key"));
+        assert_eq!(status.info.bcd_device, Some(0x0BF6));
+    }
+
+    #[test]
+    fn missing_inventory_does_not_borrow_another_keys_usb_identity() {
+        let mut repo = DeviceRepo::new();
+        repo.connected_keys = vec![key("other", 0x1050, 0x0407)];
+        let status = DeviceRepo::complete_status(status("selected"), &repo.connected_keys);
+        assert!(status.config.vid.is_empty());
+        assert!(status.config.pid.is_empty());
+        assert!(status.info.manufacturer.is_none());
+    }
+
+    #[test]
+    fn current_ccid_metadata_and_phy_overrides_win_over_inventory() {
+        let mut repo = DeviceRepo::new();
+        repo.connected_keys = vec![key("selected", 0x1209, 0xF1D2)];
+        let mut current = status("selected");
+        current.config.vid = "1234".into();
+        current.config.pid = "ABCD".into();
+        current.config.product_name = "Custom key".into();
+        current.info.manufacturer = Some("Custom manufacturer".into());
+        current.info.bcd_device = Some(0x0BF7);
+        assert_eq!(
+            DeviceRepo::complete_status(current.clone(), &repo.connected_keys),
+            current
+        );
     }
 }

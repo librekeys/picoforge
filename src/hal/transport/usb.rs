@@ -3,13 +3,25 @@
 
 //! USB metadata for the reader that owns a PC/SC card connection.
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct UsbDeviceInfo {
     pub vid: Option<u16>,
     pub pid: Option<u16>,
     pub product_name: String,
     pub manufacturer: Option<String>,
     pub release_number: Option<u16>,
+}
+
+impl From<&super::fido::HidTransport> for UsbDeviceInfo {
+    fn from(hid: &super::fido::HidTransport) -> Self {
+        Self {
+            vid: Some(hid.vid),
+            pid: Some(hid.pid),
+            product_name: hid.product_name.clone(),
+            manufacturer: hid.manufacturer.clone(),
+            release_number: Some(hid.release_number),
+        }
+    }
 }
 
 impl UsbDeviceInfo {

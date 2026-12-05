@@ -130,13 +130,7 @@ impl CtapTransport<'_> {
 
     pub(crate) fn read_usb_info(&self) -> super::usb::UsbDeviceInfo {
         match self {
-            Self::Hid(hid) => super::usb::UsbDeviceInfo {
-                vid: Some(hid.vid),
-                pid: Some(hid.pid),
-                product_name: hid.product_name.clone(),
-                manufacturer: hid.manufacturer.clone(),
-                release_number: Some(hid.release_number),
-            },
+            Self::Hid(hid) => super::usb::UsbDeviceInfo::from(hid),
             Self::Ccid { card, .. } => super::usb::UsbDeviceInfo::read_pcsc(card),
         }
     }
