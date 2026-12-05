@@ -6,9 +6,11 @@
 use std::time::{Duration, Instant};
 
 use crate::error::PFError;
-use crate::hal::apdu::{Apdu, CLA_CHAIN, INS_GET_RESPONSE, StatusWord};
+use crate::hal::apdu::{Apdu, CLA_CHAIN, CLA_ISO, INS_GET_RESPONSE, INS_SELECT, StatusWord};
 
-pub(super) const FIDO_AID: &[u8] = &[0xA0, 0, 0, 0x06, 0x47, 0x2F, 0, 1];
+// Windows reserves the FIDO AID and its longer prefixes for WebAuthn.
+// This prefix selects the same applet unambiguously on an identified RS-Key.
+const FIDO_AID_PREFIX: &[u8] = &[0xA0, 0, 0, 0x06];
 const CLA_CTAP: u8 = 0x80;
 const INS_CTAP_MSG: u8 = 0x10;
 const CHAIN_CHUNK: usize = 255;
@@ -16,7 +18,18 @@ const CHAIN_CHUNK: usize = 255;
 const MAX_MESSAGE: usize = 3072;
 const RX_BUFFER: usize = 4096;
 
-pub(super) fn select_supported(response: Vec<u8>) -> Result<bool, PFError> {
+pub(super) fn select_fido(card: &pcsc::Card) -> Result<bool, PFError> {
+    select_fido_with(|command| transmit(card, command))
+}
+
+fn select_fido_with(
+    mut transmit: impl FnMut(&[u8]) -> Result<Vec<u8>, PFError>,
+) -> Result<bool, PFError> {
+    let command = Apdu::read(CLA_ISO, INS_SELECT, 4, 0, FIDO_AID_PREFIX);
+    select_supported(transmit(&command.encode())?)
+}
+
+fn select_supported(response: Vec<u8>) -> Result<bool, PFError> {
     let (body, status) = split_response(response)?;
     if status.0 == 0x6A82 {
         return Ok(false);
@@ -136,6 +149,22 @@ fn split_response(mut response: Vec<u8>) -> Result<(Vec<u8>, StatusWord), PFErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fido_selection_works_when_windows_reserves_the_fido_aid() {
+        let mut commands = Vec::new();
+        let selected = select_fido_with(|command| {
+            commands.push(command.to_vec());
+            let aid = &command[5..5 + usize::from(command[4])];
+            if aid.starts_with(&[0xA0, 0, 0, 6, 0x47]) {
+                return Err(PFError::Pcsc(pcsc::Error::NoAccess));
+            }
+            assert_eq!(aid, &[0xA0, 0, 0, 6]);
+            Ok(b"U2F_V2\x90\x00".to_vec())
+        });
+        assert!(selected.unwrap());
+        assert_eq!(commands, [vec![0, 0xA4, 4, 0, 4, 0xA0, 0, 0, 6, 0]]);
+    }
 
     #[test]
     fn absent_fido_applet_allows_legacy_hid_but_security_errors_do_not() {

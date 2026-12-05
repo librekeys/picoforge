@@ -83,3 +83,21 @@ To pach the file you can add the following to your /etc/nixos/configuration.nix 
 
 #### On other immutable Linux distributions
 We don't know of a way to do that on other immutable Linux distributions.
+
+
+## 2. RS-Key is Online on Windows but Passkeys is unavailable without Administrator rights
+
+If the log contains `FIDO Info fetch failed` and `Access is denied to this file`
+(`SCARD_E_NO_ACCESS`, `0x80100027`), Windows rejected FIDO applet selection.
+The same restriction can apply over PC/SC, even when the other CCID applets work.
+
+Use a current PicoForge build with the RS-Key CCID selection fix. PicoForge
+identifies the RS-Key first, then selects its FIDO applet using the unique
+four-byte prefix `A0000006` rather than the Windows-reserved full AID
+`A0000006472F0001`. Discovery and CTAP sessions use the same selection command.
+This works with RS-Key's existing truncated-AID selection; no firmware change
+is needed when the key already supports FIDO over CCID.
+
+Keep CCID and FIDO2 enabled on the key and the Windows Smart Card service
+running. A successful connection logs `Using CTAP over CCID`. If Passkeys still
+fails, include the subsequent `FIDO Info fetch failed` message in the report.

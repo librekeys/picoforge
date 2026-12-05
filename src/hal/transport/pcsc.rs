@@ -264,9 +264,7 @@ pub(crate) fn open_rskey_card() -> Result<Option<pcsc::Card>, PFError> {
             // Older RS-Key firmware exposes Management but has no CCID FIDO AID.
             let available = {
                 let transaction = card.transaction()?;
-                super::ctap_ccid::select_supported(
-                    select_aid(&transaction, super::ctap_ccid::FIDO_AID).map_err(PFError::Io)?,
-                )?
+                super::ctap_ccid::select_fido(&transaction)?
             };
             if available {
                 return Ok(Some(card));

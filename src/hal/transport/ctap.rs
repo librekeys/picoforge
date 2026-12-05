@@ -102,14 +102,10 @@ impl CtapTransport<'_> {
                         &transaction,
                         Apdu::read(0, ManagementInstruction::ReadConfig as u8, 0, 0, &[]),
                     )?;
-                    let selected = card_response(
-                        &transaction,
-                        Apdu::read(CLA_ISO, INS_SELECT, 4, 0, ctap_ccid::FIDO_AID),
-                    )?;
-                    if selected != b"U2F_V2" && selected != b"FIDO_2_0" {
-                        return Err(PFError::Device("Unexpected FIDO applet identity".into()));
+                    if !ctap_ccid::select_fido(&transaction)? {
+                        return Err(PFError::Device("FIDO applet is not available".into()));
                     }
-                    log::debug!("Using CTAP over CCID");
+                    log::info!("Using CTAP over CCID");
                     Ok(run(&CtapTransport::Ccid {
                         card: &transaction,
                         management,
