@@ -207,6 +207,17 @@ impl HidTransport {
     /// This is used during device discovery so PicoForge can identify every
     /// supported key before choosing which one is active.
     pub fn open_all() -> Result<Vec<Self>, PFError> {
+        #[cfg(target_os = "macos")]
+        {
+            super::hid_worker::run(Self::open_all_inner)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Self::open_all_inner()
+        }
+    }
+
+    fn open_all_inner() -> Result<Vec<Self>, PFError> {
         let api = hidapi::HidApi::new().map_err(|e| {
             log::error!("Failed to initialize HidApi: {}", e);
             PFError::Device(format!("Failed to initialize HidApi: {}", e))
@@ -266,6 +277,20 @@ impl HidTransport {
     /// none is present. It enumerates USB descriptors only, so polling is safe
     /// while another handle is open. Set changes detect extra keys too.
     pub fn fingerprint() -> Option<String> {
+        #[cfg(target_os = "macos")]
+        {
+            super::hid_worker::run(|| Ok(Self::fingerprint_inner())).unwrap_or_else(|error| {
+                log::debug!("HID presence unavailable: {error}");
+                None
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Self::fingerprint_inner()
+        }
+    }
+
+    fn fingerprint_inner() -> Option<String> {
         let api = hidapi::HidApi::new().ok()?;
         let mut devices: Vec<String> = api
             .device_list()

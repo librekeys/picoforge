@@ -26,7 +26,7 @@ if test "$metal_status" -ne 0; then
     exit 1
 fi
 cd "$work_dir"
-"$bundle/Contents/MacOS/picoforge" > launch.log 2>&1 &
+RUST_BACKTRACE="${RUST_BACKTRACE:-1}" "$bundle/Contents/MacOS/picoforge" > launch.log 2>&1 &
 app_pid=$!
 for ((attempt=0; attempt<30; attempt++)); do
     if ! kill -0 "$app_pid" 2>/dev/null; then

@@ -12,6 +12,9 @@ use std::fmt;
 use crate::error::PFError;
 use crate::hal::types::FirmwareType;
 
+#[cfg(any(target_os = "macos", test))]
+mod hid_worker;
+
 pub mod fido;
 use fido::HidTransport;
 
