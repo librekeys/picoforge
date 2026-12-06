@@ -454,8 +454,9 @@ impl Render for ApplicationRoot {
                 }
             });
 
+        // Keep zero-width flex sizing off Scrollable's inner content.
         #[cfg(target_os = "macos")]
-        let content_column = content_area;
+        let content_column = v_flex().size_full().child(content_area);
         #[cfg(not(target_os = "macos"))]
         let content_column = v_flex().size_full().child(title_bar).child(content_area);
 

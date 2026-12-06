@@ -26,7 +26,7 @@ if test "$metal_status" -ne 0; then
     exit 1
 fi
 cd "$work_dir"
-RUST_BACKTRACE="${RUST_BACKTRACE:-1}" "$bundle/Contents/MacOS/picoforge" > launch.log 2>&1 &
+PICOFORGE_UI_SMOKE_TEST=1 RUST_BACKTRACE="${RUST_BACKTRACE:-1}" "$bundle/Contents/MacOS/picoforge" > launch.log 2>&1 &
 app_pid=$!
 for ((attempt=0; attempt<30; attempt++)); do
     if ! kill -0 "$app_pid" 2>/dev/null; then
@@ -34,14 +34,19 @@ for ((attempt=0; attempt<30; attempt++)); do
         echo "Packaged application exited before opening its window" >&2
         exit 1
     fi
-    if grep -Fq 'PicoForge window opened' launch.log; then
+    if grep -Fq 'PicoForge window opened' launch.log && awk '
+        /PicoForge page content bounds:/ {
+            if ($(NF - 1) >= 160 && $NF > 0) rendered = 1
+        }
+        END { exit !rendered }
+    ' launch.log; then
         sleep 1
         if ! kill -0 "$app_pid" 2>/dev/null; then cat launch.log >&2; exit 1; fi
-        echo "Packaged application opened its window outside the source tree"
+        echo "Packaged application opened its window and rendered page content outside the source tree"
         exit 0
     fi
     sleep 1
 done
 cat launch.log >&2
-echo "Packaged application did not open its window within 30 seconds" >&2
+echo "Packaged application did not render readable page content within 30 seconds" >&2
 exit 1

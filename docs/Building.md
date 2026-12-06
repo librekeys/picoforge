@@ -108,10 +108,11 @@ cargo build --locked --release --target aarch64-apple-darwin
 On an Intel Mac, use `x86_64-apple-darwin` for both commands. The script creates
 an ad-hoc signed app, derives its version from Cargo and its minimum macOS
 version from the executable, then builds a DMG under the target's release
-folder. It verifies the installed copy's signature and launches that copy from
-a temporary working directory. Running the launch check requires a graphical
-macOS session and a Metal device. On CI runners without Metal, packaging still
-verifies the extracted bundle and explicitly reports the GUI check as skipped.
+folder. It verifies the installed copy's signature, launches that copy from
+a temporary working directory, and checks the laid-out page content width.
+Running the launch check requires a graphical macOS session and a Metal device.
+On CI runners without Metal, packaging still verifies the extracted bundle and
+explicitly reports the GUI check as skipped.
 
 Ad-hoc signing verifies bundle integrity. Developer ID signing and Apple
 notarization require an Apple Developer Program account and are not configured
