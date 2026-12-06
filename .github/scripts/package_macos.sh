@@ -16,8 +16,16 @@ release_dir="$target_dir/$build_target/release"
 binary="$release_dir/picoforge"
 version="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["package"]["version"])' "$repo_dir/Cargo.toml")"
 test "$(lipo -archs "$binary")" = "$app_arch"
-minimum_os="$(xcrun vtool -show-build "$binary" | awk '/minos/ {print $2; exit}')"
-test -n "$minimum_os"
+minimum_os="$(xcrun vtool -show-build "$binary" | awk '
+    $1 == "cmd" { command = $2 }
+    command == "LC_BUILD_VERSION" && $1 == "minos" { minimum = $2 }
+    command == "LC_VERSION_MIN_MACOSX" && $1 == "version" { minimum = $2 }
+    END { print minimum }
+')"
+if test -z "$minimum_os"; then
+    echo "Cannot determine minimum macOS version from $binary" >&2
+    exit 1
+fi
 
 stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/picoforge-package.XXXXXX")"
 mounted=false
