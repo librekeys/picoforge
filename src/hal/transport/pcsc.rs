@@ -13,6 +13,9 @@ use std::{
 };
 
 const RESCUE_PRODUCT_FIDO: u8 = 2;
+/// Minimum Rescue SELECT payload: MCU, product, version major/minor, then the
+/// 8-byte chip id. Newer pico-keys-sdk releases (9.x) append a 4-byte build
+/// number, and the host emulator uses a 16-byte id, so longer is accepted.
 const RESCUE_IDENTITY_LEN: usize = 12;
 const RESCUE_MCU_CODES: [u8; 5] = [0, 1, 2, 3, 4];
 
@@ -53,7 +56,7 @@ pub(crate) fn probe_device_identity(
     card: &pcsc::Card,
 ) -> Result<Option<PcscDeviceIdentity>, String> {
     let response = select_aid(card, RESCUE_AID)?;
-    if response.len() != RESCUE_IDENTITY_LEN + 2 || !response.ends_with(&SW_SUCCESS) {
+    if response.len() < RESCUE_IDENTITY_LEN + 2 || !response.ends_with(&SW_SUCCESS) {
         return Ok(None);
     }
     let data = &response[..RESCUE_IDENTITY_LEN];
