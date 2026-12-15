@@ -217,6 +217,48 @@ jobs:
           fail_on_unmatched_files: true
           files: dist/*
 
+  sync-flathub:
+    if: github.repository == 'librekeys/picoforge'
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+      FLATHUB_REPOSITORY: flathub/in.suyogtandel.picoforge
+    steps:
+      - name: Check out released source
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: source
+      - name: Check out Flathub packaging
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: ${{ env.FLATHUB_REPOSITORY }}
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+          path: flathub
+      - name: Check out the Flatpak Cargo generator
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: flatpak/flatpak-builder-tools
+          ref: 41c20aa10819cdb2a4f3ca171758a96d1955c018
+          persist-credentials: false
+          path: flatpak-builder-tools
+      - name: Prepare the offline Flatpak update
+        working-directory: flathub
+        run: >-
+          python3 ../source/.github/scripts/update_flathub.py prepare ../source
+          ../flatpak-builder-tools/cargo/flatpak-cargo-generator.py
+      - name: Open the Flathub update pull request
+        working-directory: flathub
+        env:
+          GH_TOKEN: ${{ secrets.FLATHUB_TOKEN }}
+        run: python3 ../source/.github/scripts/update_flathub.py open-pr
+
   sync-spec:
     needs: [prepare, publish]
     runs-on: ubuntu-latest
