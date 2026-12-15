@@ -45,14 +45,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build Podman Container Image
+      - name: Build and push container image
         run: |
           IMAGE_TAG="ghcr.io/${{ github.repository_owner }}/picoforge-appimage-builder:${{ matrix.variant }}"
           podman build -t "$IMAGE_TAG" -f .github/containers/${{ matrix.containerfile }} .
-
-      - name: Push Container Image to GHCR
-        uses: redhat-actions/push-to-registry@v3.0.1
-        with:
-          image: picoforge-appimage-builder
-          tags: ${{ matrix.variant }}
-          registry: ghcr.io/${{ github.repository_owner }}
+          podman push "$IMAGE_TAG"
