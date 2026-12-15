@@ -72,6 +72,56 @@ install -m 644 static/appIcons/in.suyogtandel.picoforge.svg %{buildroot}%{_datad
 %{_datadir}/icons/hicolor/scalable/apps/in.suyogtandel.picoforge.svg
 
 %changelog
+* Tue Dec 15 2026 Suyog Tandel <git@suyogtandel.in> 0.10.2-1
+- chore: sync spec to 0.10.2-1 [skip ci] (git@suyogtandel.in)
+- fix(containers): container push failure to ghcr (git@suyogtandel.in)
+- chore(release): prepare codebase for v0.10.2 (git@suyogtandel.in)
+- fix(hal): recognize Pico FIDO 8.2 over PC/SC (git@suyogtandel.in)
+- chore(deps): update application deps (git@suyogtandel.in)
+- fix(ui): preserve macOS page width with scrollbars (muravjev.mak@yandex.ru)
+- fix(hal): isolate macOS HID discovery from the GUI run loop
+  (muravjev.mak@yandex.ru)
+- fix(build): handle legacy macOS minimum-version commands
+  (muravjev.mak@yandex.ru)
+- fix(hal): preserve discovered USB identity in CCID status
+  (muravjev.mak@yandex.ru)
+- fix(hal): restore USB identity for Windows CCID connections
+  (muravjev.mak@yandex.ru)
+- fix(hal): select RS-Key FIDO without Windows elevation
+  (muravjev.mak@yandex.ru)
+- feat(hal): support RS-Key CTAP over CCID (muravjev.mak@yandex.ru)
+- feat(hal): support RS-Key CTAP over CCID (muravjev.mak@yandex.ru)
+- fix(build): repair macOS packaging and release workflow
+  (muravjev.mak@yandex.ru)
+- fix: clippy issues on main.rs (git@suyogtandel.in)
+- fix: default ui theme selection (git@suyogtandel.in)
+- fix: route operations to selected security key (git@suyogtandel.in)
+- chore: update code docs (git@suyogtandel.in)
+- ci: Make mirror jobs non-blocking (git@suyogtandel.in)
+- chore: update deps (git@suyogtandel.in)
+- fix: Update GPUI window-close callback (git@suyogtandel.in)
+- chore: update deps to latest version (git@suyogtandel.in)
+- chore: Upgrade bip39 to v3 (git@suyogtandel.in)
+- chore: bump app ver to 0.10 and update deps (git@suyogtandel.in)
+- fix: Restore loading spinners in buttons and dialogs (git@suyogtandel.in)
+- fix: Restore device discovery and refresh behavior from main
+  (git@suyogtandel.in)
+- fix: Normalize sidebar spacing and serialize applet refreshes
+  (git@suyogtandel.in)
+- fix: Restore button colors and collapsed sidebar alignment
+  (git@suyogtandel.in)
+- fix: Verify Kit assets and refresh theme and dependency integration
+  (git@suyogtandel.in)
+- feat: Migrate frontend and window ownership to GPUI Kit 0.9
+  (git@suyogtandel.in)
+- chore: Keep local GPUI Kit migration notes untracked (git@suyogtandel.in)
+- Bump nix derivation version (onarainydayillwinanyway@gmail.com)
+- fix(fido): omit certificate metadata from upload logs (git@suyogtandel.in)
+- chore: resolve clippy errors (git@suyogtandel.in)
+- fix(oath): pad short secrets before YKOATH PUT (158021536+Scott-
+  Nx@users.noreply.github.com)
+- chore: add new git mirror git.disroot.org workflow (git@suyogtandel.in)
+
 * Thu Jul 30 2026 Suyog Tandel <git@suyogtandel.in> 0.9.0-1
 - chore: sync spec to 0.9.0-1 [skip ci] (git@suyogtandel.in)
 - chore: bump app ver to 0.9 and update metainfo (git@suyogtandel.in)
