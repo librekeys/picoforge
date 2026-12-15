@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, master ]
     paths:
-      - 'Containerfile.*'
+      - '.github/containers/Containerfile.*'
       - '.github/workflows/publish-containers.yml'
   workflow_dispatch:
 
@@ -36,10 +36,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Log in to GHCR
-        uses: redhat-actions/podman-login@v1
+        uses: redhat-actions/podman-login@v2.0.1
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -51,7 +51,7 @@ jobs:
           podman build -t "$IMAGE_TAG" -f .github/containers/${{ matrix.containerfile }} .
 
       - name: Push Container Image to GHCR
-        uses: redhat-actions/push-to-registry@v2
+        uses: redhat-actions/push-to-registry@v3.0.1
         with:
           image: picoforge-appimage-builder
           tags: ${{ matrix.variant }}

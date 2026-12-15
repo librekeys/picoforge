@@ -19,9 +19,16 @@ RUN apk add --no-cache \
         libxkbcommon-dev \
         pcsc-lite-dev \
         eudev-dev \
-        vulkan-headers \
-        rust \
-        cargo
+        vulkan-headers
+
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:$PATH \
+    RUSTFLAGS="-C target-feature=-crt-static"
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+    sh -s -- -y --no-modify-path --profile minimal --default-host x86_64-unknown-linux-musl --default-toolchain stable && \
+    rustc --version && cargo --version
 
 # Install pre-extracted linuxdeploy (runs via gcompat)
 RUN wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O /tmp/linuxdeploy.AppImage && \

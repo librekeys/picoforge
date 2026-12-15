@@ -26,9 +26,9 @@ setup_runtime() {
 
     flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
     flatpak install --user -y flathub \
-        org.freedesktop.Platform//25.08 \
-        org.freedesktop.Sdk//25.08 \
-        org.freedesktop.Sdk.Extension.rust-stable//25.08
+        org.freedesktop.Platform//26.08 \
+        org.freedesktop.Sdk//26.08 \
+        org.freedesktop.Sdk.Extension.rust-stable//26.08
 }
 
 build_flatpak() {

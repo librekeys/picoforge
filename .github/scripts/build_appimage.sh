@@ -67,8 +67,10 @@ setup_update_info() {
 }
 
 build_release() {
+    echo "Updating the stable Rust toolchain..."
+    rustup update stable --no-self-update
     echo "Building release binary with Cargo..."
-    cargo build --release --locked
+    cargo +stable build --release --locked
 }
 
 verify_assets() {

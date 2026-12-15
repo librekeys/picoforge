@@ -23,12 +23,12 @@ This document outlines the guidelines and workflow for contributing to the `pico
 
 The primary repository is hosted on GitHub, but read-only mirrors are available. **Mirrors can only be used to clone the source code locally.**
 
-| Platform                      | URL                                              | Purpose                           |
-| :---------------------------- | :----------------------------------------------- | :-------------------------------- |
-| **GitHub (Primary Source)**   | `https://github.com/librekeys/picoforge.git`     | Required for Contribution Forking |
-| **GitLab Mirror**             | `https://gitlab.com/librekeys/picoforge`         | Read-only viewing and cloning     |
-| **Codeberg Mirror**           | `https://codeberg.org/librekeys/picoforge`       | Read-only viewing and cloning     |
-| **Disroot Mirror**            | `https://git.disroot.org/librekeys/picoforge`    | Read-only viewing and cloning     |
+| Platform                    | URL                                                                    |
+| :-------------------------- | :--------------------------------------------------------------------- |
+| **GitHub (Primary Source)** | [https://github.com/librekeys/picoforge.git](https://github.com/librekeys/picoforge.git) |
+| **GitLab Mirror**           | [https://gitlab.com/librekeys/picoforge](https://gitlab.com/librekeys/picoforge) |
+| **Codeberg Mirror**         | [https://codeberg.org/librekeys/picoforge](https://codeberg.org/librekeys/picoforge) |
+| **Disroot Mirror**          | [https://git.disroot.org/librekeys/picoforge](https://git.disroot.org/librekeys/picoforge) |
 
 
 

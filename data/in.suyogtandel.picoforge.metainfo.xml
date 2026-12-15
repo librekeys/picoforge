@@ -59,6 +59,19 @@
   </screenshots>
 
   <releases>
+    <release version="0.10.2" date="2026-12-15">
+        <url type="details">https://github.com/librekeys/picoforge/releases/tag/v0.10.2</url>
+        <description translate="no">
+        <p>Release 0.10.2</p>
+        <ul>
+            <li>Choose which security key to manage when multiple keys are connected.</li>
+            <li>Use the RS-Key FIDO interface over CCID on supported firmware, including without administrator privileges on Windows.</li>
+            <li>Recognize Pico FIDO 8.2 boards over PC/SC and preserve USB device details for CCID connections.</li>
+            <li>Accept short OATH secrets when provisioning accounts.</li>
+            <li>Refresh the interface with GPUI Kit and fix startup and page rendering on macOS.</li>
+        </ul>
+        </description>
+    </release>
     <release version="0.9.0" date="2026-07-30">
         <url type="details">https://github.com/librekeys/picoforge/releases/tag/v0.9.0</url>
         <description translate="no">

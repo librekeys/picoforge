@@ -81,16 +81,6 @@ git clone https://github.com/librekeys/picoforge.git
 cd picoforge
 ```
 
-> [!TIP]
-> Read-only mirrors are available for cloning:
->
-> | Platform             | URL                                        |
-> | :------------------- | :----------------------------------------- |
-> | **GitHub (Primary)** | `https://github.com/librekeys/picoforge`   |
-> | **GitLab Mirror**    | `https://gitlab.com/librekeys/picoforge`   |
-> | **Codeberg Mirror**  | `https://codeberg.org/librekeys/picoforge` |
-> | **Disroot Mirror**   | `https://git.disroot.org/librekeys/picoforge` |
-
 ### 2. Build and Run
 
 To run the application in development mode:
