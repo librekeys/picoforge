@@ -38,7 +38,7 @@ impl Render for AboutViewModel {
                                             .text_color(theme.foreground)
                                             .child("PicoForge"),
                                     )
-                                    .child(Tag::new("v0.10.0"))
+                                    .child(Tag::new(concat!("v", env!("CARGO_PKG_VERSION"))))
                                     .child(
                                         div()
                                             .text_color(theme.muted_foreground)
