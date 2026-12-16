@@ -89,7 +89,7 @@ fn main() {
             ..Default::default()
         };
 
-        gpui_kit::open_window(window_options, cx, |window, cx| {
+        let opening_window = gpui_kit::open_window(window_options, cx, |window, cx| {
             let view = cx.new(|cx| ApplicationRoot::new(window, cx));
             window.focus(&view.read(cx).focus_handle(), cx);
             view.update(cx, |root, cx| {
@@ -99,9 +99,15 @@ fn main() {
                 });
             });
             view
+        });
+        cx.spawn(async move |cx| match opening_window.await {
+            Ok(_) => log::info!("PicoForge window opened"),
+            Err(error) => {
+                log::error!("Failed to open PicoForge window: {error:#}");
+                cx.update(|cx| cx.quit());
+            }
         })
-        .expect("failed to open PicoForge window");
-        log::info!("PicoForge window opened");
+        .detach();
 
         // Quit the application when the window is closed (specifically needed for macOS)
         #[cfg(target_os = "macos")]

@@ -276,14 +276,6 @@ impl Render for ApplicationRoot {
         );
 
         let content_area = v_flex()
-            .track_focus(&self.focus_handle)
-            .key_context("ApplicationRoot")
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                this.sidebar.update(cx, |s, cx| {
-                    s.collapsed = !s.collapsed;
-                    cx.notify();
-                });
-            }))
             .min_h(px(0.))
             .min_w(px(0.))
             .overflow_y_scrollbar()
@@ -538,6 +530,14 @@ impl Render for ApplicationRoot {
 
         div()
             .id("application-root")
+            .track_focus(&self.focus_handle)
+            .key_context("ApplicationRoot")
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
+                this.sidebar.update(cx, |s, cx| {
+                    s.collapsed = !s.collapsed;
+                    cx.notify();
+                });
+            }))
             .size_full()
             .overflow_hidden()
             .child(body)
