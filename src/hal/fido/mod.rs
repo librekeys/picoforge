@@ -13,8 +13,8 @@
 //!
 //! High-level operations use `CtapTransport::with` to select RS-Key CCID first,
 //! then keep one PC/SC transaction for the complete PIN/MSE operation. Firmware
-//! without a CCID CTAP binding uses HID. Transport selection happens before any
-//! command; failures never replay a command on the other transport.
+//! without a CCID CTAP binding uses HID. Journal reads may restart over HID on
+//! the same key after a retryable CCID read failure.
 //!
 //! [`ops`] implements [`FidoOperations`] over [`CtapIo`], sharing PIN exchange,
 //! credential management and CBOR encoding between the two bindings. Device
@@ -42,7 +42,7 @@ pub mod backup;
 pub mod constants;
 pub mod ops;
 use crate::hal::transport::{
-    ctap::{CtapIo, CtapTransport},
+    ctap::{CtapIo, CtapReadError, CtapTransport},
     fido::{CTAPHID_CBOR, HidTransport},
 };
 
@@ -1612,10 +1612,26 @@ fn m_bool(m: &BTreeMap<Value, Value>, k: i128) -> bool {
 }
 
 /// Read AUDIT_READ into a journal window (gated by PIN, or a touch if `pin` is None).
-fn read_journal(transport: &impl CtapIo, pin: Option<&str>) -> Result<audit::AuditJournal, String> {
+fn read_journal(
+    transport: &impl CtapIo,
+    pin: Option<&str>,
+) -> Result<audit::AuditJournal, CtapReadError> {
+    let request = transport
+        .rs_key_vendor_request(RSKEY_VENDOR_AUDIT_READ, None, pin)
+        .map_err(|error| CtapReadError::Operation(error.to_string()))?;
     let (status, map) = transport
-        .rs_key_vendor(RSKEY_VENDOR_AUDIT_READ, None, pin)
-        .map_err(|e| e.to_string())?;
+        .send_rs_key_vendor(&request)
+        .map_err(|error| CtapReadError::RetryOverHid(format!("audit read: {error}")))?;
+    if status == 0x7f {
+        return Err(CtapReadError::RetryOverHid(vendor_error(
+            status,
+            "audit read",
+        )));
+    }
+    decode_journal(status, map).map_err(CtapReadError::Operation)
+}
+
+fn decode_journal(status: u8, map: Option<Value>) -> Result<audit::AuditJournal, String> {
     let m = vendor_map(status, map, "audit read")?;
     let start = m_int(&m, 1).ok_or("audit read: missing start")? as u32;
     let seq_next = m_int(&m, 2).ok_or("audit read: missing seq_next")? as u32;
@@ -1629,8 +1645,7 @@ fn read_journal(transport: &impl CtapIo, pin: Option<&str>) -> Result<audit::Aud
 
 /// Export the audit journal (PIN or touch gated).
 pub(crate) fn audit_log(pin: Option<String>) -> Result<audit::AuditJournal, String> {
-    CtapTransport::with(|transport| read_journal(transport, pin.as_deref()))
-        .map_err(|e| e.to_string())?
+    CtapTransport::with_read_fallback(|transport| read_journal(transport, pin.as_deref()))
 }
 
 /// Export the journal, then verify a fresh DEVK-signed checkpoint over it.
@@ -1639,52 +1654,56 @@ pub(crate) fn audit_verify(
     pin: Option<String>,
     expect_key: Option<String>,
 ) -> Result<audit::AuditVerification, String> {
-    CtapTransport::with(|transport| {
+    CtapTransport::with_read_fallback(|transport| {
         let journal = read_journal(transport, pin.as_deref())?;
-
-        let mut challenge = [0u8; 16];
-        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
-            .map_err(|_| "RNG failure".to_string())?;
-
-        let mut params = BTreeMap::new();
-        params.insert(Value::Integer(1), Value::Bytes(challenge.to_vec()));
-        let (status, map) = transport
-            .rs_key_vendor(
-                RSKEY_VENDOR_AUDIT_CHECKPOINT,
-                Some(Value::Map(params)),
-                pin.as_deref(),
-            )
-            .map_err(|e| e.to_string())?;
-        let m = vendor_map(status, map, "checkpoint")?;
-
-        let head_signed = m_bytes(&m, 1).ok_or("checkpoint: missing head")?;
-        let seq_signed = m_int(&m, 2).ok_or("checkpoint: missing seq")? as u32;
-        let sig = m_bytes(&m, 3).ok_or("checkpoint: missing signature")?;
-        let pubkey = m_bytes(&m, 4).ok_or("checkpoint: missing public key")?;
-
-        let signature_ok =
-            audit::verify_checkpoint(&head_signed, seq_signed, &sig, &pubkey, &challenge);
-        let head_matches = head_signed == journal.head;
-        let fingerprint = audit::fingerprint(&pubkey);
-        let pubkey_hex = hex::encode(&pubkey);
-        let expected_match = expect_key.map(|k| {
-            let k = k.trim().to_lowercase();
-            !k.is_empty() && (k == pubkey_hex || k == fingerprint)
-        });
-
-        Ok(audit::AuditVerification {
-            journal,
-            signature_ok,
-            head_matches,
-            pubkey_hex,
-            fingerprint,
-            seq_signed,
-            signed_head_hex: hex::encode(&head_signed),
-            signature_hex: hex::encode(&sig),
-            expected_match,
-        })
+        verify_journal_checkpoint(transport, journal, pin.as_deref(), expect_key.as_deref())
+            .map_err(CtapReadError::Operation)
     })
-    .map_err(|e| e.to_string())?
+}
+
+fn verify_journal_checkpoint(
+    transport: &impl CtapIo,
+    journal: audit::AuditJournal,
+    pin: Option<&str>,
+    expect_key: Option<&str>,
+) -> Result<audit::AuditVerification, String> {
+    let mut challenge = [0u8; 16];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
+        .map_err(|_| "RNG failure".to_string())?;
+
+    let mut params = BTreeMap::new();
+    params.insert(Value::Integer(1), Value::Bytes(challenge.to_vec()));
+    let (status, map) = transport
+        .rs_key_vendor(RSKEY_VENDOR_AUDIT_CHECKPOINT, Some(Value::Map(params)), pin)
+        .map_err(|e| e.to_string())?;
+    let m = vendor_map(status, map, "checkpoint")?;
+
+    let head_signed = m_bytes(&m, 1).ok_or("checkpoint: missing head")?;
+    let seq_signed = m_int(&m, 2).ok_or("checkpoint: missing seq")? as u32;
+    let sig = m_bytes(&m, 3).ok_or("checkpoint: missing signature")?;
+    let pubkey = m_bytes(&m, 4).ok_or("checkpoint: missing public key")?;
+
+    let signature_ok =
+        audit::verify_checkpoint(&head_signed, seq_signed, &sig, &pubkey, &challenge);
+    let head_matches = head_signed == journal.head;
+    let fingerprint = audit::fingerprint(&pubkey);
+    let pubkey_hex = hex::encode(&pubkey);
+    let expected_match = expect_key.map(|k| {
+        let k = k.trim().to_lowercase();
+        !k.is_empty() && (k == pubkey_hex || k == fingerprint)
+    });
+
+    Ok(audit::AuditVerification {
+        journal,
+        signature_ok,
+        head_matches,
+        pubkey_hex,
+        fingerprint,
+        seq_signed,
+        signed_head_hex: hex::encode(&head_signed),
+        signature_hex: hex::encode(&sig),
+        expected_match,
+    })
 }
 
 /// Whether the audit journal is currently on (ungated status query, no touch).
@@ -2169,6 +2188,36 @@ mod tests {
     use super::*;
     use serde_cbor_2::Value;
     use std::collections::BTreeMap;
+
+    struct JournalReply(u8);
+
+    impl CtapIo for JournalReply {
+        fn send_raw_with_timeout(
+            &self,
+            command: u8,
+            payload: &[u8],
+            _timeout_ms: i32,
+        ) -> Result<Vec<u8>, PFError> {
+            assert_eq!(command, CTAPHID_CBOR);
+            assert_eq!(
+                payload,
+                [RSKEY_CTAPHID_VENDOR_CMD, 0xa1, 1, RSKEY_VENDOR_AUDIT_READ]
+            );
+            Ok(vec![self.0])
+        }
+    }
+
+    #[test]
+    fn journal_oversize_error_can_retry_but_pin_required_cannot() {
+        assert!(matches!(
+            read_journal(&JournalReply(0x7f), None),
+            Err(CtapReadError::RetryOverHid(error)) if error == "audit read failed: status 0x7f"
+        ));
+        assert!(matches!(
+            read_journal(&JournalReply(0x36), None),
+            Err(CtapReadError::Operation(error)) if error.contains("requires a PIN")
+        ));
+    }
 
     fn empty_config_input() -> AppConfigInput {
         AppConfigInput {
