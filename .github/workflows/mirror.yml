@@ -1,17 +1,17 @@
 name: Mirror
 on:
   push:
-  create:
   delete:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+  queue: max
 jobs:
   mirror-gitlab:
     continue-on-error: true
-    concurrency:
-      group: ${{ github.workflow }}-gitlab
-      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - run: git clone --bare "https://github.com/librekeys/picoforge" .
@@ -21,9 +21,6 @@ jobs:
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
   mirror-codeberg:
     continue-on-error: true
-    concurrency:
-      group: ${{ github.workflow }}-codeberg
-      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - run: git clone --bare "https://github.com/librekeys/picoforge" .
@@ -33,9 +30,6 @@ jobs:
           CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
   mirror-disroot:
     continue-on-error: true
-    concurrency:
-      group: ${{ github.workflow }}-disroot
-      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - run: git clone --bare "https://github.com/librekeys/picoforge" .
