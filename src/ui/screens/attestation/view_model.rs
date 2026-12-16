@@ -4,6 +4,8 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::Entry;
 use crate::ui::models::device::{AttStatus, DeviceEvent, DeviceRepo, FirmwareType};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariants;
@@ -198,7 +200,7 @@ impl AttestationViewModel {
                 let _ = view.update(cx, |this, cx| on_submit(p, this, window, cx));
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let pin = pin.clone();
             let ok = submit.clone();
             let btn = submit.clone();
@@ -209,8 +211,7 @@ impl AttestationViewModel {
                     gpui_kit::component::v_flex()
                         .gap_2()
                         .pb_2()
-                        .child("FIDO PIN")
-                        .child(gpui_kit::component::input::Input::new(&pin)),
+                        .child(Entry::new(&pin).password().label("FIDO PIN")),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -218,11 +219,11 @@ impl AttestationViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("go")
+                        response_button("go")
                             .primary()
                             .label("Run")
                             .on_click(move |_, window, cx| s(window, cx)),

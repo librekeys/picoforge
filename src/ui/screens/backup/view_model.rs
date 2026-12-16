@@ -5,6 +5,8 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::Entry;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, FirmwareType, backup};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::{ButtonVariant, ButtonVariants};
@@ -269,7 +271,7 @@ impl BackupViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let pin = pin.clone();
             let extra = extra.clone();
             let ok = submit.clone();
@@ -277,13 +279,9 @@ impl BackupViewModel {
             let (action_label, action_variant) = action;
             let mut fields = gpui_kit::component::v_flex().gap_3().pb_2();
             if let Some((label, input)) = &extra {
-                fields = fields
-                    .child(label.to_string())
-                    .child(gpui_kit::component::input::Input::new(input));
+                fields = fields.child(Entry::new(input).label(label.to_string()));
             }
-            fields = fields
-                .child("FIDO PIN")
-                .child(gpui_kit::component::input::Input::new(&pin));
+            fields = fields.child(Entry::new(&pin).password().label("FIDO PIN"));
             dialog
                 .title(title)
                 .child(body)
@@ -294,11 +292,11 @@ impl BackupViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("go")
+                        response_button("go")
                             .with_variant(action_variant)
                             .label(action_label)
                             .on_click(move |_, window, cx| s(window, cx)),

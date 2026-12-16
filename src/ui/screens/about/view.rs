@@ -1,8 +1,9 @@
 //! Rendering implementation for the About screen.
 
+use crate::ui::components::button::outlined_button;
 use crate::ui::components::{card::Card, page_view::PageView, tag::Tag};
 use crate::ui::screens::about::view_model::AboutViewModel;
-use gpui_kit::component::{ActiveTheme, Icon, StyledExt, button::Button, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, StyledExt, h_flex, v_flex};
 use gpui_kit::*;
 
 impl Render for AboutViewModel {
@@ -12,6 +13,10 @@ impl Render for AboutViewModel {
         let version_label = match option_env!("PICOFORGE_EDGE_SHA") {
             Some(sha) => Tag::new(format!("{version} · Edge · {sha}")),
             None => Tag::new(version),
+        };
+        let resource_button = |id: &'static str, label: &'static str| {
+            let button = outlined_button(id);
+            button.label(label).min_w_24()
         };
         PageView::build(
             "About",
@@ -96,38 +101,12 @@ impl Render for AboutViewModel {
                                             .gap_4()
                                             .pt_6()
                                             .child(
-                                                Button::new("github_btn")
-                                                    .outline()
-                                                    .bg(rgb(0x222225))
-                                                    .child(
-                                                        h_flex()
-                                                            .gap_2()
-                                                            .child(
-                                                                Icon::default()
-                                                                    .path("icons/github.svg")
-                                                                    .size_4(),
-                                                            )
-                                                            .child("GitHub"),
-                                                    )
-                                                    .on_click(|_, _, cx| {
+                                                resource_button("github_btn", "GitHub").on_click(|_, _, cx| {
                                                         cx.open_url("https://github.com/librekeys/picoforge")
                                                     }),
                                             )
                                             .child(
-                                                Button::new("wiki_btn")
-                                                    .outline()
-                                                    .bg(rgb(0x222225))
-                                                    .child(
-                                                        h_flex()
-                                                            .gap_2()
-                                                            .child(
-                                                                Icon::default()
-                                                                    .path("icons/book-open.svg")
-                                                                    .size_4(),
-                                                            )
-                                                            .child("Wiki"),
-                                                    )
-                                                    .on_click(|_, _, cx| {
+                                                resource_button("wiki_btn", "Wiki").on_click(|_, _, cx| {
                                                         cx.open_url(
                                                             "https://github.com/librekeys/picoforge/wiki",
                                                         )

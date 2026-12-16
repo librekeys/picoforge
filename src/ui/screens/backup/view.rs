@@ -1,78 +1,26 @@
 //! Backup screen rendering.
 
-use crate::ui::components::button::ButtonColors;
-use crate::ui::components::button::PFButton;
-use crate::ui::components::card::Card;
-use crate::ui::components::page_view::PageView;
+use crate::ui::components::button::{PFButton, action_button, refresh_button};
+use crate::ui::components::card::{Card, action_row, setting_rows};
+use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::screens::backup::view_model::BackupViewModel;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, h_flex, v_flex};
 use gpui_kit::*;
 
-fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElement {
-    v_flex()
-        .items_center()
-        .justify_center()
-        .h_64()
-        .gap_2()
-        .border_1()
-        .border_color(theme.border)
-        .rounded_xl()
-        .child(div().font_semibold().child(heading.to_string()))
-        .child(
-            div()
-                .text_sm()
-                .max_w(px(380.))
-                .text_color(theme.muted_foreground)
-                .child(body),
-        )
-        .into_any_element()
-}
-
 impl BackupViewModel {
-    fn action_row(
-        &self,
-        title: &'static str,
-        subtitle: &'static str,
-        btn: impl IntoElement,
-        theme: &Theme,
-    ) -> impl IntoElement {
-        h_flex()
-            .items_center()
-            .justify_between()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(div().font_medium().child(title))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(subtitle),
-                    ),
-            )
-            .child(btn)
-    }
-
     fn exported_card(&self, phrase: &str, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let copy = {
             let p = phrase.to_string();
-            Button::new("bk-copy")
+            action_button("bk-copy")
                 .label("Copy")
-                .ghost()
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(p.clone()));
                 }))
         };
-        let clear = Button::new("bk-clear")
+        let clear = action_button("bk-clear")
             .label("Clear from screen")
-            .ghost()
             .on_click(cx.listener(|this, _, _, cx| this.clear_exported(cx)));
 
         Card::new()
@@ -87,8 +35,8 @@ impl BackupViewModel {
                         div()
                             .p_3()
                             .rounded_md()
-                            .bg(rgb(0x18181b))
-                            .text_color(rgb(0xf59e0b))
+                            .bg(theme.warning)
+                            .text_color(theme.warning_foreground)
                             .text_sm()
                             .child("Anyone with this phrase can clone your FIDO identity. Store it offline; never paste it into a website."),
                     )
@@ -98,7 +46,7 @@ impl BackupViewModel {
                             .rounded_lg()
                             .border_1()
                             .border_color(theme.border)
-                            .font_family("monospace")
+                            .font_family(theme.mono_font_family.clone())
                             .text_sm()
                             .child(phrase.to_string()),
                     ),
@@ -124,29 +72,19 @@ impl Render for BackupViewModel {
         let exported_card = exported.map(|p| self.exported_card(&p, cx));
         let theme = cx.theme();
 
-        let refresh_btn = Button::new("bk-refresh")
-            .icon(Icon::default().path("icons/refresh-cw.svg"))
-            .map(|button| {
-                ButtonColors::new(cx)
-                    .color(rgb(0x1b1b1d).into())
-                    .hover(rgb(0x232325).into())
-                    .active(rgb(0x3f3f46).into())
-                    .border(theme.border)
-                    .apply(button, self.loading, cx)
-            })
+        let refresh_btn = refresh_button("bk-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let export_btn = Button::new("bk-export")
+        let export_btn = action_button("bk-export")
             .label("Export seed")
             .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_export(window, cx)));
         let seal_btn = PFButton::new("Seal window")
             .id("bk-seal")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_finalize(window, cx)));
-        let restore_btn = Button::new("bk-restore")
+        let restore_btn = action_button("bk-restore")
             .label("Restore seed")
             .danger()
             .disabled(self.loading)
@@ -195,28 +133,29 @@ impl Render for BackupViewModel {
             .title("Export")
             .description("Reveal the seed as a 24-word phrase, then seal the window")
             .icon(Icon::default().path("icons/lock-open.svg"))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(self.action_row(
+            .child(setting_rows(
+                [
+                    action_row(
                         "Export seed",
                         "Show the recovery phrase (offline; PIN or touch)",
                         export_btn,
                         theme,
-                    ))
-                    .child(self.action_row(
+                    ),
+                    action_row(
                         "Seal export window",
                         "Refuse further exports until a factory reset",
                         seal_btn,
                         theme,
-                    )),
-            );
+                    ),
+                ],
+                theme,
+            ));
 
         let restore_card = Card::new()
             .title("Restore")
             .description("Install a seed from a 24-word phrase")
             .icon(Icon::default().path("icons/lock.svg"))
-            .child(self.action_row(
+            .child(action_row(
                 "Restore seed",
                 "Replace the FIDO identity from a recovery phrase",
                 restore_btn,

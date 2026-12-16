@@ -1,35 +1,13 @@
 //! OpenPGP screen rendering.
 
-use crate::ui::components::button::ButtonColors;
-use crate::ui::components::button::PFButton;
-use crate::ui::components::card::Card;
-use crate::ui::components::page_view::PageView;
+use crate::ui::components::button::{PFButton, action_button, refresh_button};
+use crate::ui::components::card::{Card, action_row, setting_rows};
+use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::openpgp;
 use crate::ui::screens::openpgp::view_model::OpenPgpViewModel;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-
-fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElement {
-    v_flex()
-        .items_center()
-        .justify_center()
-        .h_64()
-        .gap_2()
-        .border_1()
-        .border_color(theme.border)
-        .rounded_xl()
-        .child(div().font_semibold().child(heading.to_string()))
-        .child(
-            div()
-                .text_sm()
-                .max_w(px(380.))
-                .text_color(theme.muted_foreground)
-                .child(body),
-        )
-        .into_any_element()
-}
 
 fn kv(label: &str, value: String, theme: &Theme) -> impl IntoElement {
     v_flex()
@@ -82,7 +60,7 @@ impl OpenPgpViewModel {
             col = col.child(
                 div()
                     .text_xs()
-                    .font_family("monospace")
+                    .font_family(theme.mono_font_family.clone())
                     .text_color(theme.muted_foreground)
                     .child(group_fp(&k.fingerprint)),
             );
@@ -90,10 +68,7 @@ impl OpenPgpViewModel {
 
         v_flex()
             .gap_3()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
+            .py_3()
             .child(col)
             .child(
                 h_flex()
@@ -102,7 +77,6 @@ impl OpenPgpViewModel {
                     .child(
                         PFButton::new(if k.present { "Regenerate" } else { "Generate" })
                             .id(format!("gen-{}", slot.label()))
-                            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
                             .disabled(d)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_generate(slot, window, cx);
@@ -118,34 +92,6 @@ impl OpenPgpViewModel {
                     ),
             )
             .into_any_element()
-    }
-
-    fn action_row(
-        &self,
-        title: &'static str,
-        subtitle: &'static str,
-        btn: impl IntoElement,
-        theme: &Theme,
-    ) -> impl IntoElement {
-        h_flex()
-            .items_center()
-            .justify_between()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(div().font_medium().child(title))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(subtitle),
-                    ),
-            )
-            .child(btn)
     }
 }
 
@@ -169,43 +115,28 @@ impl Render for OpenPgpViewModel {
         }
         let theme = cx.theme();
 
-        let refresh_btn = Button::new("pgp-refresh")
-            .icon(Icon::default().path("icons/refresh-cw.svg"))
-            .map(|button| {
-                ButtonColors::new(cx)
-                    .color(rgb(0x1b1b1d).into())
-                    .hover(rgb(0x232325).into())
-                    .active(rgb(0x3f3f46).into())
-                    .border(theme.border)
-                    .apply(button, self.loading, cx)
-            })
+        let refresh_btn = refresh_button("pgp-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let change_user_btn = PFButton::new("Change User PIN")
             .id("pgp-change-user")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_change_user_pin(window, cx)));
         let change_admin_btn = PFButton::new("Change Admin PIN")
             .id("pgp-change-admin")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_change_admin_pin(window, cx)));
         let unblock_code_btn = PFButton::new("Reset code")
             .id("pgp-unblock-code")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_with_code(window, cx)));
         let unblock_admin_btn = PFButton::new("Admin PIN")
             .id("pgp-unblock-admin")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_with_admin(window, cx)));
         let reset_code_btn = PFButton::new("Set reset code")
             .id("pgp-set-rc")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_set_reset_code(window, cx)));
         let cardholder_btn = PFButton::new("Edit")
             .id("pgp-cardholder")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_cardholder(window, cx)));
-        let reset_btn = Button::new("pgp-reset")
+        let reset_btn = action_button("pgp-reset")
             .label("Reset OpenPGP applet")
             .danger()
             .disabled(self.loading)
@@ -264,52 +195,53 @@ impl Render for OpenPgpViewModel {
             .title("Keys")
             .description("Signature / Encryption / Authentication slots")
             .icon(Icon::default().path("icons/key.svg"))
-            .child(v_flex().gap_2().children(key_rows));
+            .child(setting_rows(key_rows, theme));
 
         let pin_card = Card::new()
             .title("PINs")
             .description("User PIN (PW1) and admin PIN (PW3)")
             .icon(Icon::default().path("icons/lock.svg"))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(self.action_row(
+            .child(setting_rows(
+                [
+                    action_row(
                         "User PIN",
                         "Change the user PIN (PW1)",
                         change_user_btn,
                         theme,
-                    ))
-                    .child(self.action_row(
+                    ),
+                    action_row(
                         "Admin PIN",
                         "Change the admin PIN (PW3)",
                         change_admin_btn,
                         theme,
-                    ))
-                    .child(self.action_row(
+                    ),
+                    action_row(
                         "Unblock user PIN",
                         "Reset a blocked user PIN with the reset code",
                         unblock_code_btn,
                         theme,
-                    ))
-                    .child(self.action_row(
+                    ),
+                    action_row(
                         "Unblock via admin",
                         "Reset a blocked user PIN with the admin PIN",
                         unblock_admin_btn,
                         theme,
-                    ))
-                    .child(self.action_row(
+                    ),
+                    action_row(
                         "Reset code",
                         "Set or clear the reset code (needs the admin PIN)",
                         reset_code_btn,
                         theme,
-                    )),
-            );
+                    ),
+                ],
+                theme,
+            ));
 
         let cardholder_card = Card::new()
             .title("Cardholder")
             .description("Name, login, and URL stored on the card")
             .icon(Icon::default().path("icons/user.svg"))
-            .child(self.action_row(
+            .child(action_row(
                 "Cardholder details",
                 "Edit the cardholder name, login, and URL",
                 cardholder_btn,
@@ -320,7 +252,7 @@ impl Render for OpenPgpViewModel {
             .title("Reset")
             .description("Erase all OpenPGP keys and data")
             .icon(Icon::default().path("icons/trash.svg"))
-            .child(self.action_row(
+            .child(action_row(
                 "Factory reset OpenPGP",
                 "Blocks both PINs then wipes everything. Cannot be undone.",
                 reset_btn,

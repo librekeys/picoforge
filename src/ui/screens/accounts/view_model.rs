@@ -5,6 +5,8 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::{ConfirmContent, PinPromptContent};
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::{Entry, Picker};
 use crate::ui::components::form::{LabeledU8, select_state, selected_key};
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, USB_CAP_OATH, oath};
 use gpui_kit::component::WindowExt;
@@ -450,7 +452,7 @@ impl AccountsViewModel {
             })
         };
 
-        window.open_dialog(cx, move |dialog, _window, _| {
+        open_modal(window, cx, move |dialog, _window, _| {
             let issuer = issuer.clone();
             let account = account.clone();
             let secret = secret.clone();
@@ -466,11 +468,7 @@ impl AccountsViewModel {
                     .gap_1()
                     .flex_1()
                     .child(label.to_string())
-                    .child(
-                        gpui_kit::component::select::Select::new(sel)
-                            .w_full()
-                            .bg(rgb(0x222225)),
-                    )
+                    .child(Picker::new(sel))
             };
             dialog
                 .title("Add Account")
@@ -479,12 +477,9 @@ impl AccountsViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child("Issuer")
-                        .child(gpui_kit::component::input::Input::new(&issuer))
-                        .child("Account")
-                        .child(gpui_kit::component::input::Input::new(&account))
-                        .child("Secret")
-                        .child(gpui_kit::component::input::Input::new(&secret))
+                        .child(Entry::new(&issuer).label("Issuer"))
+                        .child(Entry::new(&account).label("Account"))
+                        .child(Entry::new(&secret).label("Secret"))
                         .child(
                             gpui_kit::component::h_flex()
                                 .gap_3()
@@ -505,11 +500,11 @@ impl AccountsViewModel {
                 })
                 .footer({
                     let submit = submit_btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("add")
+                        response_button("add")
                             .primary()
                             .label("Add")
                             .on_click(move |_, window, cx| submit(window, cx)),
@@ -595,7 +590,7 @@ impl AccountsViewModel {
             })
         };
 
-        window.open_dialog(cx, move |dialog, _window, _| {
+        open_modal(window, cx, move |dialog, _window, _| {
             let issuer = issuer.clone();
             let account = account.clone();
             let submit_ok = submit.clone();
@@ -607,10 +602,8 @@ impl AccountsViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child("Issuer")
-                        .child(gpui_kit::component::input::Input::new(&issuer))
-                        .child("Account")
-                        .child(gpui_kit::component::input::Input::new(&account)),
+                        .child(Entry::new(&issuer).label("Issuer"))
+                        .child(Entry::new(&account).label("Account")),
                 )
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
@@ -618,11 +611,11 @@ impl AccountsViewModel {
                 })
                 .footer({
                     let submit = submit_btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("rename")
+                        response_button("rename")
                             .primary()
                             .label("Rename")
                             .on_click(move |_, window, cx| submit(window, cx)),

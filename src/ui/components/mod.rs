@@ -8,3 +8,5 @@ pub mod form;
 pub mod page_view;
 pub mod sidebar;
 pub mod tag;
+
+pub mod window_header;

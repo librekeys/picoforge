@@ -1,19 +1,20 @@
 //! Passkeys screen rendering for discoverable credentials and their operations.
 
-use crate::ui::components::button::ButtonColors;
+use crate::ui::components::button::{action_button, labeled_button, square_button};
+use crate::ui::components::form::setting_switch;
 use crate::ui::components::{
     button::{PFButton, PFIconButton},
-    card::Card,
+    card::{Card, action_row, adwaita_card_shadow, setting_row, setting_rows},
     dialog,
-    page_view::PageView,
+    page_view::{PageView, empty_state, no_device},
 };
 use crate::ui::models::device::{DeviceMethod, StoredCredential};
 use crate::ui::screens::passkeys::view_model::{PasskeysEvent, PasskeysViewModel};
 use directories::UserDirs;
 use gpui_kit::component::Disableable;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable, StyledExt, Theme, badge::Badge, h_flex, switch::Switch, v_flex,
+    ActiveTheme, Icon, Sizable, StyledExt, Theme, badge::Badge, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -98,39 +99,19 @@ impl PasskeysViewModel {
             this.open_enable_ea_dialog(window, cx);
         });
 
-        let enable_row = div()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
+        let enable_row = setting_row(theme)
+            .child(div().font_medium().child("Enable enterprise attestation"))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .p_4()
-                    .child(
-                        v_flex().child(div().font_medium().child("Enable enterprise attestation")),
-                    )
-                    .child(
-                        h_flex().gap_2().child(
-                            Switch::new("enable-ea-switch")
-                                .checked(enterprise_attestation_set)
-                                .disabled(enterprise_attestation_set)
-                                .on_click(enable_ea_listener),
-                        ),
-                    ),
+                setting_switch("enable-ea-switch", "Enable Enterprise Attestation")
+                    .checked(enterprise_attestation_set)
+                    .disabled(enterprise_attestation_set)
+                    .on_click(enable_ea_listener),
             );
 
         let csr_row = div()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .p_4()
+                setting_row(theme)
+                    .border_0()
                     .child(
                         v_flex()
                             .child(div().font_medium().child("Certificate Signing Request"))
@@ -149,14 +130,12 @@ impl PasskeysViewModel {
                                 el.child(
                                     PFButton::new(if show_csr { "Hide CSR" } else { "View CSR" })
                                         .id("view-csr-btn")
-                                        .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
                                         .on_click(view_listener),
                                 )
                             })
                             .child(
                                 PFButton::new(if csr_ready { "Refresh" } else { "Request CSR" })
                                     .id("request-csr-btn")
-                                    .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
                                     .loading(is_loading)
                                     .on_click(request_listener),
                             ),
@@ -172,7 +151,7 @@ impl PasskeysViewModel {
                             ))
                             .child(
                                 div()
-                                    .font_family("monospace")
+                                    .font_family(theme.mono_font_family.clone())
                                     .text_xs()
                                     .bg(theme.muted)
                                     .p_3()
@@ -183,8 +162,9 @@ impl PasskeysViewModel {
                             .child(
                                 h_flex()
                                     .gap_2()
+                                    .flex_wrap()
                                     .child(
-                                        Button::new("copy-csr")
+                                        action_button("copy-csr")
                                             .label("Copy to Clipboard")
                                             .on_click(move |_, _, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(
@@ -193,7 +173,7 @@ impl PasskeysViewModel {
                                             }),
                                     )
                                     .child(
-                                        Button::new("save-csr")
+                                        action_button("save-csr")
                                             .primary()
                                             .label("Save to File")
                                             .on_click(save_listener),
@@ -203,48 +183,27 @@ impl PasskeysViewModel {
                 )
             });
 
-        let upload_row = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
-            .child(
-                v_flex()
-                    .child(div().font_medium().child("Upload Certificate"))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child("Upload the signed certificate to the device"),
-                    ),
-            )
-            .child(
-                PFButton::new("Upload Certificate")
-                    .id("upload-cert-btn")
-                    .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
-                    .on_click(upload_listener),
-            );
+        let upload_row = action_row(
+            "Upload Certificate",
+            "Upload the signed certificate to the device",
+            PFButton::new("Upload Certificate")
+                .id("upload-cert-btn")
+                .on_click(upload_listener),
+            theme,
+        );
 
         Card::new()
             .title("Enterprise Attestation")
             .description("Configure enterprise-specific features")
             .icon(Icon::default().path("icons/shield-check.svg"))
-            .child(
-                v_flex()
-                    .gap_3()
-                    .child(enable_row)
-                    .child(csr_row)
-                    .child(upload_row),
-            )
+            .child(setting_rows([enable_row, csr_row, upload_row], theme))
     }
 
     fn render_reset_device_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
 
         let header = gpui_kit::component::h_flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .w_full()
@@ -267,17 +226,8 @@ impl PasskeysViewModel {
                     ),
             )
             .child(
-                Button::new("reset-device")
-                    .icon(Icon::default().path("icons/circle-alert.svg"))
-                    .child("Reset Device")
-                    .map(|button| {
-                        ButtonColors::new(cx)
-                            .color(theme.danger)
-                            .hover(theme.danger_hover)
-                            .active(theme.danger_active)
-                            .foreground(theme.danger_foreground)
-                            .apply(button, self.loading, cx)
-                    })
+                labeled_button("reset-device", "icons/circle-alert.svg", "Reset Device")
+                    .danger()
                     .disabled(self.loading)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_reset_dialog(window, cx);
@@ -292,134 +242,67 @@ impl PasskeysViewModel {
     }
 
     fn render_no_device(&self, theme: &Theme) -> impl IntoElement {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .h_64()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_xl()
-            .child(
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child("Connect your pico-key to manage passkeys."),
-            )
-            .into_any_element()
+        no_device(theme).into_any_element()
     }
 
     fn render_not_supported(&self, theme: &Theme) -> impl IntoElement {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .h_64()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_xl()
-            .child(
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child("FIDO Passkeys are not supported on this device."),
-            )
-            .into_any_element()
+        empty_state(
+            "Passkeys Unavailable",
+            "This device does not support FIDO passkeys.".into(),
+            theme,
+        )
     }
 
     fn render_pin_management(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let status_row = self.render_pin_status_row(cx).into_any_element();
-        let min_len_row = self.render_min_pin_length_row(cx).into_any_element();
+        let fido_info = self.device.read(cx).fido_info.as_ref();
+        let min_len = fido_info.map(|f| f.min_pin_length).unwrap_or(4);
+        let pin_set = fido_info
+            .and_then(|f| f.options.get("clientPin").copied())
+            .unwrap_or(false);
 
+        let status = PFButton::new(if pin_set { "Change PIN" } else { "Set up PIN" })
+            .id("change-pin-btn")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if pin_set {
+                    this.open_change_pin_dialog(window, cx);
+                } else {
+                    this.open_setup_pin_dialog(window, cx);
+                }
+            }));
+        let minimum = PFButton::new("Update Minimum Length")
+            .id("update-min-len-btn")
+            .disabled(!pin_set)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_min_pin_length_dialog(window, cx);
+            }));
+
+        let theme = cx.theme();
+        let rows = setting_rows(
+            [
+                action_row(
+                    "Current PIN Status",
+                    if pin_set {
+                        "PIN is set"
+                    } else {
+                        "No PIN configured"
+                    },
+                    status,
+                    theme,
+                ),
+                action_row(
+                    "Minimum PIN Length",
+                    format!("Current: {min_len} characters"),
+                    minimum,
+                    theme,
+                ),
+            ],
+            theme,
+        );
         Card::new()
             .title("PIN Management")
             .icon(Icon::default().path("icons/key.svg"))
             .description("Configure FIDO2 PIN security")
-            .child(v_flex().gap_4().child(status_row).child(min_len_row))
-    }
-
-    fn render_pin_status_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let fido_info = self.device.read(cx).fido_info.clone();
-        let pin_set = fido_info
-            .as_ref()
-            .and_then(|f| f.options.get("clientPin").copied())
-            .unwrap_or(false);
-
-        let listener = cx.listener(move |this, _, window, cx| {
-            if pin_set {
-                this.open_change_pin_dialog(window, cx);
-            } else {
-                this.open_setup_pin_dialog(window, cx);
-            }
-        });
-
-        let theme = cx.theme();
-
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
-            .child(
-                v_flex()
-                    .child(div().font_medium().child("Current PIN Status"))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(if pin_set {
-                                "PIN is set"
-                            } else {
-                                "No PIN configured"
-                            }),
-                    ),
-            )
-            .child(
-                PFButton::new(if pin_set { "Change PIN" } else { "Set up PIN" })
-                    .id("change-pin-btn")
-                    .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
-                    .on_click(listener),
-            )
-    }
-
-    fn render_min_pin_length_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let fido_info = self.device.read(cx).fido_info.clone();
-        let min_len = fido_info.as_ref().map(|f| f.min_pin_length).unwrap_or(4);
-        let pin_set = fido_info
-            .as_ref()
-            .and_then(|f| f.options.get("clientPin").copied())
-            .unwrap_or(false);
-
-        let theme = cx.theme();
-
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
-            .child(
-                v_flex()
-                    .child(div().font_medium().child("Minimum PIN Length"))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(format!("Current: {} characters", min_len)),
-                    ),
-            )
-            .child(
-                PFButton::new("Update Minimum Length")
-                    .id("update-min-len-btn")
-                    .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
-                    .disabled(!pin_set)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_min_pin_length_dialog(window, cx);
-                    })),
-            )
+            .child(rows)
     }
 
     fn render_stored_passkeys(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -472,8 +355,7 @@ impl PasskeysViewModel {
                             "Unlock Storage",
                         )
                         .on_click(listener)
-                        .with_colors(rgb(0xe4e4e7), rgb(0xd0d0d3), rgb(0xe4e4e7))
-                        .with_text_color(rgb(0x18181b)),
+                        .primary(),
                     ),
             )
     }
@@ -502,6 +384,8 @@ impl PasskeysViewModel {
                         h_flex()
                             .justify_between()
                             .items_center()
+                            .flex_wrap()
+                            .gap_2()
                             .child(
                                 h_flex()
                                     .gap_4()
@@ -519,7 +403,7 @@ impl PasskeysViewModel {
                                                     )
                                                     .child("Unlocked"),
                                             )
-                                            .color(gpui_kit::green()),
+                                            .color(theme.success_foreground),
                                     )
                                     .child(div().w_px().h_4().bg(theme.border))
                                     .child(
@@ -543,8 +427,8 @@ impl PasskeysViewModel {
                             .into_any_element()
                     } else {
                         div()
-                            .grid()
-                            .grid_cols(3)
+                            .flex()
+                            .flex_wrap()
                             .gap_4()
                             .children(cards)
                             .into_any_element()
@@ -613,7 +497,19 @@ impl PasskeysViewModel {
             .border_color(theme.border)
             .rounded_xl()
             .p_4()
-            .hover(|s| s.bg(theme.accent).border_color(theme.primary))
+            .map(|card| {
+                // before wrapping to the next line in a narrow pane.
+                card.flex_1()
+                    .min_w(rems(17.))
+                    .max_w_full()
+                    .border_0()
+                    .bg(theme.group_box)
+                    .shadow(adwaita_card_shadow(theme))
+            })
+            .hover(|s| {
+                let border = theme.border;
+                s.bg(theme.accent).border_color(border)
+            })
             .child(
                 h_flex()
                     .justify_between()
@@ -628,14 +524,14 @@ impl PasskeysViewModel {
                                 div()
                                     .size_10()
                                     .rounded_md()
-                                    .bg(rgb(0x3b3b3e))
+                                    .bg(theme.accent)
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .child(
                                         Icon::default()
                                             .path("icons/key-round.svg")
-                                            .text_color(theme.primary)
+                                            .text_color(theme.foreground)
                                             .size_5(),
                                     ),
                             )
@@ -674,16 +570,20 @@ impl PasskeysViewModel {
                                 cx.stop_propagation();
                             })
                             .child(
-                                Button::new("delete-cred-btn")
-                                    .ghost()
-                                    .small()
-                                    .child(
-                                        Icon::default()
-                                            .path("icons/trash-2.svg")
-                                            .size_4()
-                                            .text_color(theme.muted_foreground),
-                                    )
-                                    .on_click(delete_listener),
+                                square_button(SharedString::from(format!(
+                                    "delete-cred-{}",
+                                    cred.credential_id
+                                )))
+                                .tooltip("Delete Passkey")
+                                .ghost()
+                                .small()
+                                .child(
+                                    Icon::default()
+                                        .path("icons/trash-2.svg")
+                                        .size_4()
+                                        .text_color(theme.muted_foreground),
+                                )
+                                .on_click(delete_listener),
                             ),
                     ),
             )

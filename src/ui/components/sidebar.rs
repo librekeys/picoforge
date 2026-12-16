@@ -1,15 +1,12 @@
 //! Application sidebar with navigation items and collapse support.
 
 use crate::ui::app::Destination;
-use crate::ui::components::button::PFIconButton;
+use crate::ui::components::button::{PFIconButton, refresh_button};
 use crate::ui::models::device::{DeviceMethod, DeviceRepo};
 use gpui_kit::component::{
-    ActiveTheme, Icon, IconName, Side,
-    button::{Button, ButtonVariants},
-    h_flex,
-    sidebar::*,
-    v_flex,
+    ActiveTheme, Icon, IconName, Side, button::ButtonVariants, h_flex, sidebar::*, v_flex,
 };
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 /// Events emitted by [`AppSidebar`] to its subscribers.
@@ -22,11 +19,10 @@ pub enum SidebarEvent {
 
 impl EventEmitter<SidebarEvent> for AppSidebar {}
 
-/// Self-contained navigation sidebar owning collapse, width animation, and toggle hover state.
+/// Self-contained navigation sidebar owning collapse, width animation and device status.
 pub struct AppSidebar {
     pub(crate) collapsed: bool,
-    pub(crate) toggle_hovered: bool,
-    current_width: Pixels,
+
     active_destination: Destination,
     device: Entity<DeviceRepo>,
 }
@@ -35,26 +31,15 @@ impl AppSidebar {
     pub fn new(active_destination: Destination, device: Entity<DeviceRepo>) -> Self {
         Self {
             collapsed: false,
-            toggle_hovered: false,
-            current_width: px(255.),
+
             active_destination,
             device,
         }
     }
 
-    /// The current animated sidebar width in pixels.
-    pub fn current_width(&self) -> Pixels {
-        self.current_width
-    }
-
     /// Whether the sidebar is currently collapsed.
     pub fn collapsed(&self) -> bool {
         self.collapsed
-    }
-
-    /// Whether the sidebar toggle button is being hovered.
-    pub fn toggle_hovered(&self) -> bool {
-        self.toggle_hovered
     }
 
     /// Update which nav item is highlighted.
@@ -71,6 +56,7 @@ impl AppSidebar {
     ) -> SidebarMenuItem {
         SidebarMenuItem::new(label)
             .icon(Icon::default().path(icon_path))
+            .min_h_9()
             .active(self.active_destination == dest)
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(SidebarEvent::Navigate(dest));
@@ -86,6 +72,7 @@ impl AppSidebar {
     ) -> SidebarMenuItem {
         SidebarMenuItem::new(label)
             .icon(icon)
+            .min_h_9()
             .active(self.active_destination == dest)
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(SidebarEvent::Navigate(dest));
@@ -100,12 +87,19 @@ impl Render for AppSidebar {
 
         let target_width = if is_collapsed { px(48.) } else { px(255.) };
 
-        if (self.current_width - target_width).abs() > px(0.1) {
-            self.current_width = self.current_width + (target_width - self.current_width) * 0.2;
-            window.request_animation_frame();
-        } else {
-            self.current_width = target_width;
-        }
+        // AdwOverlaySplitView: mass 0.5, stiffness 500, critical damping.
+        // GPUI parameterizes the spring by period, 2π / sqrt(k / m).
+        let sidebar_width = gpui_kit::base::spring(
+            "sidebar-width",
+            target_width,
+            gpui_kit::base::Spring::new(std::time::Duration::from_secs_f32(
+                std::f32::consts::TAU / 1000_f32.sqrt(),
+            ))
+            .with_damping(1.)
+            .with_epsilon(0.207),
+            window,
+            cx,
+        );
 
         let state = self.device.read(cx);
         let status_owned = state.status.clone();
@@ -117,63 +111,29 @@ impl Render for AppSidebar {
         let border_color = cx.theme().sidebar_border;
         let muted_foreground = cx.theme().muted_foreground;
 
-        let sidebar_width = self.current_width;
         let collapsed = is_collapsed;
 
         // ── Header ────────────────────────────────────────────────────
+
         let header = {
-            let padding_anim_t = ((sidebar_width - px(48.)) / (px(255.) - px(48.))).clamp(0.0, 1.0);
-            let padding_left = px(8.) + (px(16.) - px(8.)) * padding_anim_t;
-
-            let width_icon_start = px(120.);
-            let t_icon = ((sidebar_width - px(48.)) / (width_icon_start - px(48.))).clamp(0.0, 1.0);
-            let icon_size = px(32.) + (px(48.) - px(32.)) * t_icon;
-
-            let width_text_start = px(200.);
-            let text_opacity: f32 = if sidebar_width > width_text_start {
-                ((sidebar_width - width_text_start) / (px(255.) - width_text_start)).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-
             h_flex()
                 .w_full()
-                .items_center()
-                .bg(sidebar_bg)
-                .pt_4()
-                .justify_start()
-                .pl(padding_left)
-                .child(
-                    img("appIcons/in.suyogtandel.picoforge.svg")
-                        .w(icon_size)
-                        .h(icon_size)
-                        .flex_shrink_0(),
-                )
-                .children(if sidebar_width > px(60.) {
-                    Some(
-                        div()
-                            .ml_2()
-                            .opacity(text_opacity)
-                            .child("PicoForge")
-                            .font_weight(gpui_kit::FontWeight::EXTRA_BOLD)
-                            .text_color(sidebar_fg),
-                    )
-                } else {
-                    None
+                .h(super::window_header::HEADER_HEIGHT)
+                .flex_shrink_0()
+                .justify_center()
+                // GNOME's 11pt window title at 96 dpi, relative to the 16px base.
+                .text_size(rems(11. / 12.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(sidebar_fg)
+                .when(sidebar_width > px(120.), |header| header.child("PicoForge"))
+                .when(sidebar_width <= px(120.), |header| {
+                    header.child(img("appIcons/in.suyogtandel.picoforge.svg").size_8())
                 })
         };
-
         // ── Navigation items (gpui-component Sidebar) ────────────────
         let nav_collapsed = sidebar_width < px(120.);
-        // SidebarMenu supplies gap_2 within each group. Once headings disappear,
-        // keep that same gap between groups so the icon rail has one rhythm.
-        let menu = || {
-            if nav_collapsed {
-                SidebarMenu::new().mb_2()
-            } else {
-                SidebarMenu::new()
-            }
-        };
+        // Adwaita navigation rows leave 2px between adjacent selections.
+        let menu = || SidebarMenu::new().gap_0p5().mb_0p5();
         let nav_sidebar = Sidebar::new("navigation")
             .side(Side::Left)
             .collapsed(nav_collapsed)
@@ -244,7 +204,7 @@ impl Render for AppSidebar {
             )
             .child(
                 SidebarGroup::new("System").child(
-                    SidebarMenu::new()
+                    menu()
                         .child(self.menu_item(
                             cx,
                             "Configuration",
@@ -273,13 +233,23 @@ impl Render for AppSidebar {
             );
 
         // ── Footer (device status + refresh) ─────────────────────────
+        let theme = cx.theme();
+        let (status_label, status_bg, status_fg) = match &status_owned {
+            Some(status) if status.method == DeviceMethod::Fido => {
+                ("Online - FIDO", theme.warning, theme.warning_foreground)
+            }
+            Some(_) => ("Online", theme.success, theme.success_foreground),
+            None if error_owned.is_some() => ("Error", theme.danger, theme.danger_foreground),
+            None => ("Offline", theme.muted, theme.muted_foreground),
+        };
         let footer = v_flex()
             .w_full()
-            .bg(rgb(0x111113))
             .mt_1()
             .border_t_1()
             .border_color(border_color)
             .p_2()
+            .px_1p5()
+            .when(!collapsed, |footer| footer.p_3())
             .gap_3()
             .child(if collapsed {
                 v_flex()
@@ -287,29 +257,15 @@ impl Render for AppSidebar {
                     .justify_center()
                     .gap_2()
                     .child(
-                        Button::new("refresh-btn-collapsed")
-                            .ghost()
-                            .icon(Icon::default().path("icons/refresh-cw.svg"))
+                        refresh_button("refresh-btn-collapsed")
+                            .primary()
                             .loading(refreshing)
                             .tooltip("Refresh device data")
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(SidebarEvent::RefreshDevice);
-                            }))
-                            .w_full(),
+                            })),
                     )
-                    .child(div().w(px(8.)).h(px(8.)).rounded_full().bg(
-                        if let Some(s) = &status_owned {
-                            if s.method == DeviceMethod::Fido {
-                                rgb(0xf59e0b)
-                            } else {
-                                rgb(0x22c55e)
-                            }
-                        } else if error_owned.is_some() {
-                            rgb(0xf59e0b)
-                        } else {
-                            rgb(0xef4444)
-                        },
-                    ))
+                    .child(div().w(px(8.)).h(px(8.)).rounded_full().bg(status_fg))
             } else {
                 v_flex()
                     .gap_3()
@@ -324,41 +280,31 @@ impl Render for AppSidebar {
                                     .text_color(muted_foreground)
                                     .child("Device Status"),
                             )
-                            .child({
-                                let (text, color_bg, color_text) = if let Some(s) = &status_owned {
-                                    if s.method == DeviceMethod::Fido {
-                                        ("Online - FIDO".to_string(), rgb(0xf59e0b), rgb(0xffffff))
-                                    } else {
-                                        ("Online".to_string(), rgb(0x16a34a), rgb(0xffffff))
-                                    }
-                                } else if error_owned.is_some() {
-                                    ("Error".to_string(), rgb(0xd97706), rgb(0xffffff))
-                                } else {
-                                    ("Offline".to_string(), rgb(0xef4444), rgb(0xffffff))
-                                };
-
+                            .child(
                                 div()
                                     .px(px(6.))
                                     .h(px(20.))
                                     .flex()
                                     .items_center()
                                     .rounded(px(10.))
-                                    .bg(color_bg)
+                                    .bg(status_bg)
                                     .child(
                                         div()
                                             .text_size(px(10.))
                                             .font_weight(gpui_kit::FontWeight::BOLD)
-                                            .text_color(color_text)
-                                            .child(text),
-                                    )
-                            }),
+                                            .text_color(status_fg)
+                                            .child(status_label),
+                                    ),
+                            ),
                     )
                     .child(
                         PFIconButton::new(Icon::default().path("icons/refresh-cw.svg"), "Refresh")
+                            .primary()
+                            .w_full()
                             .loading(refreshing)
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(SidebarEvent::RefreshDevice);
-                            })),
+                            .on_click(
+                                cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::RefreshDevice)),
+                            ),
                     )
             });
 
@@ -366,6 +312,12 @@ impl Render for AppSidebar {
         let sidebar_column = v_flex()
             .h_full()
             .bg(sidebar_bg)
+            .map(|column| {
+                let corners = gpui_kit::component::window_corner_radii(window, cx);
+                column
+                    .rounded_tl(corners.top_left)
+                    .rounded_bl(corners.bottom_left)
+            })
             .relative()
             .w(sidebar_width)
             .child(header)

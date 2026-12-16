@@ -8,6 +8,9 @@ use std::borrow::Cow;
 #[derive(RustEmbed)]
 #[folder = "./static"]
 #[include = "**/*.svg"]
+#[include = "fonts/OFL.txt"]
+#[include = "icons/SOURCES.md"]
+#[include = "icons/COPYING_CCBYSA3"]
 pub struct Assets;
 
 impl AssetSource for Assets {
@@ -37,6 +40,16 @@ impl AssetSource for Assets {
 mod tests {
     use super::Assets;
     use gpui_kit::AssetSource;
+
+    #[test]
+    fn font_license_is_in_the_bundle() {
+        let license = Assets::get("fonts/OFL.txt").unwrap();
+        assert!(
+            std::str::from_utf8(&license.data)
+                .unwrap()
+                .contains("SIL OPEN FONT LICENSE")
+        );
+    }
 
     #[test]
     fn resolves_application_and_framework_icons() {

@@ -1,14 +1,17 @@
 //! Slot-programming dialog form for Yubico OTP and OATH credentials.
 
 use crate::error::PFError;
+use crate::ui::components::button::outlined_button;
 use crate::ui::components::dialog;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::{Entry, Picker};
 use crate::ui::components::form::{LabeledU8, select_state, selected_key};
 use crate::ui::models::device::{DeviceRepo, otp};
 use crate::ui::screens::slots::view_model::{SlotsEvent, SlotsViewModel};
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{WindowExt, h_flex, v_flex};
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::select::{SelectEvent, SelectState};
+use gpui_kit::component::{ActiveTheme, WindowExt, h_flex, v_flex};
 use gpui_kit::*;
 
 const OPT_TYPE: &[(&str, u8)] = &[
@@ -96,7 +99,7 @@ pub(super) fn open(slot: u8, window: &mut Window, cx: &mut Context<SlotsViewMode
         }
     });
 
-    window.open_dialog(cx, move |dialog, _w, _| {
+    open_modal(window, cx, move |dialog, _w, _| {
         let body = form.clone();
         let footer_form = form.clone();
         dialog
@@ -104,16 +107,17 @@ pub(super) fn open(slot: u8, window: &mut Window, cx: &mut Context<SlotsViewMode
             .child(body)
             .footer({
                 let f = footer_form.clone();
-                gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                    Button::new("cancel")
+                response_footer().children(vec![
+                    response_button("cancel")
                         .label("Cancel")
                         .on_click(|_, window, cx| window.close_dialog(cx)),
-                    Button::new("program").primary().label("Program").on_click(
-                        move |_, window, cx| {
+                    response_button("program")
+                        .primary()
+                        .label("Program")
+                        .on_click(move |_, window, cx| {
                             let f = f.clone();
                             f.update(cx, |f, cx| f.submit(window, cx));
-                        },
-                    ),
+                        }),
                 ])
             })
     });
@@ -272,11 +276,10 @@ impl ProgramSlotForm {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(v_flex().flex_1().child(Input::new(input)))
+                    .child(v_flex().flex_1().child(Entry::new(input)))
                     .child(
-                        Button::new(gen_id)
+                        outlined_button(gen_id)
                             .label("Generate")
-                            .outline()
                             .on_click(cx.listener(move |_, _, window, cx| on_gen(window, cx))),
                     ),
             )
@@ -289,7 +292,7 @@ fn labeled_select(label: &str, sel: &Entity<SelectState<Vec<LabeledU8>>>) -> Any
         .gap_1()
         .flex_1()
         .child(label.to_string())
-        .child(Select::new(sel).w_full().bg(rgb(0x222225)))
+        .child(Picker::new(sel))
         .into_any_element()
 }
 
@@ -297,8 +300,7 @@ fn labeled_input(label: &str, input: &Entity<InputState>) -> AnyElement {
     v_flex()
         .gap_1()
         .flex_1()
-        .child(label.to_string())
-        .child(Input::new(input))
+        .child(Entry::new(input).label(label.to_string()))
         .into_any_element()
 }
 
@@ -383,9 +385,8 @@ impl Render for ProgramSlotForm {
                         .child(labeled_select("Append Enter", &self.append_sel)),
                 )
                 .child(
-                    Button::new("gen-yubico")
+                    outlined_button("gen-yubico")
                         .label("Generate keys")
-                        .outline()
                         .on_click(cx.listener({
                             let (pubf, privf, keyf) = (
                                 self.yk_public.clone(),
@@ -422,7 +423,7 @@ impl Render for ProgramSlotForm {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(0x8b8b8f))
+                            .text_color(cx.theme().muted_foreground)
                             .child("Slot access code (optional)"),
                     )
                     .child(

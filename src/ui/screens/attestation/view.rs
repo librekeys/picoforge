@@ -1,64 +1,12 @@
 //! Attestation screen rendering.
 
-use crate::ui::components::button::ButtonColors;
-use crate::ui::components::button::PFButton;
-use crate::ui::components::card::Card;
-use crate::ui::components::page_view::PageView;
+use crate::ui::components::button::{PFButton, action_button, refresh_button};
+use crate::ui::components::card::{Card, action_row, setting_rows};
+use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::screens::attestation::view_model::AttestationViewModel;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, h_flex, v_flex};
 use gpui_kit::*;
-
-fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElement {
-    v_flex()
-        .items_center()
-        .justify_center()
-        .h_64()
-        .gap_2()
-        .border_1()
-        .border_color(theme.border)
-        .rounded_xl()
-        .child(div().font_semibold().child(heading.to_string()))
-        .child(
-            div()
-                .text_sm()
-                .max_w(px(380.))
-                .text_color(theme.muted_foreground)
-                .child(body),
-        )
-        .into_any_element()
-}
-
-impl AttestationViewModel {
-    fn action_row(
-        &self,
-        title: &'static str,
-        subtitle: &'static str,
-        btn: impl IntoElement,
-        theme: &Theme,
-    ) -> impl IntoElement {
-        h_flex()
-            .items_center()
-            .justify_between()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(div().font_medium().child(title))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(subtitle),
-                    ),
-            )
-            .child(btn)
-    }
-}
 
 impl Render for AttestationViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -75,24 +23,14 @@ impl Render for AttestationViewModel {
         let installed = status.as_ref().map(|s| s.installed).unwrap_or(false);
         let theme = cx.theme();
 
-        let refresh_btn = Button::new("att-refresh")
-            .icon(Icon::default().path("icons/refresh-cw.svg"))
-            .map(|button| {
-                ButtonColors::new(cx)
-                    .color(rgb(0x1b1b1d).into())
-                    .hover(rgb(0x232325).into())
-                    .active(rgb(0x3f3f46).into())
-                    .border(theme.border)
-                    .apply(button, self.loading, cx)
-            })
+        let refresh_btn = refresh_button("att-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let import_btn = PFButton::new(if installed { "Replace" } else { "Import" })
             .id("att-import")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_import(window, cx)));
-        let clear_btn = Button::new("att-clear")
+        let clear_btn = action_button("att-clear")
             .label("Remove")
             .danger()
             .disabled(self.loading || !installed)
@@ -130,7 +68,12 @@ impl Render for AttestationViewModel {
                                         .text_color(theme.muted_foreground)
                                         .child("Chain hash"),
                                 )
-                                .child(div().font_family("monospace").text_xs().child(h.clone())),
+                                .child(
+                                    div()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .text_xs()
+                                        .child(h.clone()),
+                                ),
                         );
                     }
                     col.into_any_element()
@@ -153,22 +96,23 @@ impl Render for AttestationViewModel {
             .title("Manage")
             .description("Provision or remove the org attestation")
             .icon(Icon::default().path("icons/shield-check.svg"))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(self.action_row(
+            .child(setting_rows(
+                [
+                    action_row(
                         "Import key + chain",
                         "P-256 key (PEM/DER) and certificate chain (PIN or touch)",
                         import_btn,
                         theme,
-                    ))
-                    .child(self.action_row(
+                    ),
+                    action_row(
                         "Remove attestation",
                         "Revert to the self-signed device certificate",
                         clear_btn,
                         theme,
-                    )),
-            );
+                    ),
+                ],
+                theme,
+            ));
 
         let content = v_flex().gap_6().child(status_card).child(actions_card);
         PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()

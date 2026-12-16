@@ -1,35 +1,13 @@
 //! Slots (OTP) screen rendering.
 
-use crate::ui::components::button::ButtonColors;
-use crate::ui::components::button::PFButton;
-use crate::ui::components::card::Card;
-use crate::ui::components::page_view::PageView;
+use crate::ui::components::button::{PFButton, action_button, icon_button, refresh_button};
+use crate::ui::components::card::{Card, setting_row, setting_rows};
+use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::otp;
 use crate::ui::screens::slots::view_model::SlotsViewModel;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, h_flex, v_flex};
 use gpui_kit::*;
-
-fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElement {
-    v_flex()
-        .items_center()
-        .justify_center()
-        .h_64()
-        .gap_2()
-        .border_1()
-        .border_color(theme.border)
-        .rounded_xl()
-        .child(div().font_semibold().child(heading.to_string()))
-        .child(
-            div()
-                .text_sm()
-                .max_w(px(380.))
-                .text_color(theme.muted_foreground)
-                .child(body),
-        )
-        .into_any_element()
-}
 
 impl SlotsViewModel {
     fn render_slot_card(&self, slot: u8, cx: &mut Context<Self>) -> AnyElement {
@@ -49,37 +27,32 @@ impl SlotsViewModel {
 
         let program_btn = PFButton::new(if configured { "Reprogram" } else { "Program" })
             .id(format!("prog-{slot}"))
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .disabled(self.loading)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_program_dialog(slot, window, cx);
             }));
         let test_btn = (info.kind == otp::SlotType::ChallengeResponse).then(|| {
-            Button::new(SharedString::from(format!("test-{slot}")))
+            action_button(SharedString::from(format!("test-{slot}")))
                 .label("Test")
-                .ghost()
                 .disabled(self.loading)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_test_dialog(slot, window, cx);
                 }))
         });
         let delete_btn = configured.then(|| {
-            Button::new(SharedString::from(format!("del-{slot}")))
-                .icon(Icon::default().path("icons/trash-2.svg"))
-                .ghost()
-                .disabled(self.loading)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_delete_dialog(slot, window, cx);
-                }))
+            icon_button(
+                SharedString::from(format!("del-{slot}")),
+                "icons/trash-2.svg",
+                "Delete Slot",
+            )
+            .ghost()
+            .disabled(self.loading)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_delete_dialog(slot, window, cx);
+            }))
         });
 
-        h_flex()
-            .justify_between()
-            .items_center()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
+        setting_row(theme)
             .child(
                 v_flex()
                     .gap_0p5()
@@ -126,19 +99,9 @@ impl Render for SlotsViewModel {
         let theme = cx.theme();
         let swap_btn = PFButton::new("Swap 1 ↔ 2")
             .id("swap-slots")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_swap_dialog(window, cx)));
-        let refresh_btn = Button::new("refresh-slots")
-            .icon(Icon::default().path("icons/refresh-cw.svg"))
-            .map(|button| {
-                ButtonColors::new(cx)
-                    .color(rgb(0x1b1b1d).into())
-                    .hover(rgb(0x232325).into())
-                    .active(rgb(0x3f3f46).into())
-                    .border(theme.border)
-                    .apply(button, self.loading, cx)
-            })
+        let refresh_btn = refresh_button("refresh-slots")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let toolbar = h_flex().gap_2().child(swap_btn).child(refresh_btn);
@@ -148,7 +111,7 @@ impl Render for SlotsViewModel {
             .description(format!("{count} configurable slots"))
             .icon(Icon::default().path("icons/touch-app.svg"))
             .header_right(toolbar)
-            .child(v_flex().gap_2().children(cards));
+            .child(setting_rows(cards, theme));
 
         let content = v_flex().gap_6().child(slots_card);
         PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()

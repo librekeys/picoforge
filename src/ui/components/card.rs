@@ -3,6 +3,7 @@
 #![allow(unused)]
 
 use gpui_kit::component::{ActiveTheme, Icon, Theme, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 /// A titled card panel with optional description, icon, and header-right slot.
@@ -63,10 +64,10 @@ impl RenderOnce for Card {
             || self.header_right.is_some();
 
         let header = if has_header {
-            let mut left_side = v_flex().gap_1();
+            let mut left_side = v_flex().gap_1().min_w_0();
 
             let mut icon_title_row = h_flex().items_center().gap_2();
-            if let Some(icon) = self.icon {
+            if let Some(icon) = self.icon.filter(|_| self.title.is_none()) {
                 icon_title_row =
                     icon_title_row.child(Icon::new(icon).size_5().text_color(theme.foreground));
             }
@@ -90,7 +91,12 @@ impl RenderOnce for Card {
                 );
             }
 
-            let mut header_row = h_flex().items_center().justify_between().child(left_side);
+            let mut header_row = h_flex()
+                .items_center()
+                .justify_between()
+                .flex_wrap()
+                .gap_3()
+                .child(left_side);
 
             if let Some(right) = self.header_right {
                 header_row = header_row.child(right);
@@ -101,13 +107,73 @@ impl RenderOnce for Card {
             None
         };
 
-        div()
+        // AdwPreferencesGroup places the heading above the boxed list.
+        v_flex()
             .w_full()
-            .bg(theme.group_box)
-            .border_1()
-            .border_color(theme.border)
-            .rounded_xl()
-            .p_6()
-            .child(v_flex().gap_6().children(header).children(self.children))
+            .gap_3()
+            .text_size(rems(11. / 12.))
+            .children(header)
+            .child(
+                v_flex()
+                    .flex_grow(1.)
+                    .gap_4()
+                    .px(rems(14. / 16.))
+                    .py_3()
+                    .bg(theme.group_box)
+                    .rounded(theme.radius_lg)
+                    .shadow(adwaita_card_shadow(theme))
+                    .children(self.children),
+            )
     }
+}
+
+pub(crate) fn adwaita_card_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    let shade = theme.overlay;
+    vec![
+        BoxShadow::new(px(0.), px(0.), shade.alpha(0.03)).spread_radius(px(1.)),
+        BoxShadow::new(px(0.), px(1.), shade.alpha(0.07))
+            .blur_radius(px(3.))
+            .spread_radius(px(1.)),
+        BoxShadow::new(px(0.), px(2.), shade.alpha(0.03))
+            .blur_radius(px(6.))
+            .spread_radius(px(2.)),
+    ]
+}
+
+/// Separate adjacent settings with a hairline inside one card.
+pub(crate) fn setting_rows(rows: impl IntoIterator<Item = impl IntoElement>, theme: &Theme) -> Div {
+    let mut group = v_flex();
+    for (index, row) in rows.into_iter().enumerate() {
+        if index > 0 {
+            group = group.child(div().h_px().bg(theme.border));
+        }
+        group = group.child(row);
+    }
+    group
+}
+
+pub(crate) fn setting_row(_theme: &Theme) -> Div {
+    let row = h_flex().items_center().justify_between();
+    row.flex_wrap().gap_2().min_h(rems(3.5)).py_2()
+}
+
+pub(crate) fn action_row(
+    title: &'static str,
+    subtitle: impl Into<SharedString>,
+    action: impl IntoElement,
+    theme: &Theme,
+) -> Div {
+    setting_row(theme)
+        .child(
+            v_flex()
+                .gap_0p5()
+                .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(subtitle.into()),
+                ),
+        )
+        .child(action)
 }

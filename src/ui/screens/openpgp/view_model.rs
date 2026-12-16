@@ -5,6 +5,8 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::{Entry, Picker};
 use crate::ui::components::form::{select_state, selected_key};
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, USB_CAP_OPENPGP, openpgp};
 use gpui_kit::component::WindowExt;
@@ -251,7 +253,7 @@ impl OpenPgpViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let a = a.clone();
             let b = b.clone();
             let ok = submit.clone();
@@ -262,10 +264,8 @@ impl OpenPgpViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(label_a)
-                        .child(gpui_kit::component::input::Input::new(&a))
-                        .child(label_b)
-                        .child(gpui_kit::component::input::Input::new(&b)),
+                        .child(Entry::new(&a).password().label(label_a))
+                        .child(Entry::new(&b).password().label(label_b)),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -273,11 +273,11 @@ impl OpenPgpViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("ok")
+                        response_button("ok")
                             .primary()
                             .label("Save")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -324,7 +324,7 @@ impl OpenPgpViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let algo_sel = algo_sel.clone();
             let admin = admin.clone();
             let ok = submit.clone();
@@ -338,12 +338,9 @@ impl OpenPgpViewModel {
                         .pb_2()
                         .child("Algorithm")
                         .child(
-                            gpui_kit::component::select::Select::new(&algo_sel)
-                                .w_full()
-                                .bg(rgb(0x222225)),
+                            Picker::new(&algo_sel),
                         )
-                        .child("Admin PIN (PW3)")
-                        .child(gpui_kit::component::input::Input::new(&admin)),
+                        .child(Entry::new(&admin).password().label("Admin PIN (PW3)")),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -351,11 +348,11 @@ impl OpenPgpViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("gen")
+                        response_button("gen")
                             .primary()
                             .label("Generate")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -403,7 +400,7 @@ impl OpenPgpViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let touch_sel = touch_sel.clone();
             let admin = admin.clone();
             let ok = submit.clone();
@@ -416,13 +413,8 @@ impl OpenPgpViewModel {
                         .gap_3()
                         .pb_2()
                         .child("Touch requirement")
-                        .child(
-                            gpui_kit::component::select::Select::new(&touch_sel)
-                                .w_full()
-                                .bg(rgb(0x222225)),
-                        )
-                        .child("Admin PIN (PW3)")
-                        .child(gpui_kit::component::input::Input::new(&admin)),
+                        .child(Picker::new(&touch_sel))
+                        .child(Entry::new(&admin).password().label("Admin PIN (PW3)")),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -430,11 +422,11 @@ impl OpenPgpViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("ok")
+                        response_button("ok")
                             .primary()
                             .label("Save")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -515,7 +507,7 @@ impl OpenPgpViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let name = name.clone();
             let login = login.clone();
             let url = url.clone();
@@ -531,18 +523,13 @@ impl OpenPgpViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child("Name")
-                        .child(gpui_kit::component::input::Input::new(&name))
-                        .child("Login")
-                        .child(gpui_kit::component::input::Input::new(&login))
-                        .child("URL")
-                        .child(gpui_kit::component::input::Input::new(&url))
-                        .child("Language (ISO-639, e.g. en)")
-                        .child(gpui_kit::component::input::Input::new(&lang))
+                        .child(Entry::new(&name).label("Name"))
+                        .child(Entry::new(&login).label("Login"))
+                        .child(Entry::new(&url).label("URL"))
+                        .child(Entry::new(&lang).label("Language (ISO-639, e.g. en)"))
                         .child("Sex")
-                        .child(gpui_kit::component::select::Select::new(&sex))
-                        .child("Admin PIN (PW3)")
-                        .child(gpui_kit::component::input::Input::new(&admin)),
+                        .child(Picker::new(&sex))
+                        .child(Entry::new(&admin).password().label("Admin PIN (PW3)")),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -550,11 +537,11 @@ impl OpenPgpViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("ok")
+                        response_button("ok")
                             .primary()
                             .label("Save")
                             .on_click(move |_, window, cx| s(window, cx)),

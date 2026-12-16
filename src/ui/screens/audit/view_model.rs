@@ -5,6 +5,8 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::Entry;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, FirmwareType, audit};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariants;
@@ -323,7 +325,7 @@ impl AuditViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let pin = pin.clone();
             let extra = extra.clone();
             let ok = submit.clone();
@@ -331,12 +333,9 @@ impl AuditViewModel {
             let mut fields = gpui_kit::component::v_flex()
                 .gap_3()
                 .pb_2()
-                .child("FIDO PIN")
-                .child(gpui_kit::component::input::Input::new(&pin));
+                .child(Entry::new(&pin).password().label("FIDO PIN"));
             if let Some((label, input)) = &extra {
-                fields = fields
-                    .child(label.to_string())
-                    .child(gpui_kit::component::input::Input::new(input));
+                fields = fields.child(Entry::new(input).label(label.to_string()));
             }
             dialog
                 .title(title)
@@ -348,11 +347,11 @@ impl AuditViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("run")
+                        response_button("run")
                             .primary()
                             .label("Run")
                             .on_click(move |_, window, cx| s(window, cx)),

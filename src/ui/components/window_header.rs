@@ -1,0 +1,132 @@
+//! Flat application header with Adwaita-style client-side controls.
+
+use gpui_kit::component::{
+    ActiveTheme, TitleBar,
+    button::{Button, ButtonCustomVariant, ButtonVariants},
+    h_flex,
+};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+// Match libadwaita's flat headerbar and GtkWindowControls in logical pixels.
+// The visible 24px disc is inset 5px inside the clickable button.
+pub(crate) const HEADER_HEIGHT: Pixels = px(46.);
+const HIT_SIZE: Pixels = px(34.);
+const DISC_SIZE: Pixels = px(24.);
+const HEADER_INSET: Pixels = px(6.);
+
+pub(crate) fn window_header(
+    toggle: impl IntoElement,
+    switcher: AnyElement,
+    window: &Window,
+    cx: &App,
+) -> TitleBar {
+    let layout = cx.button_layout().unwrap_or(WindowButtonLayout {
+        left: [None; MAX_BUTTONS_PER_SIDE],
+        right: [
+            Some(WindowButton::Minimize),
+            Some(WindowButton::Maximize),
+            Some(WindowButton::Close),
+        ],
+    });
+    let tiling = match window.window_decorations() {
+        Decorations::Client { tiling } => Some(tiling),
+        Decorations::Server => None,
+    };
+    // Unix compositors can own the decorations. Windows and macOS use
+    // our transparent titlebar, which must supply its own controls.
+    let show_controls = !window.is_fullscreen()
+        && (tiling.is_some() || cfg!(any(target_os = "windows", target_os = "macos")));
+    // GPUI already draws a 1px frame on each untiled edge. Count that
+    // towards the inset so the disc starts 11px from the visible edge.
+    let top_border = tiling.is_some_and(|edges| !edges.top);
+    let right_border = tiling.is_some_and(|edges| !edges.right);
+
+    TitleBar::new()
+        .window_controls(false)
+        .bg(cx.theme().background)
+        .border_b_0()
+        .h(HEADER_HEIGHT)
+        .px(HEADER_INSET)
+        .when(right_border, |bar| bar.pr(HEADER_INSET - px(1.)))
+        .when(top_border, |bar| bar.pb(px(2.)))
+        .child(
+            h_flex()
+                .w_full()
+                .gap(HEADER_INSET)
+                .when(
+                    show_controls && layout.left.iter().any(Option::is_some),
+                    |row| row.child(window_buttons(layout.left, window, cx)),
+                )
+                .child(toggle)
+                .child(div().flex_1())
+                .child(switcher)
+                .when(
+                    show_controls && layout.right.iter().any(Option::is_some),
+                    |row| row.child(window_buttons(layout.right, window, cx)),
+                ),
+        )
+}
+
+fn window_buttons(
+    buttons: [Option<WindowButton>; MAX_BUTTONS_PER_SIDE],
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
+    let supported = window.window_controls();
+    let maximized = window.is_maximized();
+    let theme = cx.theme();
+    // Keep the hit target transparent, even on hover and press. Only the
+    // inset disc picks up the same state colors as a regular raised button.
+    let variant = ButtonCustomVariant::new(cx)
+        .color(theme.transparent)
+        .foreground(theme.foreground)
+        .hover(theme.transparent)
+        .active(theme.transparent);
+
+    h_flex().flex_shrink_0().gap(px(3.)).children(
+        buttons
+            .into_iter()
+            .flatten()
+            .filter(|button| match button {
+                WindowButton::Minimize => supported.minimize,
+                WindowButton::Maximize => supported.maximize,
+                WindowButton::Close => true,
+            })
+            .map(|button| {
+                let (icon, label) = match button {
+                    WindowButton::Minimize => ("icons/window-minimize.svg", "Minimize"),
+                    WindowButton::Maximize if maximized => ("icons/window-restore.svg", "Restore"),
+                    WindowButton::Maximize => ("icons/window-maximize.svg", "Maximize"),
+                    WindowButton::Close => ("icons/window-close.svg", "Close"),
+                };
+                Button::new(button.id())
+                    .group(button.id())
+                    .size(HIT_SIZE)
+                    .p_0()
+                    .custom(variant)
+                    .child(
+                        div()
+                            .id("disc")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(DISC_SIZE)
+                            .rounded_full()
+                            .bg(theme.button)
+                            .group_hover(button.id(), |s| s.bg(theme.button_hover))
+                            .group_active(button.id(), |s| s.bg(theme.button_active))
+                            .child(svg().path(icon).size(px(16.)).text_color(theme.foreground)),
+                    )
+                    .tooltip(label)
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        match button {
+                            WindowButton::Minimize => window.minimize_window(),
+                            WindowButton::Maximize => window.zoom_window(),
+                            WindowButton::Close => window.remove_window(),
+                        }
+                    })
+            }),
+    )
+}

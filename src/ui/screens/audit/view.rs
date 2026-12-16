@@ -2,35 +2,15 @@
 
 use crate::ui::components::button::PFButton;
 use crate::ui::components::card::Card;
-use crate::ui::components::page_view::PageView;
+use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::audit;
 use crate::ui::screens::audit::view_model::AuditViewModel;
 use gpui_kit::component::{ActiveTheme, Icon, StyledExt, Theme, h_flex, v_flex};
 use gpui_kit::*;
 
-fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElement {
-    v_flex()
-        .items_center()
-        .justify_center()
-        .h_64()
-        .gap_2()
-        .border_1()
-        .border_color(theme.border)
-        .rounded_xl()
-        .child(div().font_semibold().child(heading.to_string()))
-        .child(
-            div()
-                .text_sm()
-                .max_w(px(380.))
-                .text_color(theme.muted_foreground)
-                .child(body),
-        )
-        .into_any_element()
-}
-
 fn mono(theme: &Theme, s: String) -> AnyElement {
     div()
-        .font_family("monospace")
+        .font_family(theme.mono_font_family.clone())
         .text_xs()
         .text_color(theme.muted_foreground)
         .child(s)
@@ -70,7 +50,7 @@ impl AuditViewModel {
             .child(
                 div()
                     .flex_1()
-                    .font_family("monospace")
+                    .font_family(theme.mono_font_family.clone())
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(entry.detail_hex()),
@@ -148,7 +128,7 @@ impl AuditViewModel {
         let (label, color) = if v.authentic() {
             ("Authentic ✓", theme.green)
         } else {
-            ("Not trusted ✗", theme.danger)
+            ("Not trusted ✗", theme.danger_foreground)
         };
 
         let kv = |k: &str, val: String| {
@@ -160,7 +140,12 @@ impl AuditViewModel {
                         .text_color(theme.muted_foreground)
                         .child(k.to_string()),
                 )
-                .child(div().font_family("monospace").text_xs().child(val))
+                .child(
+                    div()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_xs()
+                        .child(val),
+                )
         };
 
         let expected_line = match v.expected_match {
@@ -209,19 +194,16 @@ impl Render for AuditViewModel {
 
         let read_btn = PFButton::new("Read journal")
             .id("audit-read")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_read(window, cx)));
         let verify_btn = PFButton::new("Verify")
             .id("audit-verify")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_verify(window, cx)));
         let toggle_btn = match self.enabled {
             Some(true) => Some(
                 PFButton::new("Disable")
                     .id("audit-disable")
-                    .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
                     .disabled(self.loading)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_toggle(false, window, cx)),
@@ -230,7 +212,6 @@ impl Render for AuditViewModel {
             Some(false) => Some(
                 PFButton::new("Enable")
                     .id("audit-enable")
-                    .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
                     .disabled(self.loading)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_toggle(true, window, cx)),

@@ -1,6 +1,10 @@
 //! Rendering implementation for the Home screen.
 
-use crate::ui::components::{card::Card, page_view::PageView, tag::Tag};
+use crate::ui::components::{
+    card::Card,
+    page_view::{PageView, no_device},
+    tag::Tag,
+};
 use crate::ui::models::device::{DeviceMethod, FidoDeviceInfo, FirmwareType, FullDeviceStatus};
 use crate::ui::screens::home::view_model::HomeViewModel;
 use gpui_kit::component::{ActiveTheme, StyledExt};
@@ -31,7 +35,11 @@ impl HomeViewModel {
                     } else {
                         FontWeight::MEDIUM
                     })
-                    .font_family(if font_mono { "Mono" } else { "Sans" })
+                    .font_family(if font_mono {
+                        theme.mono_font_family.clone()
+                    } else {
+                        theme.font_family.clone()
+                    })
                     .text_color(theme.foreground)
                     .child(value),
             )
@@ -211,7 +219,7 @@ impl HomeViewModel {
                             .child(div().text_color(theme.muted_foreground).child("AAGUID"))
                             .child(
                                 div()
-                                    .font_family("Mono")
+                                    .font_family(theme.mono_font_family.clone())
                                     .text_color(theme.foreground)
                                     .child(fido.aaguid.clone()),
                             ),
@@ -348,7 +356,7 @@ impl HomeViewModel {
                     .child(
                         Icon::new(IconName::TriangleAlert)
                             .size_8()
-                            .text_color(theme.warning),
+                            .text_color(theme.warning_foreground),
                     )
                     .child(
                         div()
@@ -467,12 +475,12 @@ impl HomeViewModel {
                                         Icon::default()
                                             .path("icons/lock.svg")
                                             .size_3p5()
-                                            .text_color(gpui_kit::green())
+                                            .text_color(theme.success_foreground)
                                     } else {
                                         Icon::default()
                                             .path("icons/lock-open.svg")
                                             .size_3p5()
-                                            .text_color(rgb(0xfe9a00))
+                                            .text_color(theme.warning_foreground)
                                     })
                                     .child(
                                         Tag::new(if status.secure_boot {
@@ -534,20 +542,7 @@ impl Render for HomeViewModel {
             "Device Overview",
             "Quick view of your device status and specifications.",
             if !connected {
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h_64()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .rounded_xl()
-                    .child(
-                        div()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("No Device Connected"),
-                    )
-                    .into_any_element()
+                no_device(cx.theme()).into_any_element()
             } else {
                 let status = device.status.as_ref().unwrap();
                 div()

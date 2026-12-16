@@ -5,6 +5,8 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::Entry;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, USB_CAP_OTP, otp};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariants;
@@ -158,31 +160,27 @@ impl SlotsViewModel {
                 let _ = view.update(cx, |this, cx| this.execute_swap(acc, status, cx));
             })
         };
-        window.open_dialog(cx, move |dialog, _window, _| {
+        open_modal(window, cx, move |dialog, _window, _| {
             let acc_input = acc_input.clone();
             let submit_ok = submit.clone();
             let submit_btn = submit.clone();
             dialog
                 .title("Swap Slots")
                 .child("Swap the contents of slot 1 and slot 2?")
-                .child(
-                    gpui_kit::component::v_flex()
-                        .gap_2()
-                        .pb_2()
-                        .child("Access code (hex, leave empty if unprotected)")
-                        .child(gpui_kit::component::input::Input::new(&acc_input)),
-                )
+                .child(gpui_kit::component::v_flex().gap_2().pb_2().child(
+                    Entry::new(&acc_input).label("Access code (hex, leave empty if unprotected)"),
+                ))
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
                     false
                 })
                 .footer({
                     let submit = submit_btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("swap")
+                        response_button("swap")
                             .primary()
                             .label("Swap")
                             .on_click(move |_, window, cx| submit(window, cx)),
@@ -236,7 +234,7 @@ impl SlotsViewModel {
                 let _ = view.update(cx, |this, cx| this.execute_delete(slot, acc, status, cx));
             })
         };
-        window.open_dialog(cx, move |dialog, _window, _| {
+        open_modal(window, cx, move |dialog, _window, _| {
             let acc_input = acc_input.clone();
             let submit_ok = submit.clone();
             let submit_btn = submit.clone();
@@ -245,24 +243,20 @@ impl SlotsViewModel {
                 .child(format!(
                     "Erase the configuration in slot {slot}? This cannot be undone."
                 ))
-                .child(
-                    gpui_kit::component::v_flex()
-                        .gap_2()
-                        .pb_2()
-                        .child("Access code (hex, leave empty if unprotected)")
-                        .child(gpui_kit::component::input::Input::new(&acc_input)),
-                )
+                .child(gpui_kit::component::v_flex().gap_2().pb_2().child(
+                    Entry::new(&acc_input).label("Access code (hex, leave empty if unprotected)"),
+                ))
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
                     false
                 })
                 .footer({
                     let submit = submit_btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("delete")
+                        response_button("delete")
                             .danger()
                             .label("Delete")
                             .on_click(move |_, window, cx| submit(window, cx)),
@@ -364,7 +358,7 @@ impl SlotsViewModel {
                 let _ = view.update(cx, |this, cx| this.execute_test(slot, chal, status, cx));
             })
         };
-        window.open_dialog(cx, move |dialog, _window, _| {
+        open_modal(window, cx, move |dialog, _window, _| {
             let challenge = challenge.clone();
             let submit_ok = submit.clone();
             let submit_btn = submit.clone();
@@ -375,8 +369,7 @@ impl SlotsViewModel {
                     gpui_kit::component::v_flex()
                         .gap_2()
                         .pb_2()
-                        .child("Challenge (hex)")
-                        .child(gpui_kit::component::input::Input::new(&challenge)),
+                        .child(Entry::new(&challenge).label("Challenge (hex)")),
                 )
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
@@ -384,11 +377,11 @@ impl SlotsViewModel {
                 })
                 .footer({
                     let submit = submit_btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("run")
+                        response_button("run")
                             .primary()
                             .label("Run")
                             .on_click(move |_, window, cx| submit(window, cx)),

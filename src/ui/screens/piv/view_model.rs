@@ -3,13 +3,17 @@
 use crate::error::PFError;
 use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
+use crate::ui::components::button::outlined_button;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::{Entry, Picker};
 use crate::ui::components::form::{LabeledU8, select_state, selected_key};
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, MgmAuth, USB_CAP_PIV, piv};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::select::SelectState;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 const OPT_ALGO: &[(&str, u8)] = &[
@@ -285,7 +289,7 @@ impl PivViewModel {
             })
         };
 
-        window.open_dialog(cx, move |dialog, _window, _| {
+        open_modal(window, cx, move |dialog, _window, _| {
             let algo_sel = algo_sel.clone();
             let pin_sel = pin_sel.clone();
             let touch_sel = touch_sel.clone();
@@ -297,11 +301,7 @@ impl PivViewModel {
                     .gap_1()
                     .flex_1()
                     .child(label.to_string())
-                    .child(
-                        gpui_kit::component::select::Select::new(sel)
-                            .w_full()
-                            .bg(rgb(0x222225)),
-                    )
+                    .child(Picker::new(sel))
             };
             dialog
                 .title(format!("Generate — {}", piv::slot_label(slot)))
@@ -317,8 +317,11 @@ impl PivViewModel {
                                 .child(field("PIN policy", &pin_sel))
                                 .child(field("Touch policy", &touch_sel)),
                         )
-                        .child(mgm_label)
-                        .child(gpui_kit::component::input::Input::new(&mgm)),
+                        .child(
+                            Entry::new(&mgm)
+                                .when(protected, Entry::password)
+                                .label(mgm_label),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -326,11 +329,11 @@ impl PivViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("gen")
+                        response_button("gen")
                             .primary()
                             .label("Generate")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -452,7 +455,7 @@ impl PivViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let a = a.clone();
             let b = b.clone();
             let ok = submit.clone();
@@ -463,10 +466,8 @@ impl PivViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(label_a)
-                        .child(gpui_kit::component::input::Input::new(&a))
-                        .child(label_b)
-                        .child(gpui_kit::component::input::Input::new(&b)),
+                        .child(Entry::new(&a).password().label(label_a))
+                        .child(Entry::new(&b).password().label(label_b)),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -474,11 +475,11 @@ impl PivViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("ok")
+                        response_button("ok")
                             .primary()
                             .label("Save")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -519,7 +520,7 @@ impl PivViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let mgm = mgm.clone();
             let ok = submit.clone();
             let btn = submit.clone();
@@ -529,11 +530,11 @@ impl PivViewModel {
                     "Clears this slot's certificate (the key stays). Requires the management key.",
                 )
                 .child(
-                    gpui_kit::component::v_flex()
-                        .gap_2()
-                        .pb_2()
-                        .child(mgm_label)
-                        .child(gpui_kit::component::input::Input::new(&mgm)),
+                    gpui_kit::component::v_flex().gap_2().pb_2().child(
+                        Entry::new(&mgm)
+                            .when(protected, Entry::password)
+                            .label(mgm_label),
+                    ),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -541,11 +542,11 @@ impl PivViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("del")
+                        response_button("del")
                             .danger()
                             .label("Delete")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -593,7 +594,7 @@ impl PivViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let mgm = mgm.clone();
             let pin = pin.clone();
             let pin_tries = pin_tries.clone();
@@ -605,11 +606,7 @@ impl PivViewModel {
                     .gap_1()
                     .flex_1()
                     .child(label.to_string())
-                    .child(
-                        gpui_kit::component::select::Select::new(sel)
-                            .w_full()
-                            .bg(rgb(0x222225)),
-                    )
+                    .child(Picker::new(sel))
             };
             dialog
                 .title("Set PIN Retries")
@@ -624,10 +621,12 @@ impl PivViewModel {
                                 .child(field("PIN retries", &pin_tries))
                                 .child(field("PUK retries", &puk_tries)),
                         )
-                        .child("Current PIN")
-                        .child(gpui_kit::component::input::Input::new(&pin))
-                        .child(mgm_label)
-                        .child(gpui_kit::component::input::Input::new(&mgm)),
+                        .child(Entry::new(&pin).password().label("Current PIN"))
+                        .child(
+                            Entry::new(&mgm)
+                                .when(protected, Entry::password)
+                                .label(mgm_label),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -635,11 +634,11 @@ impl PivViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("ok")
+                        response_button("ok")
                             .primary()
                             .label("Apply")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -711,7 +710,7 @@ impl PivViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let cur = cur.clone();
             let new = new.clone();
             let algo_sel = algo_sel.clone();
@@ -720,9 +719,11 @@ impl PivViewModel {
             let ok = submit.clone();
             let btn = submit.clone();
             let field = |label: &str, sel: &Entity<SelectState<Vec<LabeledU8>>>| {
-                gpui_kit::component::v_flex().gap_1().flex_1().child(label.to_string()).child(
-                    gpui_kit::component::select::Select::new(sel).w_full().bg(rgb(0x222225)),
-                )
+                gpui_kit::component::v_flex()
+                    .gap_1()
+                    .flex_1()
+                    .child(label.to_string())
+                    .child(Picker::new(sel))
             };
             dialog
                 .title("Change Management Key")
@@ -731,8 +732,7 @@ impl PivViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(cur_label)
-                        .child(gpui_kit::component::input::Input::new(&cur))
+                        .child(Entry::new(&cur).when(protected, Entry::password).label(cur_label))
                         .child(
                             gpui_kit::component::h_flex()
                                 .gap_3()
@@ -747,12 +747,11 @@ impl PivViewModel {
                                 .child(
                                     gpui_kit::component::v_flex()
                                         .flex_1()
-                                        .child(gpui_kit::component::input::Input::new(&new)),
+                                        .child(Entry::new(&new)),
                                 )
                                 .child(
-                                    gpui_kit::component::button::Button::new("gen-mgm")
+                                    outlined_button("gen-mgm")
                                         .label("Generate")
-                                        .outline()
                                         .on_click(move |_, window, cx| gen_key(window, cx)),
                                 ),
                         ),
@@ -763,11 +762,11 @@ impl PivViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("ok")
+                        response_button("ok")
                             .primary()
                             .label("Change")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -906,7 +905,7 @@ impl PivViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let mgm = mgm.clone();
             let ok = submit.clone();
             let btn = submit.clone();
@@ -918,11 +917,11 @@ impl PivViewModel {
                 })
                 .child("Enter the management key to authorise the import.")
                 .child(
-                    gpui_kit::component::v_flex()
-                        .gap_2()
-                        .pb_2()
-                        .child(mgm_label)
-                        .child(gpui_kit::component::input::Input::new(&mgm)),
+                    gpui_kit::component::v_flex().gap_2().pb_2().child(
+                        Entry::new(&mgm)
+                            .when(protected, Entry::password)
+                            .label(mgm_label),
+                    ),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -930,11 +929,11 @@ impl PivViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("ok")
+                        response_button("ok")
                             .primary()
                             .label("Import")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -1007,7 +1006,7 @@ impl PivViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let mgm = mgm.clone();
             let ok = submit.clone();
             let btn = submit.clone();
@@ -1018,8 +1017,7 @@ impl PivViewModel {
                     gpui_kit::component::v_flex()
                         .gap_2()
                         .pb_2()
-                        .child(mgm_label)
-                        .child(gpui_kit::component::input::Input::new(&mgm)),
+                        .child(Entry::new(&mgm).when(protected, Entry::password).label(mgm_label)),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -1027,11 +1025,11 @@ impl PivViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("del")
+                        response_button("del")
                             .danger()
                             .label("Delete")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -1078,7 +1076,7 @@ impl PivViewModel {
                 });
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let dst_sel = dst_sel.clone();
             let mgm = mgm.clone();
             let ok = submit.clone();
@@ -1091,13 +1089,12 @@ impl PivViewModel {
                         .gap_3()
                         .pb_2()
                         .child("Destination slot")
+                        .child(Picker::new(&dst_sel))
                         .child(
-                            gpui_kit::component::select::Select::new(&dst_sel)
-                                .w_full()
-                                .bg(rgb(0x222225)),
-                        )
-                        .child(mgm_label)
-                        .child(gpui_kit::component::input::Input::new(&mgm)),
+                            Entry::new(&mgm)
+                                .when(protected, Entry::password)
+                                .label(mgm_label),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -1105,11 +1102,11 @@ impl PivViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("mv")
+                        response_button("mv")
                             .primary()
                             .label("Move")
                             .on_click(move |_, window, cx| s(window, cx)),

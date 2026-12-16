@@ -5,6 +5,8 @@ use crate::ui::components::dialog;
 use crate::ui::components::dialog::{
     ChangePinContent, ConfirmContent, PinPromptContent, SetPinContent, StatusContent,
 };
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::{Entry, pin_field};
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, StoredCredential};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{ActiveTheme, StyledExt, WindowExt};
@@ -322,21 +324,9 @@ impl PasskeysViewModel {
                 .default_value(current_min as f32)
         });
 
-        let current_pin = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Enter current PIN")
-                .masked(true)
-        });
-        let new_pin = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Enter new PIN")
-                .masked(true)
-        });
-        let confirm_pin = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Confirm new PIN")
-                .masked(true)
-        });
+        let current_pin = pin_field(window, cx);
+        let new_pin = pin_field(window, cx);
+        let confirm_pin = pin_field(window, cx);
 
         let label_view = cx.new(|_cx| SliderLabel {
             slider: slider.clone(),
@@ -386,7 +376,7 @@ impl PasskeysViewModel {
             })
         };
 
-        window.open_dialog(cx, move |dialog, window, _| {
+        open_modal(window, cx, move |dialog, window, _| {
             let current = current_pin.clone();
             let new_pin_value = new_pin.clone();
             let confirm = confirm_pin.clone();
@@ -410,16 +400,13 @@ impl PasskeysViewModel {
                                 .child(label_view.clone())
                                 .child(gpui_kit::component::slider::Slider::new(&slider_handle))
                         )
-                        .child("Current PIN")
-                        .child(gpui_kit::component::input::Input::new(&current))
+                        .child(Entry::new(&current).password().label("Current PIN"))
                         .child(
                              gpui_kit::component::v_flex()
                                 .gap_2()
-                                .child(format!("New PIN (min {} chars)", current_min))
-                                .child(gpui_kit::component::input::Input::new(&new_pin_value))
+                                .child(Entry::new(&new_pin_value).password().label(format!("New PIN (min {} chars)", current_min)))
                         )
-                        .child("Confirm New PIN")
-                        .child(gpui_kit::component::input::Input::new(&confirm)),
+                        .child(Entry::new(&confirm).password().label("Confirm New PIN")),
                 )
                 .on_ok(move |_, window, cx| {
                     submit_for_ok(window, cx);
@@ -427,11 +414,11 @@ impl PasskeysViewModel {
                 })
                 .footer({
                     let submit_clone = submit_for_btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("update")
+                        response_button("update")
                             .primary()
                             .label("Update")
                             .on_click(move |_, window, cx| {
@@ -915,14 +902,14 @@ impl PasskeysViewModel {
                         div()
                             .size_12()
                             .rounded_full()
-                            .bg(theme.primary.opacity(0.1))
+                            .bg(theme.muted)
                             .flex()
                             .items_center()
                             .justify_center()
                             .child(
                                 gpui_kit::component::Icon::default()
                                     .path("icons/key-round.svg")
-                                    .text_color(theme.primary)
+                                    .text_color(theme.foreground)
                                     .size_6(),
                             ),
                     )
@@ -933,7 +920,7 @@ impl PasskeysViewModel {
                                 div()
                                     .text_sm()
                                     .text_color(theme.muted_foreground)
-                                    .font_family("monospace")
+                                    .font_family(theme.mono_font_family.clone())
                                     .child(user_name.clone()),
                             ),
                     );
@@ -944,7 +931,7 @@ impl PasskeysViewModel {
                     let value_el = if mono {
                         div()
                             .text_xs()
-                            .font_family("monospace")
+                            .font_family(theme.mono_font_family.clone())
                             .bg(theme.muted)
                             .p_2()
                             .rounded_md()

@@ -8,9 +8,6 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::rc::Rc;
-
-use gpui_kit::component::{Theme, ThemeMode, ThemeSet};
 use gpui_kit::*;
 use ui::app::ApplicationRoot;
 
@@ -25,7 +22,7 @@ fn main() {
 
     app.run(move |cx| {
         gpui_kit::init(cx);
-        Theme::change(ThemeMode::Dark, None, cx);
+        ui::theme::init(cx);
 
         // Register sidebar toggle keybinding
         cx.bind_keys([gpui_kit::KeyBinding::new(
@@ -33,21 +30,6 @@ fn main() {
             ui::app::ToggleSidebar,
             None,
         )]);
-
-        let theme_json = include_str!("../themes/picoforge-zinc.json");
-        if let Ok(theme_set) = serde_json::from_str::<ThemeSet>(theme_json) {
-            let second_theme = theme_set.themes.into_iter().nth(1);
-            if let Some(config) = second_theme
-                && config.mode == ThemeMode::Dark
-            {
-                let config = Rc::new(config);
-                Theme::update(cx, |theme| theme.apply_config(&config));
-            }
-        }
-
-        // The passkey details sheet reaches the window content edge. Kit now
-        // owns this window-level inset in its theme rather than on each Sheet.
-        Theme::update(cx, |theme| theme.sheet.margin_top = px(0.));
 
         cx.activate(true);
 
@@ -90,6 +72,7 @@ fn main() {
         };
 
         let opening_window = gpui_kit::open_window(window_options, cx, |window, cx| {
+            ui::theme::follow_window_appearance(window, cx);
             let view = cx.new(|cx| ApplicationRoot::new(window, cx));
             window.focus(&view.read(cx).focus_handle(), cx);
             view.update(cx, |root, cx| {

@@ -1,6 +1,10 @@
 //! Root application component, shared state, and screen navigation.
 
+use crate::ui::components::button::action_button;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
 use crate::ui::components::sidebar::{AppSidebar, SidebarEvent};
+
+use crate::ui::components::window_header::window_header;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo};
 use crate::ui::screens::{
     about::AboutViewModel, accounts::AccountsEvent, accounts::AccountsViewModel,
@@ -10,9 +14,8 @@ use crate::ui::screens::{
     openpgp::OpenPgpViewModel, passkeys::PasskeysEvent, passkeys::PasskeysViewModel, piv::PivEvent,
     piv::PivViewModel, security::SecurityViewModel, slots::SlotsEvent, slots::SlotsViewModel,
 };
-use gpui_kit::component::{
-    ActiveTheme, Icon, TitleBar, WindowExt, h_flex, scroll::ScrollableElement, v_flex,
-};
+
+use gpui_kit::component::{WindowExt, h_flex, scroll::ScrollableElement, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -96,8 +99,13 @@ pub struct ApplicationRoot {
 impl ApplicationRoot {
     /// Creates the root and initializes the shared device and sidebar models.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        #[cfg(target_os = "macos")]
+        window.set_native_titlebar_visibility(false);
         let device = cx.new(|_| DeviceRepo::new());
         let sidebar = cx.new(|_| AppSidebar::new(Destination::Home, device.clone()));
+
+        cx.observe_button_layout_changed(window, |_, _, cx| cx.notify())
+            .detach();
 
         // Keep screens in sync and prompt when the supported-key inventory changes.
         cx.subscribe_in(
@@ -186,7 +194,7 @@ impl ApplicationRoot {
         self.device_picker_open = true;
         let app = cx.entity();
         let can_cancel = selected_serial.is_some();
-        window.open_dialog(cx, move |dialog, _window, _cx| {
+        open_modal(window, cx, move |dialog, _window, _cx| {
             let choices = keys.iter().enumerate().map(|(index, key)| {
                 let serial = key.serial.clone();
                 let firmware_name = match &key.firmware_type {
@@ -200,7 +208,7 @@ impl ApplicationRoot {
                     format!("{firmware_name} · {}", key.serial)
                 };
                 let app = app.clone();
-                gpui_kit::component::button::Button::new(format!("choose-key-{index}"))
+                action_button(format!("choose-key-{index}"))
                     .label(label)
                     .on_click(move |_, window, cx| {
                         app.update(cx, |this, cx| {
@@ -230,16 +238,14 @@ impl ApplicationRoot {
                 .keyboard(false);
             if can_cancel {
                 let app = app.clone();
-                dialog.footer(
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("keep-current-key")
-                            .label("Cancel")
-                            .on_click(move |_, window, cx| {
+                dialog.footer(response_footer().children(vec![
+                        response_button("keep-current-key").label("Cancel").on_click(
+                            move |_, window, cx| {
                                 app.update(cx, |this, _| this.device_picker_open = false);
                                 window.close_dialog(cx);
-                            }),
-                    ]),
-                )
+                            },
+                        ),
+                    ]))
             } else {
                 dialog
             }
@@ -255,7 +261,7 @@ impl Render for ApplicationRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let connected_key_count = self.models.device.read(cx).connected_keys.len();
         let device_switcher = if connected_key_count > 1 {
-            gpui_kit::component::button::Button::new("switch-security-key")
+            action_button("switch-security-key")
                 .label(format!("{connected_key_count} security keys"))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_device_picker(window, cx);
@@ -264,23 +270,32 @@ impl Render for ApplicationRoot {
         } else {
             div().into_any_element()
         };
-        let title_bar = TitleBar::new().bg(cx.theme().title_bar).child(
-            h_flex()
-                .w_full()
-                .justify_between()
-                .bg(cx.theme().title_bar)
-                .items_center()
-                .cursor(gpui_kit::CursorStyle::OpenHand)
-                .child(div().flex_grow(1.0))
-                .child(device_switcher),
-        );
 
+        let title_bar = {
+            let collapsed = self.sidebar.read(cx).collapsed();
+            let toggle = div().when(window.bounds().size.width > px(800.), |slot| {
+                let (path, label) = if collapsed {
+                    ("icons/panel-left-open.svg", "Show Sidebar")
+                } else {
+                    ("icons/panel-left-close.svg", "Hide Sidebar")
+                };
+                use gpui_kit::component::button::ButtonVariants;
+                slot.child(
+                    crate::ui::components::button::icon_button("sidebar-toggle-btn", path, label)
+                        .ghost()
+                        .tooltip_with_action(label, &ToggleSidebar, None)
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(ToggleSidebar), cx)
+                        }),
+                )
+            });
+            window_header(toggle, device_switcher, window, cx)
+        };
         let content_area = v_flex()
             .min_h(px(0.))
             .min_w(px(0.))
             .overflow_y_scrollbar()
             .flex_grow(1.0)
-            .bg(cx.theme().background)
             .child(match self.active_destination {
                 Destination::Home => {
                     let view = self.views_store.home.get_or_insert_with(|| {
@@ -440,93 +455,15 @@ impl Render for ApplicationRoot {
             });
 
         // Keep zero-width flex sizing off Scrollable's inner content.
-        #[cfg(target_os = "macos")]
-        let content_column = v_flex().size_full().child(content_area);
-        #[cfg(not(target_os = "macos"))]
         let content_column = v_flex().size_full().child(title_bar).child(content_area);
-
-        let sidebar_state = self.sidebar.read(cx);
-        let sidebar_width = sidebar_state.current_width();
-        let is_window_wide = window.bounds().size.width > px(800.0);
-        let collapsed = sidebar_state.collapsed() || !is_window_wide;
-        let toggle_hovered = sidebar_state.toggle_hovered();
-
-        let is_toggle_visible = !collapsed || toggle_hovered;
-        let toggle_icon = if collapsed {
-            "icons/chevron-right.svg"
-        } else {
-            "icons/chevron-left.svg"
-        };
-        let toggle_tooltip = if collapsed { "Expand" } else { "Collapse" };
-
-        let toggle_btn = div()
-            .id("sidebar-toggle-zone")
-            .absolute()
-            .left(sidebar_width - px(14.))
-            .top_0()
-            .bottom_0()
-            .w(px(28.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_hover(cx.listener(|this: &mut Self, hovered, _window, cx| {
-                this.sidebar.update(cx, |s, cx| {
-                    s.toggle_hovered = *hovered;
-                    cx.notify();
-                });
-            }))
-            .child(
-                div()
-                    .id("sidebar-toggle-btn")
-                    .w(px(24.))
-                    .h(px(24.))
-                    .rounded_full()
-                    .bg(cx.theme().sidebar)
-                    .border_1()
-                    .border_color(cx.theme().sidebar_border)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor(gpui_kit::CursorStyle::PointingHand)
-                    .opacity(if is_toggle_visible { 1.0 } else { 0.0 })
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(toggle_tooltip)
-                            .action(&ToggleSidebar, None)
-                            .build(window, cx)
-                    })
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.sidebar.update(cx, |s, cx| {
-                            s.collapsed = !s.collapsed;
-                            cx.notify();
-                        });
-                    }))
-                    .child(
-                        Icon::default()
-                            .path(toggle_icon)
-                            .text_color(cx.theme().sidebar_foreground),
-                    ),
-            );
 
         let main_area = h_flex()
             .id("main-area")
             .relative()
             .items_start()
-            .map(|this| {
-                if cfg!(target_os = "macos") {
-                    this.flex_1().min_h(px(0.))
-                } else {
-                    this.size_full()
-                }
-            })
+            .size_full()
             .child(self.sidebar.clone().into_any_element())
-            .child(content_column.h_full().flex_1().w_0())
-            .child(toggle_btn);
-
-        #[cfg(target_os = "macos")]
-        let body = v_flex().size_full().child(title_bar).child(main_area);
-
-        #[cfg(not(target_os = "macos"))]
-        let body = main_area;
+            .child(content_column.h_full().flex_1().w_0());
 
         div()
             .id("application-root")
@@ -540,6 +477,6 @@ impl Render for ApplicationRoot {
             }))
             .size_full()
             .overflow_hidden()
-            .child(body)
+            .child(main_area)
     }
 }

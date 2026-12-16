@@ -1,35 +1,13 @@
 //! PIV screen rendering.
 
-use crate::ui::components::button::ButtonColors;
-use crate::ui::components::button::PFButton;
-use crate::ui::components::card::Card;
-use crate::ui::components::page_view::PageView;
+use crate::ui::components::button::{PFButton, action_button, labeled_button, refresh_button};
+use crate::ui::components::card::{Card, action_row, setting_rows};
+use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::piv;
 use crate::ui::screens::piv::view_model::PivViewModel;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-
-fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElement {
-    v_flex()
-        .items_center()
-        .justify_center()
-        .h_64()
-        .gap_2()
-        .border_1()
-        .border_color(theme.border)
-        .rounded_xl()
-        .child(div().font_semibold().child(heading.to_string()))
-        .child(
-            div()
-                .text_sm()
-                .max_w(px(380.))
-                .text_color(theme.muted_foreground)
-                .child(body),
-        )
-        .into_any_element()
-}
 
 fn kv(label: &str, value: String, theme: &Theme) -> impl IntoElement {
     v_flex()
@@ -82,7 +60,6 @@ impl PivViewModel {
         let mut btns: Vec<AnyElement> = vec![
             PFButton::new(if has_key { "Regenerate" } else { "Generate" })
                 .id(format!("gen-{slot:02x}"))
-                .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
                 .disabled(d)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_generate_dialog(slot, window, cx);
@@ -105,24 +82,22 @@ impl PivViewModel {
         }
         if has_key {
             btns.push(
-                Button::new(SharedString::from(format!("delk-{slot:02x}")))
-                    .icon(Icon::default().path("icons/trash-2.svg"))
-                    .label("Delete key")
-                    .ghost()
-                    .disabled(d)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_delete_key(slot, window, cx);
-                    }))
-                    .into_any_element(),
+                labeled_button(
+                    SharedString::from(format!("delk-{slot:02x}")),
+                    "icons/trash-2.svg",
+                    "Delete key",
+                )
+                .disabled(d)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_delete_key(slot, window, cx);
+                }))
+                .into_any_element(),
             );
         }
 
         v_flex()
             .gap_3()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
+            .py_3()
             .child(
                 v_flex()
                     .gap_0p5()
@@ -140,34 +115,6 @@ impl PivViewModel {
             )
             .child(h_flex().gap_2().flex_wrap().children(btns))
             .into_any_element()
-    }
-
-    fn action_row(
-        &self,
-        title: &'static str,
-        subtitle: &'static str,
-        btn: impl IntoElement,
-        theme: &Theme,
-    ) -> impl IntoElement {
-        h_flex()
-            .items_center()
-            .justify_between()
-            .p_4()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(div().font_medium().child(title))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(subtitle),
-                    ),
-            )
-            .child(btn)
     }
 }
 
@@ -193,39 +140,25 @@ impl Render for PivViewModel {
 
         // Buttons.
         let theme = cx.theme();
-        let refresh_btn = Button::new("piv-refresh")
-            .icon(Icon::default().path("icons/refresh-cw.svg"))
-            .map(|button| {
-                ButtonColors::new(cx)
-                    .color(rgb(0x1b1b1d).into())
-                    .hover(rgb(0x232325).into())
-                    .active(rgb(0x3f3f46).into())
-                    .border(theme.border)
-                    .apply(button, self.loading, cx)
-            })
+        let refresh_btn = refresh_button("piv-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let change_pin_btn = PFButton::new("Change PIN")
             .id("piv-change-pin")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_change_pin(false, window, cx)));
         let change_puk_btn = PFButton::new("Change PUK")
             .id("piv-change-puk")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_change_pin(true, window, cx)));
         let unblock_btn = PFButton::new("Unblock PIN")
             .id("piv-unblock")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_pin(window, cx)));
         let retries_btn = PFButton::new("Set retries")
             .id("piv-retries")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_set_retries(window, cx)));
         let mgm_btn = PFButton::new("Change key")
             .id("piv-mgm")
-            .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
             .on_click(cx.listener(|this, _, window, cx| this.open_change_mgm(window, cx)));
-        let reset_btn = Button::new("piv-reset")
+        let reset_btn = action_button("piv-reset")
             .label("Reset PIV applet")
             .danger()
             .disabled(self.loading)
@@ -295,46 +228,37 @@ impl Render for PivViewModel {
             .title("Key slots")
             .description("Certificate slots 9A / 9C / 9D / 9E")
             .icon(Icon::default().path("icons/key.svg"))
-            .child(v_flex().gap_2().children(slot_rows));
+            .child(setting_rows(slot_rows, theme));
 
         let pin_card = Card::new()
             .title("PIN & PUK")
             .description("Manage the PIV PIN and PUK")
             .icon(Icon::default().path("icons/lock.svg"))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(self.action_row(
-                        "PIN",
-                        "Change the 6–8 digit PIV PIN",
-                        change_pin_btn,
-                        theme,
-                    ))
-                    .child(self.action_row(
-                        "PUK",
-                        "Change the PIN Unblock Key",
-                        change_puk_btn,
-                        theme,
-                    ))
-                    .child(self.action_row(
+            .child(setting_rows(
+                [
+                    action_row("PIN", "Change the 6–8 digit PIV PIN", change_pin_btn, theme),
+                    action_row("PUK", "Change the PIN Unblock Key", change_puk_btn, theme),
+                    action_row(
                         "Unblock",
                         "Reset a blocked PIN using the PUK",
                         unblock_btn,
                         theme,
-                    ))
-                    .child(self.action_row(
+                    ),
+                    action_row(
                         "Retry limits",
                         "Set PIN/PUK retries (resets both to defaults)",
                         retries_btn,
                         theme,
-                    )),
-            );
+                    ),
+                ],
+                theme,
+            ));
 
         let mgm_card = Card::new()
             .title("Management key")
             .description("The key that authorises key and certificate changes")
             .icon(Icon::default().path("icons/key-round.svg"))
-            .child(self.action_row(
+            .child(action_row(
                 "Management key",
                 "Change the PIV management key",
                 mgm_btn,
@@ -345,7 +269,7 @@ impl Render for PivViewModel {
             .title("Reset")
             .description("Erase all PIV keys and certificates")
             .icon(Icon::default().path("icons/trash.svg"))
-            .child(self.action_row(
+            .child(action_row(
                 "Factory reset PIV",
                 "Blocks PIN+PUK then wipes everything. Cannot be undone.",
                 reset_btn,
