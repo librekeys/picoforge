@@ -57,6 +57,11 @@ compute_output_name() {
 setup_update_info() {
     local zsync_glob="$1"
 
+    if [ -n "${PICOFORGE_EDGE_SHA:-}" ]; then
+        unset UPDATE_INFORMATION
+        return 0
+    fi
+
     if [ -z "${GITHUB_REPOSITORY_OWNER}" ] || [ -z "${GITHUB_REPOSITORY}" ]; then
         return 0
     fi
@@ -140,6 +145,10 @@ move_artifacts() {
 
     mkdir -p /workspace/target/release
     mv "${generated_appimage}" "/workspace/target/release/${output_name}"
+
+    if [ -n "${PICOFORGE_EDGE_SHA:-}" ]; then
+        return 0
+    fi
 
     local generated_zsync
     generated_zsync="$(ls -t *.zsync 2>/dev/null | head -n 1)"
