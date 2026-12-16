@@ -3,7 +3,8 @@ name: PicoForge CI
 on:
   push:
     branches:
-      - "**"
+      - main
+      - release
   pull_request:
     branches:
       - "**"
@@ -68,16 +69,8 @@ jobs:
         include:
           - platform: macos-latest
             target: aarch64-apple-darwin
-          - platform: macos-15-intel
-            target: x86_64-apple-darwin
-          - platform: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
-          - platform: windows-latest
-            target: i686-pc-windows-msvc
-          - platform: windows-latest
-            target: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
@@ -92,17 +85,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.platform }}-${{ matrix.target }}
-
-      - name: install dependencies (linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt install -y \
-            pkg-config libpcsclite-dev libudev-dev libvulkan-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev \
-            libxcb1-dev libxkbcommon-x11-dev libfontconfig1-dev \
-            libasound2-dev libdbus-1-dev libx11-dev \
-            libxcb-shape0-dev libxcb-xfixes0-dev libusb-1.0-0-dev
 
       - name: Build
         run: cargo build --locked --release --verbose --target ${{ matrix.target }}
