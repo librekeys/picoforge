@@ -1,9 +1,4 @@
-//! Minimal BER-TLV reader/writer for applet data objects.
-//!
-//! Handles multi-byte tags (e.g. `0x7F49`, `0x5FC105`) and multi-byte lengths,
-//! which the rescue module's hand-rolled 1-byte-length loops cannot parse. Tags
-//! are carried as `u32` (their big-endian byte sequence), which covers every tag
-//! the OATH/PIV/OpenPGP applets use.
+//! BER-TLV reader and writer for CCID applet data objects.
 
 /// Iterator over the `(tag, value)` pairs in a BER-TLV byte string.
 pub struct TlvIter<'a> {

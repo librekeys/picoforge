@@ -1,11 +1,4 @@
-//! Persistent CCID (PC/SC) session for the smart-card applets.
-//!
-//! Unlike [`super::pcsc::PcscTransport`] (one fresh connection per rescue op),
-//! a `CcidSession` **holds the card open** across calls. That is mandatory for
-//! the applets: `SELECT` resets the card's security status, so a VERIFY and the
-//! operation it authorises must run on the same open card. It also grows the rx
-//! buffer past 256 bytes and implements `61xx`/`6Cxx` response assembly and
-//! `CLA|0x10` command-chaining, none of which the rescue transport has.
+//! Persistent PC/SC CCID session for smart-card applets.
 
 // `send_chained` is consumed by the PIV/OpenPGP import stages, not by OATH.
 #![allow(dead_code)]
@@ -32,10 +25,6 @@ pub struct CcidSession {
 
 impl CcidSession {
     /// Find a PicoFido or RS-Key reader, then `SELECT` the given applet AID.
-    ///
-    /// The card is kept open for the session's lifetime so a subsequent VERIFY
-    /// stays in effect for the following operation. Every enumerated reader is
-    /// checked against the firmware-specific Rescue identity before use.
     pub fn open(aid: &[u8]) -> Result<Self, PFError> {
         let session_guard = super::pcsc::session_guard();
         let ctx = Context::establish(Scope::User).map_err(PFError::Pcsc)?;
@@ -116,19 +105,12 @@ impl CcidSession {
         ))
     }
 
-    /// Send an APDU and assemble the full response across `61xx` continuations,
-    /// retrying once on `6Cxx`. Errors on any non-`9000` final SW. Continues a
-    /// `61xx` page with ISO GET RESPONSE (`0xC0`) — the right form for every
-    /// applet except OATH (see [`transceive_oath`](Self::transceive_oath)).
+    /// Send an APDU and assemble a full response across `61xx` continuations (GET RESPONSE) with one `6Cxx` retry.
     pub fn transceive_full(&self, apdu: &Apdu) -> Result<Vec<u8>, PFError> {
         self.transceive_paged(apdu, INS_GET_RESPONSE)
     }
 
-    /// Like [`transceive_full`](Self::transceive_full) but continues a `61xx`
-    /// page with YKOATH SEND REMAINING (`0xA5`) instead of GET RESPONSE. The
-    /// OATH applet paginates LIST / CALCULATE ALL this way and rejects `0xC0`
-    /// with `6D00`, discarding the pending page — so its two paged reads must
-    /// use this. (Matches a real YubiKey, which pages OATH identically.)
+    /// Like [`transceive_full`](Self::transceive_full) but fetches `61xx` pages with YKOATH SEND REMAINING (`0xA5`) instead of GET RESPONSE.
     pub fn transceive_oath(&self, apdu: &Apdu) -> Result<Vec<u8>, PFError> {
         self.transceive_paged(apdu, INS_SEND_REMAINING)
     }
@@ -156,8 +138,7 @@ impl CcidSession {
         }
     }
 
-    /// Send a command whose data exceeds 255 bytes via ISO command-chaining
-    /// (`CLA|0x10` on every fragment but the last). Used for PIV/OpenPGP import.
+    /// Send a command whose data exceeds 255 bytes using ISO command-chaining across APDU fragments.
     pub fn send_chained(&self, apdu: &Apdu) -> Result<Vec<u8>, PFError> {
         if apdu.data.len() <= CHAIN_CHUNK {
             return self.transceive_full(apdu);

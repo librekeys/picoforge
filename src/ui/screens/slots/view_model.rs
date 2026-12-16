@@ -25,8 +25,7 @@ pub enum SlotsEvent {
 
 impl EventEmitter<SlotsEvent> for SlotsViewModel {}
 
-/// Read the delete/swap dialog's access-code input, or emit a validation toast
-/// and return `None`. An empty field is a valid all-zero code (unprotected slot).
+/// Read the delete/swap dialog's access-code input, or emit a validation toast and return `None`.
 fn current_acc(
     input: &Entity<gpui_kit::component::input::InputState>,
     view: &WeakEntity<SlotsViewModel>,
@@ -433,8 +432,7 @@ impl SlotsViewModel {
         }));
     }
 
-    /// Shared plumbing: run a blocking OTP op off-thread, report via `finish`,
-    /// and reload slot status on success.
+    /// Shared plumbing: run a blocking OTP op off-thread, report via `finish`, and reload slot status on success.
     fn run_op(
         &mut self,
         cx: &mut Context<Self>,

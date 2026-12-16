@@ -19,8 +19,7 @@ type SetPinCallback = std::rc::Rc<dyn Fn(String, WeakEntity<SetPinContent>, &mut
 enum DialogPhase {
     Input,
     Loading,
-    /// Indicates the dialog is blocked on an asynchronous background task,
-    /// presenting a specific dynamic status message to guide the user (e.g. "Waiting for touch...").
+    /// Dialog state for an asynchronous background task showing a dynamic status message.
     LoadingWithMessage(String),
     Success(String),
     Error(String),
@@ -1155,8 +1154,7 @@ pub struct StatusContent {
 }
 
 impl StatusContent {
-    /// Transitions the dialog into a loading state while displaying a custom, dynamic status message.
-    /// Useful for multi-step background operations where user context needs to be updated.
+    /// Transition the dialog into a loading state with a custom dynamic status message.
     pub fn set_loading(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
         self.phase = DialogPhase::LoadingWithMessage(msg.into());
         cx.notify();

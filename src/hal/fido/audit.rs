@@ -1,12 +1,4 @@
-//! Tamper-evident audit journal — parsing, hash-chain folding, and checkpoint
-//! signature verification.
-//!
-//! The firmware keeps a flash ring of 20-byte security events, hash-chained from
-//! an "epoch" accumulator that absorbs evicted history. A checkpoint is the chain
-//! head signed with an ECDSA P-256 key derived from the device's OTP DEVK, over a
-//! host-chosen challenge — so a caller can prove the log is authentic and that it
-//! is talking to the enrolled device. These are pure functions (no transport), so
-//! they are host-tested; the CBOR field extraction and I/O live in the parent.
+//! Parsing and verification helpers for the RS-Key tamper-evident audit journal.
 
 use ring::{digest, signature};
 
@@ -19,9 +11,7 @@ const CKPT_TAG: &[u8] = b"RSK-AUDIT-CKPT-v1";
 /// `EV_RESET` — the factory-reset event (offboard receipts require it present).
 pub const EVT_RESET: u8 = 0x04;
 
-/// One decoded journal entry. The wire record is 20 bytes; the parser reads the
-/// sequence, uptime, event, auxiliary byte, and eight-byte detail field from
-/// bytes `0..18` and currently ignores the final two bytes.
+/// One decoded 20-byte audit journal entry: sequence, uptime, event, auxiliary byte, and 8-byte detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditEntry {
     pub seq: u32,
@@ -59,8 +49,7 @@ pub struct AuditJournal {
     pub entries: Vec<AuditEntry>,
 }
 
-/// Result of `audit verify`: the journal plus the checkpoint outcome. Also
-/// serves the identity check (`inventory verify`) via `expected_match`.
+/// Result of `audit verify`: the journal plus the checkpoint outcome. Also serves the identity check (`inventory verify`) via `expected_match`.
 #[derive(Debug, Clone)]
 pub struct AuditVerification {
     pub journal: AuditJournal,
@@ -79,8 +68,7 @@ pub struct AuditVerification {
 }
 
 impl AuditVerification {
-    /// Whether the journal is authentic: signature + head bind, and any pinned
-    /// key matches.
+    /// Whether the journal is authentic: signature + head bind, and any pinned key matches.
     pub fn authentic(&self) -> bool {
         self.signature_ok && self.head_matches && self.expected_match != Some(false)
     }
@@ -114,8 +102,7 @@ pub fn event_name(event: u8) -> Option<&'static str> {
     })
 }
 
-/// Parse a concatenation of 20-byte entries. Trailing bytes shorter than an
-/// entry are ignored.
+/// Parse a concatenation of 20-byte entries. Trailing bytes shorter than an entry are ignored.
 pub fn parse_entries(bytes: &[u8]) -> Vec<AuditEntry> {
     bytes
         .as_chunks::<ENTRY_LEN>()

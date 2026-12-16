@@ -1,11 +1,4 @@
-//! Device discovery and USB transport bindings.
-//!
-//! `ctap` shares CTAP operations between RS-Key CCID and FIDO HID. RS-Key uses
-//! the FIDO applet through PC/SC; other firmware retains its HID binding.
-//! `ccid::CcidSession` serves OATH, OTP, PIV and OpenPGP, while
-//! `pcsc::PcscTransport` serves Rescue and Management APDUs. CCID discovery and
-//! applet sessions are serialized so background probes cannot deselect an
-//! authenticated applet.
+//! Device discovery and USB/CCID transport implementations.
 
 use std::fmt;
 
@@ -44,9 +37,6 @@ impl fmt::Debug for DeviceHandle {
 }
 
 /// Opaque device identity presented to consumers after discovery.
-///
-/// vid/pid are populated only for the FIDO HID path; the rescue path
-/// reports (0, 0) since PC/SC does not expose USB identifiers.
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct DeviceIdentity {

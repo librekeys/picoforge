@@ -1,5 +1,4 @@
-//! View model for the OpenPGP screen — card status, PIN management, per-key
-//! touch policy, on-device key generation, cardholder editing, and reset.
+//! View model for the OpenPGP screen.
 
 use crate::error::PFError;
 use crate::ui::app::AppModels;
@@ -212,8 +211,7 @@ impl OpenPgpViewModel {
         );
     }
 
-    /// A two-masked-field dialog running a blocking `op(a, b)`. `prefill_a`
-    /// seeds the first field (e.g. the default admin PIN) for convenience.
+    /// A two-masked-field dialog running a blocking `op(a, b)`. `prefill_a` seeds the first field (e.g. the default admin PIN) for convenience.
     #[allow(clippy::too_many_arguments)]
     fn two_secret_dialog(
         &mut self,

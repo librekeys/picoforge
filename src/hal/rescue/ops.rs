@@ -1,162 +1,4 @@
-//! Rescue applet implementation for pico-fido and RS-Key firmware.
-//!
-//! ```text
-//! rescue/
-//! ├── mod.rs       — high-level rescue operations (read/write config, reboot, LED, management)
-//! └── constants.rs — ISO 7816-4 constants, rescue instructions, PHY tags, vendor applets
-//! ```
-//!
-//! # What is the Rescue Applet?
-//!
-//! The Rescue applet is a low-level firmware recovery and hardware configuration
-//! interface that operates independently of the FIDO2/CTAP2 stack. It provides
-//! direct access to device hardware settings, flash memory, and security features
-//! through a proprietary APDU-based protocol.
-//!
-//! Both [pico-fido](https://github.com/polhenarejos/pico-fido) (C) and
-//! [RS-Key](https://github.com/TheMaxMur/RS-Key) (Rust) firmware share the
-//! Rescue AID and core commands. Each firmware also has firmware-specific
-//! applets and extensions, so the complete command sets are not identical.
-//!
-//! # Why is Rescue Mode Needed?
-//!
-//! FIDO2 devices expose a standardized interface (CTAP2) that abstracts away
-//! hardware details. However, there are scenarios where direct hardware access
-//! is required:
-//!
-//! - **Firmware recovery**: When FIDO mode is unresponsive or corrupted
-//! - **Hardware configuration**: Changing USB VID/PID, LED settings, touch timeout
-//!   without requiring FIDO PIN authentication
-//! - **Secure boot management**: Enabling/disabling secure boot, reading OTP status
-//! - **Device provisioning**: Uploading attestation certificates, setting serial numbers
-//! - **Firmware updates**: Rebooting into bootloader (BOOTSEL) mode for flashing
-//!
-//! The Rescue applet runs on the CCID (smart card) USB interface, which is always
-//! available even when FIDO functionality is disabled or misconfigured.
-//!
-//! # Communication Protocol: PC/SC
-//!
-//! Unlike FIDO2 which uses USB HID (CTAPHID), the Rescue applet communicates via
-//! **PC/SC** (Personal Computer/Smart Card) — the standard protocol for interacting
-//! with smart card readers and ICCs (Integrated Circuit Cards).
-//!
-//! ```text
-//! Host Application
-//!       │
-//!       ▼
-//!  pcsc-lite daemon (pcscd)         ← Linux/macOS daemon
-//!       │
-//!       ▼
-//!  USB CCID Class Driver             ← Smart card reader driver
-//!       │
-//!       ▼
-//!  Device CCID Interface             ← Composite USB device
-//!       │
-//!       ▼
-//!  Rescue Applet (APDU commands)     ← Firmware
-//! ```
-//!
-//! ## PC/SC Architecture
-//!
-//! The PC/SC specification defines a standard API for communicating with smart
-//! cards. In our case, the RP2040/RP2350 device emulates a CCID-compliant smart
-//! card reader with an embedded ICC.
-//!
-//! Key concepts:
-//! - **Context**: A connection to the PC/SC daemon (establishes resource manager)
-//! - **Reader**: A physical or virtual smart card reader (our device appears as one)
-//! - **Card**: A connection to a specific card in a reader
-//! - **APDU**: Application Protocol Data Unit — the command/response format
-//!
-//! ## APDU Command Structure
-//!
-//! ```text
-//! ┌─────┬─────┬─────┬─────┬─────┬─────────────┐
-//! │ CLA │ INS │  P1 │  P2 │ Lc  │    Data     │
-//! └─────┴─────┴─────┴─────┴─────┴─────────────┘
-//!   1B    1B    1B    1B   0-1B   0-255 bytes
-//! ```
-//!
-//! - **CLA** (0x80 for Rescue): Command class — proprietary extension
-//! - **INS**: Instruction code (e.g., 0x1E for READ, 0x1C for WRITE)
-//! - **P1/P2**: Parameters (sub-command selectors)
-//! - **Lc**: Length of data field
-//! - **Data**: Command payload
-//!
-//! Response ends with Status Words (SW1 SW2):
-//! - `0x90 0x00`: Success
-//! - `0x6A 0x82`: File/application not found
-//! - `0x69 0x82`: Security status not satisfied
-//!
-//! # Data Flow
-//!
-//! ```text
-//!  io::read_device_details()
-//!       │
-//!       ▼
-//!  rescue::read_device_details()     ← this file
-//!       │
-//!       ▼
-//!  connect_and_select()              ← PC/SC connection + applet selection
-//!       │
-//!       ▼
-//!  card.transmit(apdu)               ← ISO 7816-4 APDU exchange
-//!       │
-//!       ▼
-//!  PC/SC (CCID USB interface)
-//! ```
-//!
-//! ## Applet Selection
-//!
-//! Every session begins with applet selection:
-//!
-//! ```text
-//! APDU: 00 A4 04 04 08 A0 58 3F C1 9B 7E 4F 21
-//!       ── ── ── ── ── ─────────────────────────
-//!      CLA INS P1  P2 Len AID (Rescue Applet)
-//! ```
-//!
-//! The SELECT response contains device identity:
-//! - Byte 0: MCU type (1=RP2350, 2=ESP32-S3, etc.)
-//! - Byte 1: Product type (2=FIDO)
-//! - Byte 2: SDK version major
-//! - Byte 3: SDK version minor
-//! - Bytes 4-11: Serial number (8 bytes)
-//!
-//! # Module Structure
-//!
-//! [`constants`](crate::hal::rescue::constants) defines all protocol constants shared between pico-fido and RS-Key:
-//! - ISO 7816-4 command bytes (CLA, INS, P1, P2, SW)
-//! - Rescue instruction codes and parameters
-//! - PHY configuration tags and bitflags
-//! - Vendor applet AIDs and instructions (LED, Management)
-//!
-//! This module contains the public functions called from [`io`](crate::hal::io):
-//! - `read_device_details()`: Reads full device status via Rescue
-//! - `write_config()`: Writes PHY configuration (VID/PID, LED, curves, etc.)
-//! - `reboot_device()`: Reboots device (normal or BOOTSEL mode)
-//! - `enable_secure_boot()`: Enables secure boot (WIP)
-//! - `read_led_config()` / `write_led_status()`: LED color configuration (RS-Key)
-//! - `read_management_config()` / `write_management_config()`: USB interface config (RS-Key)
-//!
-//! # Firmware Differences
-//!
-//! | Feature | pico-fido | RS-Key |
-//! |---------|-----------|--------|
-//! | Language | C | Rust |
-//! | Rescue AID | `A0 58 3F C1 9B 7E 4F 21` | Same |
-//! | Secure Boot | `INS_SECURE` (0x1D) | `INS_OTP_LOCK` (0x1B) — irreversible |
-//! | LED Applet | Not available | Available (AID: `F0 00 00 00 01`) |
-//! | Management | Not available | Available (Yubico-compatible) |
-//! | Anti-rollback | Not available | Available (OTP fuses) |
-//!
-//! # References
-//!
-//! - [pico-fido Rescue](https://github.com/polhenarejos/pico-fido/blob/main/src/rescue.c)
-//! - [RS-Key Rescue](https://github.com/TheMaxMur/RS-Key/blob/main/crates/rsk-rescue/src/lib.rs)
-//! - [PC/SC Specification](https://pcsc1groupwg.readthedocs.io/)
-//! - [ISO 7816-4](https://www.iso.org/standard/74873.html)
-//! - [CCID Specification](https://www.usb.org/document-library/class-specification-12-chip-smart-card-interface)
+//! Rescue applet operations for device details, configuration, LEDs, and reboot.
 
 use crate::error::PFError;
 use crate::hal::transport::pcsc::PcscTransport;
@@ -166,10 +8,6 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use std::io::Cursor;
 
 /// APDU-level rescue operations implemented on the PC/SC transport.
-///
-/// Each method builds the appropriate ISO 7816-4 command APDU, transmits
-/// it via [`PcscTransport::transmit`], and parses the response. Multiple
-/// applets are available (Rescue, LED, Management) depending on firmware.
 pub trait RescueOperations {
     /// Read full device status (info, config, security flags) via the Rescue applet.
     fn read_device_details(&self) -> Result<FullDeviceStatus, PFError>;
@@ -197,19 +35,6 @@ pub trait RescueOperations {
 
 impl RescueOperations for PcscTransport {
     /// Reads comprehensive device details including identity, flash usage, secure boot status, and PHY configuration.
-    ///
-    /// Parses the SELECT response for MCU type, firmware version, and serial
-    /// number, then sends three READ APDUs:
-    /// 1. `READ(FlashInfo)` — reads flash usage statistics (free, used, total)
-    /// 2. `READ(SecureBootStatus)` — reads secure boot enable/lock state
-    /// 3. `READ(PhyConfig)` — reads TLV-encoded hardware configuration (VID/PID, LED, curves, etc.)
-    ///
-    /// # Returns
-    /// A `FullDeviceStatus` struct containing device info, parsed PHY config, and secure boot state.
-    ///
-    /// # Errors
-    /// - `PFError::Device` if the SELECT response is malformed or any READ command fails
-    /// - `PFError::NoDevice` if no reader is available
     fn read_device_details(&self) -> Result<FullDeviceStatus, PFError> {
         log::info!("Reading full device details");
         let select_resp = &self.select_resp;
@@ -440,27 +265,6 @@ impl RescueOperations for PcscTransport {
     }
 
     /// Writes PHY configuration to the device via the Rescue Applet's WRITE command.
-    ///
-    /// Constructs a TLV (Tag-Length-Value) blob from the provided `AppConfigInput` fields and sends
-    /// it as a single APDU: `80 1C 01 00 [Lc] [TLV Data]`. Supported tags include:
-    /// - `0x00`: VID:PID (4 bytes, big-endian)
-    /// - `0x04`: LED GPIO pin
-    /// - `0x05`: LED brightness
-    /// - `0x08`: Touch/presence timeout
-    /// - `0x06`: Options bitmask (LED_DIMMABLE, DISABLE_POWER_RESET, LED_STEADY)
-    /// - `0x0A`: Elliptic curves bitmask (SECP256K1, etc.)
-    /// - `0x0C`: LED driver selection
-    /// - `0x09`: USB product name (null-terminated)
-    /// - `0x0D`: LED order (RS-Key extension)
-    /// - `0x0B`: Enabled USB interfaces (CCID bit is always forced on for safety)
-    ///
-    /// # Returns
-    /// A success message string on `SW 9000`.
-    ///
-    /// # Errors
-    /// - `PFError::Io` if VID/PID are not valid hex strings
-    /// - `PFError::Device` if the WRITE APDU fails or returns a non-success status
-    /// - `PFError::Io` if the product name exceeds 32 bytes
     fn write_config(&self, config: AppConfigInput) -> Result<String, PFError> {
         log::info!("Writing configuration to device");
         log::debug!("Config input: {:?}", config);
@@ -628,20 +432,6 @@ impl RescueOperations for PcscTransport {
     }
 
     /// Reboots the device, optionally entering BOOTSEL (mass storage) mode for firmware updates.
-    ///
-    /// Sends a REBOOT APDU: `80 1F [P1] 00 00` where:
-    /// - `P1 = 0x00` (`RebootParam::Normal`): Reboots into normal FIDO mode
-    /// - `P1 = 0x01` (`RebootParam::Bootsel`): Reboots into BOOTSEL/UF2 bootloader mode
-    ///
-    /// # Arguments
-    /// * `to_bootsel` - If `true`, device enters UF2 bootloader mode for firmware flashing.
-    ///   If `false`, device performs a normal reboot into FIDO mode.
-    ///
-    /// # Returns
-    /// A confirmation string if the reboot command was accepted.
-    ///
-    /// # Errors
-    /// - `PFError::Device` if the APDU fails or returns a non-success status
     #[allow(dead_code)]
     fn reboot_device(&self, to_bootsel: bool) -> Result<String, PFError> {
         let param = if to_bootsel {
@@ -668,27 +458,7 @@ impl RescueOperations for PcscTransport {
         }
     }
 
-    /// Enables or disables secure boot on the device. **UNSTABLE — work in progress.**
-    ///
-    /// Sends a SECURE APDU: `80 1D 00 [LockBool] 00` where:
-    /// - `LockBool = 0x01`: Enable and lock secure boot (irreversible on some firmware)
-    /// - `LockBool = 0x00`: Disable secure boot
-    ///
-    /// Uses pico-fido instruction `INS_SECURE` (0x1D). RS-Key uses `INS_OTP_LOCK` (0x1B)
-    /// for OTP fuse locking, which is a different operation.
-    ///
-    /// # Arguments
-    /// * `lock` - If `true`, enables secure boot with lock (may be irreversible).
-    ///
-    /// # Returns
-    /// A confirmation string if the secure boot command was accepted.
-    ///
-    /// # Errors
-    /// - `PFError::Device` if the APDU fails or returns a non-success status
-    ///
-    /// # Warning
-    /// This function is unstable and may change. Locking secure boot can permanently
-    /// prevent firmware downgrades. Use with caution.
+    /// Enables or disables secure boot on the device. **UNSTABLE — work in progress.**.
     #[allow(dead_code)]
     fn enable_secure_boot(&self, lock: bool) -> Result<String, PFError> {
         // APDU: 80 1D [KeyIndex] [LockBool] 00
@@ -716,11 +486,6 @@ impl RescueOperations for PcscTransport {
     // --- Vendor/LED Applet (RS-Key) ---
 
     /// Reads the customized LED status configurations from the Vendor/LED applet.
-    ///
-    /// Communicates with the `F0 00 00 00 01` applet to retrieve its LED
-    /// configuration block. Current firmware returns 17 bytes; older layouts
-    /// of 13 or 9 bytes are also accepted by the parser. The block describes
-    /// colors and brightness by device state plus the global steady flag.
     fn read_led_config(&self) -> Result<LedStatusConfig, PFError> {
         log::info!("Reading LED status config from Vendor/LED applet");
 
@@ -750,10 +515,6 @@ impl RescueOperations for PcscTransport {
     }
 
     /// Applies an individual LED status update to the Vendor/LED applet.
-    ///
-    /// Constructs the APDU payload combining the targeted status index, color code, and global
-    /// steady flag into `P2`, with the brightness value in `P1`. The update is persisted to flash
-    /// and applied immediately.
     fn write_led_status(
         &self,
         status: u8,
@@ -792,9 +553,6 @@ impl RescueOperations for PcscTransport {
     // --- Management Applet (RS-Key) ---
 
     /// Retrieves the device management configuration mapping from the Management applet.
-    ///
-    /// Reads the active state of various USB interfaces (U2F, OATH, PIV, OpenPGP, etc.) to
-    /// determine which are supported by the hardware and which are currently enabled by the user.
     fn read_management_config(&self) -> Result<ManagementAppConfig, PFError> {
         log::info!("Reading management config from Management applet");
 
@@ -871,10 +629,6 @@ impl RescueOperations for PcscTransport {
     }
 
     /// Persists updated management endpoint configurations to the device.
-    ///
-    /// Overwrites the previously enabled interfaces with a new configuration bitmask.
-    /// For the changes to fully apply across all composite USB endpoints, a subsequent
-    /// device reboot or re-plug is required.
     fn write_management_config(&self, enabled_mask: u16) -> Result<String, PFError> {
         log::info!("Writing management config: enabled=0x{:04X}", enabled_mask);
 

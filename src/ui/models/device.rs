@@ -1,18 +1,4 @@
-//! Sole gateway from the UI layer to the HAL.
-//!
-//! [`DeviceRepo`] is the **only** entity that imports from `crate::hal`.
-//! Views and ViewModels must never import `crate::hal` directly — they
-//! interact with the hardware exclusively through `DeviceRepo` methods
-//! and the types re-exported below.
-//!
-//! # Architecture
-//!
-//! - **Blocking static methods** (`*_blocking`) wrap HAL I/O calls for use
-//!   inside background tasks spawned by ViewModels.
-//! - **`refresh()`** performs a full polling cycle and emits
-//!   [`DeviceEvent::Updated`].
-//! - **`apply_fresh_state()`** lets ViewModels push post-write HAL results
-//!   back into the repo so subscribers get the event.
+//! Device repository bridging the UI layer to the HAL.
 
 use crate::hal::firmwares::AnyFirmware;
 use crate::hal::io;
@@ -20,8 +6,7 @@ use crate::hal::types;
 use gpui_kit::*;
 use std::time::Duration;
 
-/// How often the hot-plug watcher samples device presence. Only a *change*
-/// triggers a refresh, so this is a detection-latency knob, not a poll cost.
+/// Hot-plug watcher sampling interval; only a device fingerprint change triggers a refresh.
 const HOTPLUG_POLL_MS: u64 = 1000;
 
 pub use crate::hal::applets::oath;
@@ -436,8 +421,7 @@ impl DeviceRepo {
             .openpgp_features()
     }
 
-    /// Whether an applet capability bit is enabled in USB Applications. Lenient
-    /// when the mask is unknown — the SELECT then gives the authoritative answer.
+    /// Whether an applet capability bit is enabled in USB Applications; unknown masks are treated leniently.
     pub fn applet_enabled(&self, cap: u16) -> bool {
         self.management_apps
             .as_ref()
@@ -618,8 +602,7 @@ impl DeviceRepo {
         crate::hal::fido::get_fido_info().is_ok()
     }
 
-    /// Observe HID descriptors and PC/SC card events without selecting applets.
-    /// CCID-only keys participate even when the OS denies FIDO HID access.
+    /// Observe HID descriptors and PC/SC card events without selecting applets. CCID-only keys participate even when the OS denies FIDO HID access.
     pub fn device_fingerprint_blocking() -> Option<String> {
         let hid = crate::hal::transport::fido::HidTransport::fingerprint();
         let ccid = crate::hal::transport::pcsc::fingerprint();
@@ -667,9 +650,7 @@ impl DeviceRepo {
 
     // ── State mutation (called from ViewModel after background work) ───────
 
-    /// Push a freshly-read [`FreshDeviceState`] into the repo and emit
-    /// [`DeviceEvent::Updated`]. Also updates `device_changed` if the
-    /// serial number differs from the previous value.
+    /// Push a freshly read [`FreshDeviceState`] into the repo and emit [`DeviceEvent::Updated`].
     pub fn apply_fresh_state(&mut self, state: FreshDeviceState, cx: &mut Context<Self>) {
         let old_serial = self.status.as_ref().map(|s| s.info.serial.clone());
         self.device_changed = old_serial
@@ -684,8 +665,7 @@ impl DeviceRepo {
         cx.notify();
     }
 
-    /// Re-read FIDO info from the device and emit [`DeviceEvent::Updated`].
-    /// ViewModels should call this instead of manually setting `repo.fido_info`.
+    /// Re-read FIDO info from the device and emit [`DeviceEvent::Updated`] to subscribers.
     pub fn update_fido_info(&mut self, cx: &mut Context<Self>) {
         self.fido_info = Self::get_fido_info_blocking().ok();
         cx.emit(DeviceEvent::Updated);
@@ -694,11 +674,7 @@ impl DeviceRepo {
 
     // ── Polling cycle ──────────────────────────────────────────────────────
 
-    /// Start the hot-plug watcher: a background timer that samples the device
-    /// fingerprint and, whenever it changes (plug / unplug / swap), triggers a
-    /// [`refresh`](Self::refresh) so every screen reflects the current key with
-    /// no manual Refresh. Idempotent — a second call is a no-op. The task is
-    /// owned by the repo and cancelled when it is dropped.
+    /// Start the background hot-plug watcher that refreshes the repo when the device fingerprint changes; idempotent.
     pub fn start_hotplug_watch(&mut self, cx: &mut Context<Self>) {
         if self.hotplug_watch.is_some() {
             return;

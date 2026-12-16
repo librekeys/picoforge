@@ -1,9 +1,4 @@
-//! Application-level routines for interacting with the `Rescue Applet`.
-//!
-//! The Rescue Applet (`A0 58 3F C1 9B 7E 4F 21`) is used for out-of-band management of the Pico FIDO key,
-//! allowing configuration of device parameters before FIDO provisioning occurs.
-//!
-//! This module delegates all APDU logic to `RescueOperations` implemented on `PcscTransport`.
+//! Rescue applet client for hardware configuration, status, and device control.
 
 pub mod constants;
 pub mod ops;

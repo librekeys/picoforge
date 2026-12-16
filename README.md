@@ -172,8 +172,6 @@ Contributions are welcome (REALLY NEEDED, PLEASE HELP US)!
 
 Please check the [CONTRIBUTING.md](.github/CONTRIBUTING.md) file for the full contribution process and development guidelines.
 
-Reference the [project source code documentation](https://docs.librekeys.org/picoforge/picoforge/index.html) for API details and architecture overview.
-
 ## License
 
 ![AGPL3-Image](https://www.gnu.org/graphics/agplv3-155x51.png)

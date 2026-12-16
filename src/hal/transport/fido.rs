@@ -1,88 +1,4 @@
-//! USB HID transport for CTAP2/FIDO2 communication.
-//!
-//! # What is HID?
-//!
-//! USB HID (Human Interface Device) is a standard USB device class for input
-//! devices like keyboards, mice, and gamepads. HID devices communicate through
-//! *reports* — fixed-size packets sent/received on USB endpoints. The OS
-//! auto-detects HID devices without requiring custom drivers, making it ideal
-//! for FIDO2 security keys that need to work across platforms.
-//!
-//! # What is CTAPHID?
-//!
-//! CTAPHID is the [CTAP2] transport binding for USB HID. It layers the CTAP2
-//! protocol on top of HID reports, allowing FIDO2 authenticators to
-//! communicate with hosts through the standard HID driver stack. The
-//! specification is defined in [CTAP2 §11.2](https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html#usb-human-interface-device-hid).
-//!
-//! # Framing protocol
-//!
-//! CTAPHID uses 64-byte HID reports. Messages that exceed 64 bytes are split
-//! across multiple packets:
-//!
-//! ```text
-//! Init Packet (64 bytes):
-//!   CID(4) | CMD(1) | BCNT_HI(1) | BCNT_LO(1) | payload[..57]
-//!
-//! Continuation Packets:
-//!   CID(4) | SEQ(1) | payload[..59]
-//! ```
-//!
-//! - **CID** (Channel ID): 4-byte identifier negotiated via `CTAPHID_INIT`.
-//!   Multiplexes multiple logical channels on one HID device.
-//! - **CMD**: Command byte (e.g., `0x90` for CBOR, `0x86` for INIT).
-//! - **BCNT**: 16-bit big-endian payload length.
-//! - **SEQ**: Sequence number for continuation packets (starts at 0).
-//!
-//! # Channel initialization
-//!
-//! Before any CTAP2 command can be sent, the host must negotiate a Channel ID:
-//!
-//! 1. Host sends `CTAPHID_INIT` to the broadcast CID (`0xFFFFFFFF`) with a
-//!    random 8-byte nonce.
-//! 2. Device responds with the same nonce and a newly allocated CID.
-//! 3. All subsequent communication uses this CID.
-//!
-//! This allows multiple CTAP2 sessions to coexist on one device (e.g., two
-//! browsers open simultaneously).
-//!
-//! # Cryptographic operations
-//!
-//! PIN operations require ECDH key agreement and AES-256-CBC encryption:
-//!
-//! ```text
-//! 1. Host → Device: GetKeyAgreement (returns device's P-256 public key)
-//! 2. Host generates ephemeral P-256 key pair
-//! 3. Host computes ECDH shared secret → SHA-256(shared_secret)
-//! 4. PIN hash encrypted with AES-256-CBC (key = shared_secret, IV = 0)
-//! 5. Token decrypted with same key
-//! ```
-//!
-//! The shared secret is derived as `SHA-256(ECDH_x_coordinate)`.
-//!
-//! # Firmware compatibility
-//!
-//! Both [pico-fido] and [RS-Key] implement CTAPHID. This module handles standard
-//! CTAP2 framing and the RS-Key `0x41` vendor transport used by operations such
-//! as configuration reads/writes, audit, backup, soft lock, attestation, and LED
-//! management. Pico-fido `0xC1`/`0xC2` vendor commands are issued by the higher
-//! level FIDO module.
-//!
-//! # File structure
-//!
-//! - [`HidTransport`] — main transport struct; opens HID device, negotiates
-//!   CID, sends/receives CBOR payloads
-//! - [`EnumerateRpResponse`](crate::hal::fido::ops::EnumerateRpResponse),
-//!   [`EnumerateCredentialResponse`](crate::hal::fido::ops::EnumerateCredentialResponse) — response
-//!   types for credential management enumeration
-//! - PIN methods (`get_pin_token`, `set_pin`, `change_pin`) implement the
-//!   full ECDH + AES-CBC flow per CTAP2 §11.5.4
-//! - Vendor methods (`send_vendor_config`, `get_enterprise_attestation_csr`)
-//!   handle pico-fido/RS-Key specific extensions
-//!
-//! [CTAP2]: https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html
-//! [pico-fido]: https://github.com/polhenarejos/pico-fido
-//! [RS-Key]: https://github.com/TheMaxMur/RS-Key
+//! USB HID transport for CTAPHID/CTAP2 communication.
 
 use rand::RngExt;
 use std::time::Duration;
@@ -93,41 +9,21 @@ use crate::error::PFError;
 const HID_REPORT_SIZE: usize = 64;
 
 /// FIDO Alliance HID Usage Page identifier.
-///
-/// Devices advertising this usage page in their HID descriptor are identified
-/// as FIDO authenticators by the operating system's HID enumeration.
 const HID_USAGE_PAGE_FIDO: u16 = 0xF1D0;
 
 /// Broadcast Channel ID used for the initial CTAPHID_INIT handshake.
-///
-/// The host sends an INIT command to this CID to request a unique Channel ID
-/// from the authenticator. All subsequent communication uses the negotiated CID.
 const CTAPHID_CID_BROADCAST: u32 = 0xFFFFFFFF;
 
 /// CTAPHID INIT command byte (0x86).
-///
-/// Initiates channel negotiation. The host sends a random 8-byte nonce; the
-/// device responds with the same nonce and a newly allocated Channel ID.
 const CTAPHID_INIT: u8 = 0x86;
 
 /// CTAPHID CBOR command byte (0x90).
-///
-/// Wraps a CTAP2 CBOR-encoded command or response payload. The payload is
-/// fragmented across one init packet and zero or more continuation packets.
 pub const CTAPHID_CBOR: u8 = 0x90;
 
 /// CTAPHID ERROR response byte (0xBF).
-///
-/// Indicates the authenticator encountered an error processing the command.
-/// The next byte contains a CTAPHID transport error code (`ERR_*`), not a CTAP2
-/// command status.
 const CTAPHID_ERROR: u8 = 0xBF;
 
 /// CTAPHID KEEPALIVE status byte (0xBB).
-///
-/// Sent by the authenticator while processing a long-running operation (e.g.,
-/// MakeCredential with user interaction). The host must continue reading
-/// until it receives the final CBOR or ERROR response.
 const CTAPHID_KEEPALIVE: u8 = 0xBB;
 
 /// Default timeout in milliseconds for draining stale HID packets.
@@ -143,14 +39,6 @@ const HID_RESP_READ_TIMEOUT_MS: i32 = 2000;
 const HID_CONT_READ_TIMEOUT_MS: i32 = 500;
 
 /// USB HID transport for CTAP2/FIDO2 communication.
-///
-/// Wraps a `hidapi::HidDevice` and manages the CTAPHID framing layer:
-/// channel negotiation (INIT), multi-packet CBOR send/receive, keepalive
-/// handling, and all higher-level CTAP2 operations (PIN, credential management,
-/// vendor commands).
-///
-/// Created via [`HidTransport::open`], which scans for a device with the FIDO
-/// HID Usage Page (0xF1D0) and performs the INIT handshake to obtain a Channel ID.
 #[derive(Debug)]
 pub struct HidTransport {
     device: hidapi::HidDevice,
@@ -158,20 +46,14 @@ pub struct HidTransport {
     pub vid: u16,
     pub pid: u16,
     pub product_name: String,
-    /// USB iManufacturer string. RS-Key derives it from the effective VID at
-    /// runtime (Yubico when the VID is 0x1050), so it is display-only, not settable.
+    /// USB iManufacturer string, derived by RS-Key from the effective VID and therefore display-only.
     pub manufacturer: Option<String>,
-    /// USB bcdDevice from the device descriptor. RS-Key encodes its real build
-    /// id here (the CTAP getInfo firmwareVersion is an impersonated YubiKey value).
+    /// USB bcdDevice from the device descriptor; RS-Key stores its real build id here.
     pub release_number: u16,
 }
 
 impl HidTransport {
     /// Open the active FIDO HID device and negotiate a Channel ID.
-    ///
-    /// Scans for a device with HID Usage Page `0xF1D0`, opens it, and performs
-    /// the CTAPHID_INIT handshake. Once a firmware serial is known, the HID
-    /// interface is matched to that serial instead of relying on enumeration order.
     pub fn open() -> Result<Self, PFError> {
         let expected_serial = super::pcsc::active_device_serial();
         Self::open_for_serial(expected_serial.as_deref())
@@ -207,9 +89,6 @@ impl HidTransport {
     }
 
     /// Open every enumerated FIDO HID interface in stable path order.
-    ///
-    /// This is used during device discovery so PicoForge can identify every
-    /// supported key before choosing which one is active.
     pub fn open_all() -> Result<Vec<Self>, PFError> {
         #[cfg(target_os = "macos")]
         {
@@ -276,10 +155,6 @@ impl HidTransport {
     }
 
     /// Cheap, non-intrusive presence fingerprint of the attached FIDO HID device.
-    ///
-    /// Returns a sorted fingerprint of every FIDO interface, or `None` when
-    /// none is present. It enumerates USB descriptors only, so polling is safe
-    /// while another handle is open. Set changes detect extra keys too.
     pub fn fingerprint() -> Option<String> {
         #[cfg(target_os = "macos")]
         {
@@ -317,10 +192,6 @@ impl HidTransport {
     }
 
     /// Negotiate a CTAPHID Channel ID via CTAPHID_INIT.
-    ///
-    /// Sends an INIT command to the broadcast CID (`0xFFFFFFFF`) with a random
-    /// 8-byte nonce, then reads the response to extract the allocated CID.
-    /// Drains any stale packets before the handshake to avoid confusion.
     fn init_channel(device: &hidapi::HidDevice) -> Result<u32, PFError> {
         log::debug!("Initializing CTAPHID channel...");
 
@@ -466,12 +337,6 @@ impl HidTransport {
     }
 
     /// Read and reassemble a CTAPHID response from the device.
-    ///
-    /// Handles the full CTAPHID receive flow:
-    /// 1. Reads the init packet while skipping KEEPALIVE and mismatched-CID packets.
-    /// 2. Validates the command byte matches the expected response.
-    /// 3. Reads continuation packets in sequence order until the full payload is received.
-    /// 4. Enforces the `timeout_ms` deadline across the entire read.
     fn read_hid_response(&self, cmd: u8, timeout_ms: i32) -> Result<Vec<u8>, PFError> {
         log::debug!("Waiting for response...");
 

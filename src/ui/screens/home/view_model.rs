@@ -18,16 +18,6 @@ impl HomeViewModel {
     }
 
     /// Map an RS-Key USB `bcdDevice` build counter to a release tag.
-    ///
-    /// RS-Key's `bcdDevice` is a **monotonic build counter** (bumped on every
-    /// behaviour change), not a BCD-encoded version number — there is no
-    /// mathematical conversion to semver.  This table provides the known
-    /// mapping for released versions.  The data comes from the RS-Key
-    /// CHANGELOG (<https://github.com/TheMaxMur/RS-Key/blob/main/CHANGELOG.md>)
-    /// and the project's git tags.
-    ///
-    /// When RS-Key ships a new release, add its `bcdDevice` value(s) here.
-    /// Unknown values fall back to a bare hex display in the caller.
     pub fn rs_key_version_from_bcd(bcd: u16) -> Option<&'static str> {
         // Keep sorted for readability; matches are exact.
         let (tag, _bcd) = match bcd {

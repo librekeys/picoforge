@@ -1,22 +1,9 @@
-//! Shared parsing for the RS-Key LED status block.
-//!
-//! Both the CCID Vendor/LED applet (`GET LED 0x11`) and the FIDO CTAPHID
-//! `0x41 CONFIG_READ` (target LED) return the same `EF_LED_CONF` block. Its
-//! current layout is `[steady, (effect, color, brightness, speed) × 4]`
-//! (17 bytes); older firmware returns a 13-byte (pre-speed) or 9-byte
-//! (pre-effect) block. The per-status stride is `(len - 1) / 4`, mirroring
-//! RS-Key's own `rsk_led::load_block`. Only `color` and `brightness` are
-//! surfaced to the config UI.
+//! Parser for the RS-Key LED configuration status block.
 
 /// Number of device-status slots (idle, processing, touch, boot).
 const N_STATUS: usize = 4;
 
 /// Parse an `EF_LED_CONF` block into `(steady, [(color, brightness); 4])`.
-///
-/// `data` is the raw config block with no CBOR wrapper or status-word suffix.
-/// Returns `None` when the block is too short to hold four status records
-/// (stride `< 2`), so a malformed/truncated read fails cleanly rather than
-/// reporting garbage colours.
 pub fn parse_led_block(data: &[u8]) -> Option<(bool, [(u8, u8); N_STATUS])> {
     if data.is_empty() {
         return None;

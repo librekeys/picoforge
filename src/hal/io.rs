@@ -1,9 +1,4 @@
 //! High-level device I/O dispatching across FIDO and Rescue protocols.
-//!
-//! Each public function here selects the appropriate protocol path based
-//! on the detected firmware type or an explicit [`DeviceMethod`] parameter.
-//! Device details use FIDO GetInfo and the PC/SC Rescue identity response to
-//! identify supported firmware and pair both interfaces to the same key.
 
 use crate::{
     error::PFError,
@@ -14,9 +9,6 @@ use crate::{
 };
 
 /// Read full device status by merging FIDO and Rescue data where available.
-///
-/// Identifies a supported FIDO key by AAGUID where available, then validates
-/// the PC/SC Rescue response and matches both interfaces by firmware serial.
 pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
     let mut fido_status: Option<FullDeviceStatus> = None;
     let mut rescue_status: Option<FullDeviceStatus> = None;
@@ -204,8 +196,6 @@ pub fn reboot(to_bootsel: bool) -> Result<String, PFError> {
 }
 
 /// Write device configuration, selecting FIDO or Rescue path by method.
-///
-/// The FIDO path requires a PIN; the Rescue path does not.
 pub fn write_config(
     config: AppConfigInput,
     method: DeviceMethod,
@@ -291,10 +281,7 @@ pub fn write_management_config(
     }
 }
 
-/// Apply every changed configuration domain in one PIN/touch ceremony, so the
-/// Configuration screen has a single Save. Order is load-bearing: the LED-status
-/// and USB-applications writes run first (no reboot), then the phy record LAST —
-/// an RS-Key phy write warm-reboots and re-enumerates the device.
+/// Apply all changed configuration domains in one PIN/touch ceremony; LED and USB writes run before the phy write that reboots the device.
 pub fn write_all_config(
     method: DeviceMethod,
     phy: Option<AppConfigInput>,
@@ -462,10 +449,7 @@ pub fn att_import(
 
 // ── Offboard (guided full wipe + signed receipt) ──────────────────────────────
 
-/// Wipe every applet, factory-reset FIDO, clear any org attestation, then sign
-/// an audit checkpoint over the post-wipe journal. Each step is best-effort and
-/// recorded; the receipt is signed only if the checkpoint verifies and contains
-/// the RESET event. PIN-free by design (block-then-reset / touch-gated paths).
+/// Wipe all applets and FIDO state, then sign an audit checkpoint receipt if it verifies and contains the RESET event.
 pub fn offboard(serial: String) -> Result<crate::hal::offboard::OffboardReport, String> {
     use crate::hal::offboard::{OffboardReport, OffboardStep};
 
@@ -725,8 +709,7 @@ pub fn otp_calculate(slot: u8, challenge: Vec<u8>) -> Result<Vec<u8>, PFError> {
 // Management-gated ops (generate, import cert, set mgmt key, set retries) run
 // GENERAL AUTHENTICATE and the op on the SAME session — SELECT resets auth.
 
-/// How a management-gated op authenticates: a typed management key, or a PIN
-/// that fetches the PIN-protected key on the same session (ykman `--protect`).
+/// How a management-gated operation authenticates: a management key, or a PIN that fetches the protected key.
 pub enum MgmAuth {
     Key { key: Vec<u8>, algo: u8 },
     Pin(String),

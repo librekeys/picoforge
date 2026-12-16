@@ -1,8 +1,4 @@
-//! ISO 7816-4 APDU encoding and status-word decoding.
-//!
-//! Firmware-agnostic: every CCID applet (OATH, PIV, OpenPGP, OTP) speaks the
-//! same command/response APDU framing over PC/SC. This is the shared base the
-//! `hal::applets::*` modules build on, alongside the BER-TLV codec in [`tlv`].
+//! ISO 7816-4 APDU encoding, status-word decoding, and BER-TLV helpers.
 
 // Staged applet foundation: some helpers (chaining class, retry decoding) are
 // consumed by later applet stages rather than the OATH screen alone.
@@ -16,17 +12,14 @@ pub mod tlv;
 pub const INS_GET_RESPONSE: u8 = 0xC0;
 /// SELECT by DF name (`00 A4 04 00`).
 pub const INS_SELECT: u8 = 0xA4;
-/// YKOATH SEND REMAINING (`00 A5 00 00 Le`) — continues a `61xx` page. OATH
-/// paginates LIST / CALCULATE ALL with this, not ISO GET RESPONSE (`0xC0`),
-/// which it rejects with `6D00` (dropping the pending page).
+/// YKOATH SEND REMAINING (`00 A5 00 00 Le`), used by OATH to fetch the next `61xx` page instead of GET RESPONSE.
 pub const INS_SEND_REMAINING: u8 = 0xA5;
 /// ISO class byte for the applets we speak (all use `0x00`).
 pub const CLA_ISO: u8 = 0x00;
 /// Command-chaining class bit — set on every fragment but the last.
 pub const CLA_CHAIN: u8 = 0x10;
 
-/// A command APDU. `le` requests a response length (`Some(0)` = the ISO short
-/// form "send up to 256 bytes"); `None` is a pure write with no `Le`.
+/// A command APDU; `le` requests a response length, or `None` for a pure write.
 #[derive(Debug, Clone)]
 pub struct Apdu {
     pub cla: u8,
@@ -62,8 +55,7 @@ impl Apdu {
         }
     }
 
-    /// Encode to the wire. Short-form Lc/Le when the body is ≤255 bytes,
-    /// extended-form (3-byte Lc, 2-byte Le) when longer.
+    /// Encode to the wire. Short-form Lc/Le when the body is ≤255 bytes, extended-form (3-byte Lc, 2-byte Le) when longer.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = vec![self.cla, self.ins, self.p1, self.p2];
         let n = self.data.len();

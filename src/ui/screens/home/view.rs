@@ -1,3 +1,5 @@
+//! Rendering implementation for the Home screen.
+
 use crate::ui::components::{card::Card, page_view::PageView, tag::Tag};
 use crate::ui::models::device::{DeviceMethod, FidoDeviceInfo, FirmwareType, FullDeviceStatus};
 use crate::ui::screens::home::view_model::HomeViewModel;
@@ -35,8 +37,7 @@ impl HomeViewModel {
             )
     }
 
-    /// RS-Key impersonates a YubiKey's CTAP `firmwareVersion` (e.g. 5.7.4), so
-    /// its real build id is the USB bcdDevice; prefer that when we have it.
+    /// RS-Key impersonates a YubiKey's CTAP `firmwareVersion` (e.g. 5.7.4), so its real build id is the USB bcdDevice; prefer that when we have it.
     fn firmware_version_label(status: &FullDeviceStatus) -> String {
         if status.firmware_type == FirmwareType::RSKey
             && let Some(bcd) = status.info.bcd_device

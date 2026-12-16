@@ -1,5 +1,4 @@
-//! View model for the PIV screen — slot status, key generation, PIN/PUK
-//! management, certificate export, and factory reset.
+//! View model for the PIV screen.
 
 use crate::error::PFError;
 use crate::ui::app::AppModels;
@@ -49,9 +48,7 @@ fn piv_key_len_ok(algo: u8, len: usize) -> bool {
     matches!((algo, len), (0x08, 16) | (0x0A, 24) | (0x0C, 32))
 }
 
-/// Resolve a management-auth dialog input to an [`MgmAuth`], or emit a validation
-/// toast and return `None`. On a `--protect`'d card the field holds the PIN; else
-/// a hex management key. `algo` is the card's read-back management-key algorithm.
+/// Resolve a management-auth dialog input to an [`MgmAuth`], or emit a validation toast and return `None`.
 fn resolve_mgm_auth(
     input: &Entity<gpui_kit::component::input::InputState>,
     protected: bool,
@@ -152,8 +149,7 @@ impl PivViewModel {
         self.info.as_ref().map(|i| i.mgm_protected).unwrap_or(false)
     }
 
-    /// The management-auth input for a dialog: a masked PIN field on a
-    /// `--protect`'d card, else a hex management-key field defaulting to the key.
+    /// The management-auth input for a dialog: a masked PIN field on a `--protect`'d card, else a hex management-key field defaulting to the key.
     fn mgm_input(
         &self,
         window: &mut Window,

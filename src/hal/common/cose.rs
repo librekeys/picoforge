@@ -1,5 +1,4 @@
-//! COSE (CBOR Object Signing and Encryption) algorithm, curve, and key-parameter
-//! constants used in CTAP2 credential creation and authentication responses.
+//! COSE algorithm, curve, and key-parameter constants for CTAP2.
 
 #![allow(dead_code)]
 
@@ -52,8 +51,7 @@ pub enum CoseAlgorithm {
 }
 
 impl CoseAlgorithm {
-    /// Decode a COSE algorithm identifier from an `i128` value as seen in
-    /// CTAP2 `authenticatorGetInfo` or credential public-key data.
+    /// Decode a COSE algorithm identifier from an `i128` value as seen in CTAP2 `authenticatorGetInfo` or credential public-key data.
     pub fn from_i128(val: i128) -> Option<Self> {
         match val as i32 {
             -7 => Some(Self::ES256),
@@ -109,9 +107,6 @@ impl fmt::Display for CoseAlgorithm {
 }
 
 /// Elliptic-curve identifiers used in COSE keys and firmware responses.
-///
-/// The Brainpool variants use PicoForge's firmware IDs (`9`–`11`); the IANA
-/// COSE registry assigns those curves `256`, `258`, and `259`, respectively.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoseCurve {

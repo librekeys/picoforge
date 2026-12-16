@@ -1,11 +1,4 @@
-//! YKOATH (Yubico OATH) applet client — TOTP/HOTP account management.
-//!
-//! Speaks the standard Yubico OATH wire protocol over a
-//! [`CcidSession`], so it is
-//! firmware-agnostic (RS-Key emulates the same AID and command set). The device
-//! holds the secrets and computes the codes; the host only frames commands,
-//! parses responses, and — for password-protected devices — derives the access
-//! key (PBKDF2-HMAC-SHA1) and proves knowledge of it (HMAC-SHA1).
+//! YKOATH applet client for TOTP/HOTP account management.
 
 // The Accounts screen uses the account-list and rename operations; inline tests
 // cover protocol helpers that do not have a direct screen call site.
@@ -209,8 +202,7 @@ fn random8() -> Result<[u8; 8], PFError> {
     Ok(c)
 }
 
-/// Unlock a password-protected applet with the derived access key and the
-/// SELECT challenge, using YKOATH mutual authentication.
+/// Unlock a password-protected applet with the derived access key and the SELECT challenge, using YKOATH mutual authentication.
 pub fn validate(session: &CcidSession, key: &[u8], select_challenge: &[u8]) -> Result<(), PFError> {
     let response = hmac_sha1(key, select_challenge);
     let host_challenge = random8()?;
@@ -221,8 +213,7 @@ pub fn validate(session: &CcidSession, key: &[u8], select_challenge: &[u8]) -> R
     Ok(())
 }
 
-/// Set (or replace) the applet access code. The device stores the key and
-/// re-locks on the next SELECT.
+/// Set (or replace) the applet access code. The device stores the key and re-locks on the next SELECT.
 pub fn set_code(session: &CcidSession, key: &[u8]) -> Result<(), PFError> {
     let challenge = random8()?;
     let response = hmac_sha1(key, &challenge);
@@ -301,8 +292,7 @@ pub fn reset(session: &CcidSession) -> Result<(), PFError> {
     Ok(())
 }
 
-/// Compute one credential's code for a given period (used for HOTP and for
-/// TOTP credentials whose period is not 30 s).
+/// Compute one credential's code for a given period (used for HOTP and for TOTP credentials whose period is not 30 s).
 pub fn calculate(session: &CcidSession, id: &str, period: u32) -> Result<String, PFError> {
     let counter = time_counter(period.max(1));
     let mut data = Vec::new();
@@ -316,8 +306,7 @@ pub fn calculate(session: &CcidSession, id: &str, period: u32) -> Result<String,
     format_response(value)
 }
 
-/// List every credential and its current code in one CALCULATE ALL round-trip,
-/// re-computing any non-30 s TOTP credential individually (matches ykman).
+/// List every OATH credential with its current code in one CALCULATE ALL round-trip.
 pub fn calculate_all(session: &CcidSession) -> Result<Vec<Account>, PFError> {
     let counter = time_counter(DEFAULT_PERIOD);
     let mut req = Vec::new();
@@ -395,9 +384,7 @@ fn time_counter(period: u32) -> u64 {
     unix_now() / period.max(1) as u64
 }
 
-/// Format a CALCULATE/CALCULATE ALL response value into the numeric code.
-/// Handles both truncated (`0x76`: `[digits, 4-byte int]`) and full
-/// (`0x75`: `[digits, full HMAC]`, truncated host-side) forms.
+/// Format a CALCULATE/CALCULATE ALL response value into the numeric OATH code, truncated or full.
 fn format_response(value: &[u8]) -> Result<String, PFError> {
     let digits = *value
         .first()
@@ -421,8 +408,7 @@ fn format_response(value: &[u8]) -> Result<String, PFError> {
     Ok(format!("{:0width$}", num % modulo, width = digits as usize))
 }
 
-/// Build the Yubico credential id: `[<period>/]<issuer>:<account>`, with the
-/// period prefix only for non-30 s TOTP credentials.
+/// Build the Yubico credential id: `[<period>/]<issuer>:<account>`, with the period prefix only for non-30 s TOTP credentials.
 pub fn build_cred_id(
     issuer: Option<&str>,
     account: &str,
@@ -576,8 +562,7 @@ fn url_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-/// Parse a bare LIST response into credential ids + kinds (used when a code
-/// isn't needed). `0x72` value = `[type|algo, name…]`.
+/// Parse a bare LIST response into credential ids + kinds (used when a code isn't needed). `0x72` value = `[type|algo, name…]`.
 pub fn parse_list(resp: &[u8]) -> Vec<(String, OathType, HashAlgo)> {
     let mut out = Vec::new();
     for (tag, value) in tlv::TlvIter::new(resp) {

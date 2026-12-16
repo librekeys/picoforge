@@ -3,8 +3,7 @@
 use gpui_kit::component::select::{SelectItem, SelectState};
 use gpui_kit::*;
 
-/// A labelled dropdown option carrying a small integer key (a wire value where
-/// one exists — algorithm byte, period, digits — or a 0/1 flag otherwise).
+/// A labelled dropdown option carrying a small integer key, such as a wire value or flag.
 #[derive(Clone, PartialEq)]
 pub struct LabeledU8 {
     label: SharedString,

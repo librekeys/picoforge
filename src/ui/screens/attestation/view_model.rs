@@ -1,5 +1,4 @@
-//! View model for the Attestation screen — org (enterprise) attestation key +
-//! certificate chain provisioning.
+//! View model for the Attestation screen.
 
 use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;

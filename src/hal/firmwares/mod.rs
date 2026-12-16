@@ -1,28 +1,6 @@
 #![allow(dead_code)]
 
-//! Firmware-type abstraction layer.
-//!
-//! This module provides the [`FirmwareTrait`] trait and two concrete
-//! implementations ([`PicoFidoFirmware`], [`RSKeyFirmware`]) that
-//! encapsulate per-firmware capability gating. The trait methods are
-//! checked throughout [`crate::hal::io`] to select the correct command
-//! path for each operation.
-//!
-//! ## Detection
-//!
-//! Firmware type is determined at transport-scan time via AAGUID lookup
-//! in [`AnyFirmware::detect_by_aaguid`]. The AAGUID constants live in
-//! [`crate::hal::types`]. LK-ONE shares pico-fido's AAGUID and is
-//! treated as a pico-fido variant.
-//!
-//! ## Trait methods
-//!
-//! | Method | What it gates |
-//! |---|---|
-//! | `supports_legacy_fido_hardware_config` | PicoFido legacy config path, gated by version/probe. RS-Key returns `false`; `0x41` is separate. |
-//! | `supports_fido_config_write` | Whether FIDO config writes are supported; the command depends on firmware. |
-//! | `supports_rs_key_vendor_command` | Whether RS-Key CTAPHID `0x41` operations are supported. |
-//! | `supports_rescue_channel` | Whether the PC/SC rescue channel is accessible. |
+//! Firmware-type abstraction layer and per-firmware capability gating.
 
 pub mod applets;
 pub mod picofido;
@@ -35,9 +13,6 @@ use crate::hal::common::FirmwareVersion;
 use crate::hal::types::*;
 
 /// Dispatch enum wrapping a concrete firmware implementation.
-///
-/// Most callers interact through the [`FirmwareTrait`] methods rather
-/// than matching on variants directly.
 #[derive(Debug, Clone)]
 pub enum AnyFirmware {
     PicoFido(PicoFidoFirmware),
@@ -45,11 +20,6 @@ pub enum AnyFirmware {
 }
 
 /// Capability gating per firmware variant.
-///
-/// Each method queries a static or version-derived capability flag.
-/// The concrete implementations in [`PicoFidoFirmware`] and
-/// [`RSKeyFirmware`] encode the known compatibility boundaries for
-/// each firmware.
 pub trait FirmwareTrait {
     fn firmware_type(&self) -> FirmwareType;
     fn version(&self) -> &FirmwareVersion;
@@ -85,8 +55,6 @@ impl AnyFirmware {
     }
 
     /// Construct an `AnyFirmware` from a known firmware type and version string.
-    ///
-    /// LkOne and Unknown are treated as pico-fido variants.
     pub fn new(firmware_variant: FirmwareType, version: &str) -> Self {
         let firmware_version = FirmwareVersion::parse(version).unwrap_or_default();
         match firmware_variant {
@@ -99,9 +67,6 @@ impl AnyFirmware {
     }
 
     /// Construct an `AnyFirmware` with an explicit legacy-vendor flag for pico-fido.
-    ///
-    /// The flag is only meaningful for `FirmwareType::PicoFido`; other types
-    /// ignore it.
     pub fn new_with_legacy(
         firmware_variant: FirmwareType,
         version: &str,
@@ -152,9 +117,6 @@ impl AnyFirmware {
     }
 
     /// Whether the inner firmware supports the new-style (post-v7.2) FIDO hardware config path.
-    ///
-    /// This is the logical negation of `supports_legacy_fido_hardware_config` for
-    /// pico-fido, and always `false` for RS-Key.
     pub fn supports_new_fido_hardware_config(&self) -> bool {
         match self {
             Self::PicoFido(fw) => !fw.supports_legacy_fido_hardware_config(),

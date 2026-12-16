@@ -1,8 +1,4 @@
-//! Low-level FIDO2 operations implementing the CTAP2 PIN/UV auth protocol,
-//! credential management, and firmware-specific vendor commands.
-//!
-//! The [`FidoOperations`] trait is implemented on [`CtapIo`] and provides
-//! the building blocks used by the high-level functions in [`super`].
+//! Low-level CTAP2 PIN/UV, credential management, and firmware vendor operations.
 
 use cbc::cipher::{Block, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit, block_padding::NoPadding};
 
@@ -14,8 +10,7 @@ use crate::error::PFError;
 use crate::hal::fido::constants::*;
 use crate::hal::transport::{ctap::CtapIo, fido::CTAPHID_CBOR};
 
-/// Returned by [`FidoOperations::credential_management_enumerate_rps`]. Each entry
-/// represents one RP stored on the authenticator.
+/// Returned by [`FidoOperations::credential_management_enumerate_rps`]. Each entry represents one RP stored on the authenticator.
 #[derive(Debug, Clone)]
 pub struct EnumerateRpResponse {
     pub rp: Value,
@@ -25,9 +20,6 @@ pub struct EnumerateRpResponse {
 }
 
 /// Response from enumerating a credential via credential management.
-///
-/// Returned by [`FidoOperations::credential_management_enumerate_credentials`].
-/// Each entry represents one credential (public key) registered under an RP.
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct EnumerateCredentialResponse {
@@ -39,11 +31,6 @@ pub struct EnumerateCredentialResponse {
 }
 
 /// Low-level CTAP2 operations implemented on the selected CTAP transport.
-///
-/// Each method encodes the appropriate CBOR map, sends it via
-/// [`CtapIo::send_cbor`], and parses the response. PIN operations
-/// follow the ECDH + AES-256-CBC key-agreement flow defined in
-/// CTAP2 §11.5.4.
 pub trait FidoOperations {
     /// Send a vendor-prototype config sub-command (pico-fido specific).
     fn send_vendor_config(
@@ -124,8 +111,7 @@ pub trait FidoOperations {
     /// Write RS-Key configuration via the 0x41 CONFIG_WRITE vendor command.
     fn rs_key_config_write(&self, pin_token: &[u8], target: u8, blob: &[u8])
     -> Result<(), PFError>;
-    /// Send an RS-Key 0x41 vendor subcommand (backup / audit / soft-lock) and
-    /// return `(ctap_status, response_map)`.
+    /// Send an RS-Key 0x41 vendor subcommand (backup / audit / soft-lock) and return `(ctap_status, response_map)`.
     fn rs_key_vendor(
         &self,
         sub_cmd: u8,
@@ -144,8 +130,7 @@ pub trait FidoOperations {
     ) -> Result<Vec<u8>, PFError>;
     /// Send and decode an already prepared vendor request.
     fn send_rs_key_vendor(&self, payload: &[u8]) -> Result<(u8, Option<Value>), PFError>;
-    /// Invoke an authenticatorConfig VendorPrototype (0xFF) command by 64-bit id
-    /// with an optional parameter, authorised by a PERM_ACFG `pin_token`.
+    /// Invoke an authenticatorConfig VendorPrototype (0xFF) command by 64-bit id with an optional parameter, authorised by a PERM_ACFG `pin_token`.
     fn authconfig_vendor(
         &self,
         pin_token: &[u8],
@@ -162,7 +147,7 @@ pub trait FidoOperations {
 }
 
 impl<T: CtapIo> FidoOperations for T {
-    /// determines which CBOR key (0x02/0x03/0x04) is used.
+    /// Send a vendor-prototype config sub-command (pico-fido specific).
     fn send_vendor_config(
         &self,
         pin_token: &[u8],
@@ -237,9 +222,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Send CTAP_VENDOR_EA (0x04) with GenerateCsr sub-command and return the raw DER bytes.
-    ///
-    /// This calls the pico-fido enterprise attestation vendor command to generate a
-    /// Certificate Signing Request (CSR) for the device's attestation key.
     fn get_enterprise_attestation_csr(&self) -> Result<Vec<u8>, PFError> {
         log::debug!("Requesting Enterprise Attestation CSR (CTAP_VENDOR_EA)...");
 
@@ -299,14 +281,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Send authenticatorConfig command.
-    ///
-    /// This bypasses the ctap-hid-fido2 library which has a bug where it sends
-    /// CBOR map keys out of order (0x01, 0x03, 0x04, 0x02) instead of the required
-    /// ascending order (0x01, 0x02, 0x03, 0x04). The pico-fido firmware strictly
-    /// enforces canonical CBOR ordering per CTAP2 spec.
-    ///
-    /// Builds the authenticatorConfig CBOR map with keys in ascending order, signs
-    /// it with the PIN token, and sends it as a CTAP Config command.
     fn send_config(
         &self,
         sub_cmd: ConfigSubCommand,
@@ -354,10 +328,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Send authenticatorConfig command to enable Enterprise attestation.
-    ///
-    /// Calls the EnableEnterpriseAttestation sub-command (0x01) via [`send_config`](FidoOperations::send_config).
-    /// Enterprise attestation allows RPs to receive a per-device attestation certificate
-    /// during MakeCredential, enabling enterprise device identification.
     fn send_config_enable_ea(&self, pin_token: &[u8]) -> Result<(), PFError> {
         log::debug!("Sending Enterprise Attestation enable config command...");
         match self.send_config(
@@ -381,10 +351,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Send authenticatorConfig command to set minimum PIN length.
-    ///
-    /// Calls the SetMinPinLength sub-command (0x03) via [`send_config`](FidoOperations::send_config).
-    /// The minimum PIN length can only be increased; attempting to decrease it returns
-    /// `PIN_POLICY_VIOLATION` (0x37). A device reset is required to lower the minimum.
     fn send_config_set_min_pin_length(
         &self,
         pin_token: &[u8],
@@ -431,10 +397,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Request the authenticator's P-256 ECDH public key for PIN protocol v1.
-    ///
-    /// Sends a `getClientPin` command with `getKeyAgreement` sub-command (0x02).
-    /// The returned COSE Key contains the authenticator's ephemeral public key
-    /// (x and y coordinates) used for ECDH key agreement in PIN operations.
     fn get_key_agreement(&self) -> Result<Value, PFError> {
         let mut map = BTreeMap::new();
         map.insert(
@@ -468,13 +430,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Obtain an encrypted PIN token using the standard getPinToken flow.
-    ///
-    /// Implements the full CTAP2 §11.5.4 PIN token acquisition:
-    /// 1. Fetches the authenticator's key agreement public key.
-    /// 2. Generates an ephemeral P-256 key pair on the platform.
-    /// 3. Performs ECDH and derives `SHA-256(shared_secret)`.
-    /// 4. Encrypts the first 16 bytes of `SHA-256(pin)` with AES-256-CBC.
-    /// 5. Sends getPinToken (sub-command 0x05) and decrypts the response token.
     fn get_pin_token(&self, pin: &str) -> Result<Vec<u8>, PFError> {
         log::info!("Starting custom get_pin_token (Subcommand 0x05)...");
 
@@ -580,11 +535,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Obtain a PIN token with specific permissions and optional RP ID scope.
-    ///
-    /// Like [`get_pin_token`](FidoOperations::get_pin_token) but uses the
-    /// `getPinUvAuthTokenUsingPinWithPermissions` sub-command (0x09). This allows
-    /// requesting only the permissions needed (e.g., `CREDENTIAL_MANAGEMENT` for
-    /// enumeration/deletion), following the principle of least privilege.
     fn get_pin_token_with_permission(
         &self,
         pin: &str,
@@ -708,15 +658,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Set a new PIN on the authenticator (sub-command 0x03).
-    ///
-    /// Implements the full CTAP2 setPin flow:
-    /// 1. Performs ECDH key agreement to derive the shared secret.
-    /// 2. Encrypts the new PIN (padded to 64 bytes) with AES-256-CBC.
-    /// 3. Computes `HMAC-SHA-256(shared_secret, newPinEnc)[0..16]` as pinUvAuthParam.
-    /// 4. Sends the SetPin command with the platform's public key, encrypted PIN, and HMAC.
-    ///
-    /// The PIN must be 4–63 characters. Fails with `PIN_POLICY_VIOLATION` (0x37) if
-    /// the PIN is too short.
     fn set_pin(&self, new_pin: &str) -> Result<(), PFError> {
         log::info!("Starting custom set_pin (Subcommand 0x03)...");
 
@@ -837,17 +778,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Change the authenticator PIN (sub-command 0x04).
-    ///
-    /// Implements the full CTAP2 changePin flow:
-    /// 1. Performs ECDH key agreement to derive the shared secret.
-    /// 2. Encrypts `SHA-256(current_pin)[0..16]` with AES-256-CBC (pinHashEnc).
-    /// 3. Encrypts the new PIN (padded to 64 bytes) with AES-256-CBC (newPinEnc).
-    /// 4. Computes `HMAC-SHA-256(shared_secret, newPinEnc || pinHashEnc)[0..16]`.
-    /// 5. Sends the ChangePin command.
-    ///
-    /// Returns `CTAP2_ERR_PIN_AUTH_INVALID` (0x31) if the current PIN is wrong,
-    /// `CTAP2_ERR_PIN_BLOCKED` (0x32) if the PIN is blocked, or
-    /// `CTAP2_ERR_PIN_POLICY_VIOLATION` (0x37) if the new PIN violates policy.
     fn change_pin(&self, current_pin: &str, new_pin: &str) -> Result<(), PFError> {
         log::info!("Starting custom change_pin (Subcommand 0x04)...");
 
@@ -992,10 +922,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Sign an authenticatorConfig command using HMAC-SHA-256.
-    ///
-    /// Computes `HMAC-SHA-256(pin_token, 0x0d || subCommand || subCommandParams)[0..16]`
-    /// per the CTAP2 authenticatorConfig signing specification. The 0x0d byte
-    /// identifies the Config command category.
     fn sign_config_command(
         &self,
         pin_token: &[u8],
@@ -1016,9 +942,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Encode an uncompressed P-256 public key as a COSE_Key map.
-    ///
-    /// Returns CBOR bytes for a map with keys: kty(1)=EC2(2), alg(3)=ES256(-7),
-    /// crv(-1)=P-256(1), x(-2), y(-3). Used in PIN key agreement payloads.
     fn encode_cose_key(&self, x: &[u8], y: &[u8]) -> Vec<u8> {
         let mut bytes = vec![0xA5]; // Map(5)
         bytes.extend(to_vec(&Value::Integer(1)).unwrap());
@@ -1035,10 +958,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Build a CBOR map for ClientPin sub-command parameters.
-    ///
-    /// Constructs the parameter map with `pinProtocol`, `subCommand`, `keyAgreement`,
-    /// and `pinHashEnc`. Optionally includes `permissions` and `rpId` when the
-    /// `getPinUvAuthTokenUsingPinWithPermissions` sub-command is used.
     fn encode_client_pin_params(
         &self,
         sub_cmd: ClientPinSubCommand,
@@ -1075,13 +994,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Enumerate all Relying Parties stored on the authenticator.
-    ///
-    /// Performs the CTAP2 credential management enumeration flow:
-    /// 1. Obtains a PIN token with `CREDENTIAL_MANAGEMENT` permission.
-    /// 2. Sends `EnumerateRpsBegin` (sub-command 0x02) to get the first RP.
-    /// 3. Iterates with `EnumerateRpsGetNextRp` (sub-command 0x03) until all RPs are returned.
-    ///
-    /// Returns an empty vector if no credentials exist on the device.
     fn credential_management_enumerate_rps(
         &self,
         pin: &str,
@@ -1222,13 +1134,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Enumerate all credentials registered under a specific Relying Party.
-    ///
-    /// Given an `rp_id_hash` (SHA-256 of the RP's ID), performs:
-    /// 1. Obtains a PIN token with `CREDENTIAL_MANAGEMENT` permission.
-    /// 2. Sends `EnumerateCredentialsBegin` (sub-command 0x04) with the RP ID hash.
-    /// 3. Iterates with `EnumerateCredentialsGetNextCredential` (sub-command 0x05).
-    ///
-    /// Returns user info, credential ID, and public key for each credential.
     fn credential_management_enumerate_credentials(
         &self,
         pin: &str,
@@ -1401,11 +1306,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Delete a specific credential from the authenticator.
-    ///
-    /// Obtains a PIN token with `CREDENTIAL_MANAGEMENT` permission, then sends
-    /// the `DeleteCredential` command (sub-command 0x06) with the credential ID
-    /// descriptor map. The `credential_id_map` must be a CBOR map with key 0x02
-    /// containing the credential ID.
     fn credential_management_delete_credential(
         &self,
         pin: &str,
@@ -1461,15 +1361,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Read a device-config record from an RS-Key via CTAP 0x41 CONFIG_READ.
-    ///
-    /// Sends `{1: 0x0D, 2: {1: target}}` CBOR payload to the RS-Key vendor
-    /// command handler inside a CTAPHID_CBOR message. The firmware answers with
-    /// a CBOR map `{1: blob}`; this unwraps key 1 and returns the raw record
-    /// bytes. Ungated — no PIN needed.
-    ///
-    /// Targets: `RSKEY_CFG_TARGET_PHY` (0x01) and `RSKEY_CFG_TARGET_LED` (0x02).
-    /// `DEV_CONF` (0x00) is write-only over FIDO — the firmware rejects it here
-    /// (readable only via the CCID Management applet), so this returns an error.
     fn rs_key_config_read(&self, target: u8) -> Result<(Vec<u8>, super::EffectivePhy), PFError> {
         let mut params = BTreeMap::new();
         params.insert(Value::Integer(1), Value::Integer(RSKEY_CONFIG_READ as i128));
@@ -1516,13 +1407,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Write physical configuration to an RS-Key via CTAP 0x41 CONFIG_WRITE.
-    ///
-    /// Sends `{1: 0x0C, 2: {1: target, 2: blob}, 3: protocol, 4: mac}` CBOR
-    /// to the RS-Key vendor command handler. Requires a PIN token obtained with
-    /// `AUTHENTICATOR_CONFIG` permission.
-    ///
-    /// The MAC is computed as `HMAC-SHA256(pin_token, 0xFF*32 || 0x41 || 0x0C || cbor_params)[..16]`
-    /// per the RS-Key protocol spec.
     fn rs_key_config_write(
         &self,
         pin_token: &[u8],
@@ -1676,12 +1560,6 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Sign a credential management command using HMAC-SHA-256.
-    ///
-    /// Uses pico-fido's non-standard signing scheme: for sub-commands 0x01
-    /// (GetCredsMetadata) and 0x02 (EnumerateRpsBegin), only the sub-command
-    /// byte is signed. For all others, the sub-command byte followed by the
-    /// CBOR-encoded SubCommandParams is signed. Returns the first 16 bytes
-    /// of the HMAC digest.
     fn sign_credential_mgmt_command(
         &self,
         pin_token: &[u8],

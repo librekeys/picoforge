@@ -1,9 +1,4 @@
-//! Shared types for device communication.
-//!
-//! Organized into three groups:
-//! - Application-level types: device info, config, and status used across both protocols
-//! - Rescue (PC/SC) types: LED and USB applet configuration read/written over PC/SC
-//! - FIDO2 types: credential and authenticator info from CTAP2
+//! Shared data types for FIDO and Rescue device communication.
 
 #![allow(unused)]
 
@@ -25,19 +20,16 @@ pub struct DeviceInfo {
     pub flash_used: Option<u32>,
     pub flash_total: Option<u32>,
     pub firmware_version: String,
-    /// USB bcdDevice when a descriptor is available. RS-Key's real build id,
-    /// distinct from the impersonated CTAP `firmware_version`.
+    /// USB bcdDevice when a descriptor is available. RS-Key's real build id, distinct from the impersonated CTAP `firmware_version`.
     #[serde(default)]
     pub bcd_device: Option<u16>,
-    /// USB manufacturer string, read from HID or the connected PC/SC reader.
-    /// Display-only; RS-Key derives its default from the effective VID.
+    /// USB manufacturer string, read from HID or the connected PC/SC reader. Display-only; RS-Key derives its default from the effective VID.
     #[serde(default)]
     pub manufacturer: Option<String>,
     /// Number of objects stored in the KV filesystem (RS-Key rescue FlashInfo).
     #[serde(default)]
     pub flash_files: Option<u32>,
-    /// Total onboard flash chip size in bytes (RS-Key rescue FlashInfo). Distinct
-    /// from `flash_total`, which is only the KV partition the credentials live in.
+    /// Total onboard flash size in bytes from RS-Key rescue FlashInfo, distinct from the KV partition size.
     #[serde(default)]
     pub flash_chip_size: Option<u32>,
 }
@@ -49,19 +41,16 @@ pub struct AppConfig {
     pub vid: String,
     pub pid: String,
     pub product_name: String,
-    /// USB iManufacturer override (phy tag 0x0F). Empty = the VID-derived
-    /// default (Yubico VID → "Yubico", else the build's manufacturer const).
+    /// USB iManufacturer override (phy tag 0x0F). Empty = the VID-derived default (Yubico VID → "Yubico", else the build's manufacturer const).
     #[serde(default)]
     pub manufacturer_name: String,
-    /// GPIO pin the status LED is connected to. `None` = no phy override, i.e.
-    /// the firmware's build-time default (which the device doesn't report back).
+    /// USB iManufacturer override (phy tag 0x0F); empty uses the VID-derived default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub led_gpio: Option<u8>,
     /// Global LED brightness cap. `None` = no phy override (firmware default).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub led_brightness: Option<u8>,
-    /// Touch-button press timeout in seconds. `None` = no phy override; the
-    /// firmware then uses its built-in default (30 s), and `0` means the same.
+    /// Touch-button press timeout in seconds. `None` = no phy override; the firmware then uses its built-in default (30 s), and `0` means the same.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub touch_timeout: Option<u8>,
     /// LED driver type identifier (e.g. PWM direct vs external driver).
@@ -84,10 +73,7 @@ pub struct AppConfig {
     /// Number of individual LEDs on the device.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub led_num: Option<u8>,
-    /// Boot-resolved effective values the device reports (CONFIG_READ key 2, RS-Key
-    /// 0x0852+): shown as placeholders where there is no explicit override, so the
-    /// UI displays the real value instead of a bare "firmware default". `None` =
-    /// not reported (older firmware, rescue transport, or a headless build).
+    /// Boot-resolved effective phy values reported in CONFIG_READ key 2 (RS-Key 0x0852+); `None` = not reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_led_gpio: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -146,8 +132,7 @@ pub enum DeviceMethod {
     Rescue,
 }
 
-/// Recognized firmware variants. Gates UI features, connection methods, and
-/// compatibility checks throughout the application.
+/// Recognized firmware variants. Gates UI features, connection methods, and compatibility checks throughout the application.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub enum FirmwareType {
     /// Pol Henarejos' pico-fido / pico-keys-sdk based firmware.
@@ -174,21 +159,16 @@ impl fmt::Display for FirmwareType {
 
 // ── Rescue (PC/SC) types ────────────────────────────────────────────────────
 
-/// LED status configuration read from the Vendor/LED applet.
-/// `statuses` is a fixed array of `(color, brightness)` pairs indexed by
-/// device status: Idle, Processing, Touch, Boot.
+/// LED status configuration from the Vendor/LED applet: `(color, brightness)` per device status.
 #[derive(Serialize, Debug, Default, Clone, PartialEq)]
 pub struct LedStatusConfig {
     /// Whether the LED stays on steady (true) or pulses (false).
     pub steady: bool,
-    /// Fixed array of `(color, brightness)` pairs indexed by device status:
-    /// Idle, Processing, Touch, Boot.
+    /// Fixed array of `(color, brightness)` pairs indexed by device status: Idle, Processing, Touch, Boot.
     pub statuses: [(u8, u8); 4],
 }
 
-/// USB application endpoint bitmasks from the Management applet.
-/// `usb_supported` lists applets the firmware can run;
-/// `usb_enabled` lists those active on next boot.
+/// USB application endpoint bitmasks from the Management applet: supported and enabled applets.
 #[derive(Serialize, Debug, Default, Clone, PartialEq)]
 pub struct ManagementAppConfig {
     pub usb_supported: u16,
