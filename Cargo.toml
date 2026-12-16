@@ -1,11 +1,11 @@
 [package]
 name = "picoforge"
-version = "0.10.3"
-description = "An open source commissioning tool for pico-fido and rs-key security keys. Developed with Rust and GPUI."
+version = "0.11.0"
+description = "A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware."
 authors = ["Suyog Tandel", "PicoForge Contributers"]
 license = "AGPL-3.0"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 build = "build.rs"
 
 [dependencies]
@@ -20,7 +20,6 @@ pcsc = "2"            # Standard Smart Card API (connect to the key)
 hex = "0.4"           # For parsing VID/PID strings
 byteorder = "1.5"     # Required for writing Big-Endian numbers (firmware requirement)
 thiserror = "2"       # Makes custom error handling much easier
-anyhow = "1"          # For easy error propagation
 # macos-shared-device opens the FIDO HID non-exclusively; without it macOS holds
 # FIDO devices exclusively and hidapi's open fails (0xE00002C5), stranding the
 # whole FIDO transport. No-op on Linux/Windows. See hid_darwin_set_open_exclusive.
@@ -28,7 +27,7 @@ hidapi = { version = "2.6", features = ["macos-shared-device"] } # fido2 + non-s
 serde_cbor_2 = "0.13"
 rand = "0.10"
 bitflags = "2.13"
-base64 = "0.23.1"       # For PEM encoding of DER certificates
+base64 = "0.23"       # For PEM encoding of DER certificates
 ring = "0.17"         # For signing fido2 messages with pin token
 aes = "0.9"
 cbc = "0.2"
@@ -55,7 +54,7 @@ tauri-winres = "0.3"
 
 # Tauri winres config:
 [package.metadata.tauri-winres]
-FileDescription = "An open source commissioning tool for Pico FIDO security keys."
+FileDescription = "A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware."
 ProductName = "PicoForge"
 OriginalFilename = "picoforge.exe"
 LegalCopyright = "Copyright © 2026 Suyog Tandel"
@@ -64,7 +63,7 @@ LegalCopyright = "Copyright © 2026 Suyog Tandel"
 [package.metadata.packager]
 name = "picoforge"
 productName = "picoforge"
-description = "An open source commissioning tool for Pico FIDO security keys. Developed with Rust and GPUI."
+description = "A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware."
 category = "Utility"
 authors = ["Suyog Tandel", "PicoForge Contributers"]
 identifier = "in.suyogtandel.picoforge"

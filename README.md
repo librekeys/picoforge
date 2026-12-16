@@ -55,7 +55,7 @@ Check the official [PicoForge Wiki](https://github.com/librekeys/picoforge/wiki/
 
 To contribute to PicoForge, you'll need:
 
-- **[Rust](https://www.rust-lang.org/)** - Rust 1.98 or newer; rustup installs the version in `rust-toolchain.toml`
+- **[Rust](https://www.rust-lang.org/)** - Rust 1.100 or newer; rustup installs the version in `rust-toolchain.toml`
 - **PC/SC Middleware**:
   - Linux: `pcscd` (usually pre-installed)
   - macOS: Built-in
