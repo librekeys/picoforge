@@ -31,7 +31,10 @@ for asset in "${assets[@]}"; do
     case "$filename" in
         *.msi) output="picoforge_${edge_version}_${BUILD_TARGET%%-*}.msi" ;;
         *-setup.exe) output="picoforge_${edge_version}_${BUILD_TARGET%%-*}-setup.exe" ;;
-        *) output="${filename/"$PACKAGE_VERSION"/"$edge_version"}" ;;
+        *)
+            asset_prefix="picoforge_${PACKAGE_VERSION}_"
+            output="picoforge_${edge_version}_${filename#"$asset_prefix"}"
+            ;;
     esac
     if [[ ! -s "$asset" || -e "dist/$output" ]]; then
         echo "Empty or duplicate Edge asset: $asset" >&2
