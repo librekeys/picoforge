@@ -263,6 +263,13 @@ pub(crate) fn open_rskey_card() -> Result<Option<(pcsc::Card, String)>, PFError>
     Ok(None)
 }
 
+/// Keep only card presence bits. In-use/exclusive flags and the event counter
+/// change whenever PicoForge itself talks to the card, which would otherwise make
+/// the hot-plug watcher re-trigger a full refresh after every device access.
+fn presence_state(state: pcsc::State) -> pcsc::State {
+    state & (pcsc::State::PRESENT | pcsc::State::EMPTY)
+}
+
 /// Observe reader/card changes without SELECT or any other card command.
 pub(crate) fn fingerprint() -> Option<String> {
     let ctx = Context::establish(Scope::User).ok()?;
@@ -280,13 +287,33 @@ pub(crate) fn fingerprint() -> Option<String> {
         .iter()
         .map(|state| {
             format!(
-                "{}:{:x}:{}:{}",
+                "{}:{:x}:{}",
                 state.name().to_string_lossy(),
-                state.event_state().bits(),
-                state.event_count(),
+                presence_state(state.event_state()).bits(),
                 hex::encode(state.atr())
             )
         })
         .collect();
     Some(entries.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pcsc::State;
+
+    #[test]
+    fn own_card_access_does_not_change_presence_state() {
+        let idle = State::CHANGED | State::PRESENT;
+        let busy = State::CHANGED | State::PRESENT | State::INUSE | State::EXCLUSIVE;
+        assert_eq!(presence_state(idle).bits(), presence_state(busy).bits());
+    }
+
+    #[test]
+    fn card_insertion_and_removal_change_presence_state() {
+        assert_ne!(
+            presence_state(State::CHANGED | State::EMPTY).bits(),
+            presence_state(State::CHANGED | State::PRESENT).bits()
+        );
+    }
 }
