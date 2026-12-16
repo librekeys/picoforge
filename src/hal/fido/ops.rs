@@ -131,7 +131,19 @@ pub trait FidoOperations {
         sub_cmd: u8,
         params: Option<Value>,
         pin: Option<&str>,
-    ) -> Result<(u8, Option<Value>), PFError>;
+    ) -> Result<(u8, Option<Value>), PFError> {
+        let payload = self.rs_key_vendor_request(sub_cmd, params, pin)?;
+        self.send_rs_key_vendor(&payload)
+    }
+    /// Encode a vendor request and authenticate it if a PIN was provided.
+    fn rs_key_vendor_request(
+        &self,
+        sub_cmd: u8,
+        params: Option<Value>,
+        pin: Option<&str>,
+    ) -> Result<Vec<u8>, PFError>;
+    /// Send and decode an already prepared vendor request.
+    fn send_rs_key_vendor(&self, payload: &[u8]) -> Result<(u8, Option<Value>), PFError>;
     /// Invoke an authenticatorConfig VendorPrototype (0xFF) command by 64-bit id
     /// with an optional parameter, authorised by a PERM_ACFG `pin_token`.
     fn authconfig_vendor(
@@ -1553,12 +1565,12 @@ impl<T: CtapIo> FidoOperations for T {
             .map(|_| ())
     }
 
-    fn rs_key_vendor(
+    fn rs_key_vendor_request(
         &self,
         sub_cmd: u8,
         params: Option<Value>,
         pin: Option<&str>,
-    ) -> Result<(u8, Option<Value>), PFError> {
+    ) -> Result<Vec<u8>, PFError> {
         let params_bytes = match &params {
             Some(v) => to_vec(v).map_err(|e| PFError::Io(e.to_string()))?,
             None => Vec::new(),
@@ -1591,11 +1603,13 @@ impl<T: CtapIo> FidoOperations for T {
         let inner = to_vec(&Value::Map(outer)).map_err(|e| PFError::Io(e.to_string()))?;
         let mut full_payload = vec![RSKEY_CTAPHID_VENDOR_CMD];
         full_payload.extend(inner);
+        Ok(full_payload)
+    }
 
+    fn send_rs_key_vendor(&self, payload: &[u8]) -> Result<(u8, Option<Value>), PFError> {
         // Touch-gated variants block until the button is pressed — allow ~30 s.
         const VENDOR_TOUCH_TIMEOUT_MS: i32 = 32_000;
-        let resp =
-            self.send_raw_with_timeout(CTAPHID_CBOR, &full_payload, VENDOR_TOUCH_TIMEOUT_MS)?;
+        let resp = self.send_raw_with_timeout(CTAPHID_CBOR, payload, VENDOR_TOUCH_TIMEOUT_MS)?;
         if resp.is_empty() {
             return Err(PFError::Device("empty vendor response".into()));
         }

@@ -242,7 +242,7 @@ pub(crate) fn discover_keys() -> Result<Vec<PcscDeviceIdentity>, PFError> {
 }
 
 /// Caller owns the session guard until all PIN/MSE commands have finished.
-pub(crate) fn open_rskey_card() -> Result<Option<pcsc::Card>, PFError> {
+pub(crate) fn open_rskey_card() -> Result<Option<(pcsc::Card, String)>, PFError> {
     let ctx = Context::establish(Scope::User)?;
     let expected = active_device_serial();
     for reader in ordered_readers(&ctx)? {
@@ -253,16 +253,11 @@ pub(crate) fn open_rskey_card() -> Result<Option<pcsc::Card>, PFError> {
             Ok(transaction) => probe_device_identity(&transaction),
             Err(error) => Err(error.to_string()),
         };
-        if identity
-            .as_ref()
-            .ok()
-            .and_then(Option::as_ref)
-            .is_some_and(|identity| {
-                identity.firmware_type == FirmwareType::RSKey
-                    && expected
-                        .as_deref()
-                        .is_none_or(|serial| serial == identity.serial)
-            })
+        if let Ok(Some(identity)) = identity
+            && identity.firmware_type == FirmwareType::RSKey
+            && expected
+                .as_deref()
+                .is_none_or(|serial| serial == identity.serial)
         {
             // Older RS-Key firmware exposes Management but has no CCID FIDO AID.
             let available = {
@@ -270,7 +265,7 @@ pub(crate) fn open_rskey_card() -> Result<Option<pcsc::Card>, PFError> {
                 super::ctap_ccid::select_fido(&transaction)?
             };
             if available {
-                return Ok(Some(card));
+                return Ok(Some((card, identity.serial)));
             }
         }
         if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {

@@ -20,7 +20,7 @@
 > **RP2350 (Pico2) Notice:** If you are using an RP2350-based device (Pico2, etc.), please switch to [RS-Key](https://github.com/TheMaxMur/RS-Key) firmware instead of pico-fido for better support while using picoforge.
 >
 > **Supported Firmwares:**
-> - **[RS-Key](https://github.com/TheMaxMur/RS-Key)**: v0.2.X, v0.3.X, v0.4.X
+> - **[RS-Key](https://github.com/TheMaxMur/RS-Key)**: v0.2.X, v0.3.X, v0.4.X, v0.5.X
 > - **[LibreKeys One](https://github.com/librekeys/pico-fido-firmwares/releases)**: v7.4.2
 > - **[pico-fido](https://github.com/polhenarejos/pico-fido)**: v7.0, v7.2, v7.4, v7.6
 
@@ -45,7 +45,7 @@ PicoForge is a modern desktop application for configuring and managing RS-Key an
 ### PassKeys Management
 ![Configuration Options](data/screenshots/screenshot-2.webp)
 
-### Configuration Interface
+### About Page
 ![Device Management](data/screenshots/screenshot-3.webp)
 
 </div>

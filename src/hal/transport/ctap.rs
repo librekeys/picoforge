@@ -75,15 +75,46 @@ pub(crate) enum CtapTransport<'a> {
     Ccid {
         card: &'a pcsc::Card,
         management: Vec<u8>,
+        serial: String,
     },
 }
 
+pub(crate) enum CtapReadError {
+    Operation(String),
+    RetryOverHid(String),
+}
+
 impl CtapTransport<'_> {
-    /// Choose once, before authentication; never replay an operation on another transport.
+    /// Choose a transport before authentication and keep the operation on it.
     pub(crate) fn with<T>(run: impl FnOnce(&CtapTransport<'_>) -> T) -> Result<T, PFError> {
         let _guard = reader::session_guard();
+        Self::with_locked(run)
+    }
+
+    /// Retry a read that explicitly allows reopening the same key via HID.
+    pub(crate) fn with_read_fallback<T>(
+        mut read: impl FnMut(&CtapTransport<'_>) -> Result<T, CtapReadError>,
+    ) -> Result<T, String> {
+        let _guard = reader::session_guard();
+        let (result, serial) = Self::with_locked(|transport| {
+            let serial = match transport {
+                CtapTransport::Ccid { serial, .. } => Some(serial.clone()),
+                CtapTransport::Hid(_) => None,
+            };
+            (read(transport), serial)
+        })
+        .map_err(|error| error.to_string())?;
+
+        finish_read(result, serial.as_deref(), |serial| {
+            let hid = HidTransport::open_for_serial(Some(serial))
+                .map_err(|error| CtapReadError::Operation(error.to_string()))?;
+            read(&Self::Hid(hid))
+        })
+    }
+
+    fn with_locked<T>(run: impl FnOnce(&CtapTransport<'_>) -> T) -> Result<T, PFError> {
         match reader::open_rskey_card() {
-            Ok(Some(mut card)) => {
+            Ok(Some((mut card, serial))) => {
                 let result = (|| {
                     let transaction = card.transaction()?;
                     // Cache DeviceInfo before SELECT FIDO, so reading it cannot
@@ -109,6 +140,7 @@ impl CtapTransport<'_> {
                     Ok(run(&CtapTransport::Ccid {
                         card: &transaction,
                         management,
+                        serial,
                     }))
                 })();
                 if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {
@@ -132,6 +164,36 @@ impl CtapTransport<'_> {
         match self {
             Self::Hid(hid) => super::usb::UsbDeviceInfo::from(hid),
             Self::Ccid { card, .. } => super::usb::UsbDeviceInfo::read_pcsc(card),
+        }
+    }
+}
+
+fn finish_read<T>(
+    result: Result<T, CtapReadError>,
+    ccid_serial: Option<&str>,
+    read_hid: impl FnOnce(&str) -> Result<T, CtapReadError>,
+) -> Result<T, String> {
+    // Issue #143: RS-Key 0.4.11 can read over CCID, but its response buffer
+    // cannot hold a full audit journal. Reopen the same key over HID.
+    match (result, ccid_serial) {
+        (Err(CtapReadError::RetryOverHid(ccid_error)), Some(serial)) => {
+            log::warn!("CTAP read over CCID failed: {ccid_error}; retrying over HID");
+            match read_hid(serial) {
+                Ok(value) => {
+                    log::info!("CTAP read succeeded over HID");
+                    Ok(value)
+                }
+                Err(
+                    CtapReadError::Operation(hid_error) | CtapReadError::RetryOverHid(hid_error),
+                ) => {
+                    log::warn!("CTAP read retry over HID failed: {hid_error}");
+                    Err(format!("{ccid_error}; HID retry failed: {hid_error}"))
+                }
+            }
+        }
+        (Ok(value), _) => Ok(value),
+        (Err(CtapReadError::Operation(error) | CtapReadError::RetryOverHid(error)), _) => {
+            Err(error)
         }
     }
 }
@@ -235,5 +297,47 @@ mod tests {
         let error = transport.send_cbor(CTAPHID_CBOR, &[6]).unwrap_err();
         assert!(error.to_string().contains("0x31"));
         assert_eq!(transport.commands.borrow().len(), 1);
+    }
+
+    #[test]
+    fn retryable_ccid_read_reopens_the_same_serial() {
+        let result = finish_read(
+            Err(CtapReadError::RetryOverHid("status 0x7f".into())),
+            Some("12345"),
+            |serial| {
+                assert_eq!(serial, "12345");
+                Ok("journal")
+            },
+        );
+        assert_eq!(result.unwrap(), "journal");
+    }
+
+    #[test]
+    fn failed_hid_retry_preserves_the_original_ccid_error() {
+        let result = finish_read::<()>(
+            Err(CtapReadError::RetryOverHid("status 0x7f".into())),
+            Some("12345"),
+            |_| Err(CtapReadError::Operation("selected key unavailable".into())),
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            "status 0x7f; HID retry failed: selected key unavailable"
+        );
+    }
+
+    #[test]
+    fn read_failure_without_ccid_or_retry_permission_is_not_replayed() {
+        let ccid = finish_read::<()>(
+            Err(CtapReadError::Operation("PIN required".into())),
+            Some("12345"),
+            |_| panic!("must not retry an authentication error"),
+        );
+        let hid = finish_read::<()>(
+            Err(CtapReadError::RetryOverHid("status 0x7f".into())),
+            None,
+            |_| panic!("must not retry an HID read"),
+        );
+        assert_eq!(ccid.unwrap_err(), "PIN required");
+        assert_eq!(hid.unwrap_err(), "status 0x7f");
     }
 }

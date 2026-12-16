@@ -173,11 +173,15 @@ impl HidTransport {
     /// the CTAPHID_INIT handshake. Once a firmware serial is known, the HID
     /// interface is matched to that serial instead of relying on enumeration order.
     pub fn open() -> Result<Self, PFError> {
-        log::info!("Attempting to open HID transport for FIDO device...");
         let expected_serial = super::pcsc::active_device_serial();
+        Self::open_for_serial(expected_serial.as_deref())
+    }
+
+    pub(super) fn open_for_serial(expected_serial: Option<&str>) -> Result<Self, PFError> {
+        log::info!("Attempting to open HID transport for FIDO device...");
         let transports = Self::open_all()?;
         for transport in transports {
-            let Some(expected_serial) = expected_serial.as_deref() else {
+            let Some(expected_serial) = expected_serial else {
                 return Ok(transport);
             };
             let actual_serial = crate::hal::fido::read_rskey_management_info(&transport)
