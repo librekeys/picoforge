@@ -8,6 +8,11 @@ use gpui_kit::*;
 impl Render for AboutViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let version = concat!("v", env!("CARGO_PKG_VERSION"));
+        let version_label = match option_env!("PICOFORGE_EDGE_SHA") {
+            Some(sha) => Tag::new(format!("{version} · Edge · {sha}")),
+            None => Tag::new(version),
+        };
         PageView::build(
             "About",
             "Information about the application and its development.",
@@ -38,7 +43,7 @@ impl Render for AboutViewModel {
                                             .text_color(theme.foreground)
                                             .child("PicoForge"),
                                     )
-                                    .child(Tag::new(concat!("v", env!("CARGO_PKG_VERSION"))))
+                                    .child(version_label)
                                     .child(
                                         div()
                                             .text_color(theme.muted_foreground)
