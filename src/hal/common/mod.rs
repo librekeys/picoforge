@@ -1,5 +1,4 @@
-//! Shared COSE algorithm/curve/key-parameter definitions, firmware-version
-//! parsing, and the RS-Key LED status-block codec.
+//! Shared COSE constants, firmware-version parsing, and LED-status helpers.
 
 pub mod cose;
 pub mod led;

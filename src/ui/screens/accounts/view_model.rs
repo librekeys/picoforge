@@ -1,5 +1,4 @@
-//! View model for the Accounts (OATH) screen — TOTP/HOTP credential
-//! management over the CCID OATH applet.
+//! View model for the Accounts (OATH) screen.
 
 use crate::error::PFError;
 use crate::ui::app::AppModels;
@@ -42,9 +41,7 @@ pub struct AccountsViewModel {
     pub(super) needs_password: bool,
     password: Option<String>,
     pub(super) loading: bool,
-    /// Current Unix time, ticked once a second for countdown display. Automatic
-    /// code reloads are checked on fixed 30-second windows, regardless of a
-    /// credential's configured TOTP period.
+    /// Current Unix time, ticked once per second for credential code countdowns and reloads.
     pub(super) now: u64,
     last_window: u64,
     _task: Option<Task<()>>,

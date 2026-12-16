@@ -1,30 +1,4 @@
-//! CTAP2 / FIDO2 protocol constants for pico-fido and RS-Key firmware.
-//!
-//! This file contains shared CTAP2 enums and selected protocol constants.
-//! Other constants, such as local vendor schemas and some inline CBOR keys,
-//! remain in the modules that use them. Values here are organized into three
-//! categories:
-//!
-//! 1. **CTAP2 standard** — defined by the [FIDO CTAP2 spec], used by any
-//!    CTAP2-compliant authenticator.
-//! 2. **Pico-fido vendor extensions** — custom commands/IDs for the
-//!    [pico-fido] firmware (vendor commands `0xC1`/`0xC2`, 64-bit config IDs).
-//! 3. **RS-Key extensions** — additions specific to [RS-Key] firmware
-//!    (rescue applet AIDs, phy record tags, CTAPHID `0x41` vendor command).
-//!
-//! Protocol enums declare the representation required by their wire field;
-//! the re-exported COSE algorithm and key-parameter identifiers use signed
-//! 32-bit values because some identifiers are negative.
-//!
-//! # Reference
-//!
-//! - CTAP2 values: [CTAP2 v2.3 spec §8.1](https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html)
-//! - Pico-fido vendor commands: [pico-fido source](https://github.com/polhenarejos/pico-fido)
-//! - RS-Key protocol: [RS-Key Host Protocol Docs](https://themaxmur.github.io/RS-Key/develop/protocol.html)
-//!
-//! [FIDO CTAP2 spec]: https://fidoalliance.org/specs/fido-v2.3-ps-20260226/fido-client-to-authenticator-protocol-v2.3-ps-20260226.html
-//! [pico-fido]: https://github.com/polhenarejos/pico-fido
-//! [RS-Key]: https://github.com/TheMaxMur/RS-Key
+//! CTAP2, pico-fido, and RS-Key protocol constants and enums.
 #![allow(unused)]
 
 use std::fmt;
@@ -38,9 +12,6 @@ pub use crate::hal::common::cose::{CoseAlgorithm, CoseCurve, CoseKeyParam};
 // ── CTAP2 command codes (§8.1) ──────────────────────────────────────────────
 
 /// CTAP2 CBOR command codes (CTAP2 spec §8.1).
-///
-/// These are the opcodes sent as the first byte of a `CTAPHID_CBOR` payload.
-/// The authenticator dispatches to the corresponding handler based on this byte.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CtapCommand {
@@ -84,8 +55,6 @@ pub enum U2fCommand {
 // These enums map human-readable names to the wire-format key bytes.
 
 /// CBOR map keys for `authenticatorClientPIN` sub-commands (§11.5.4).
-///
-/// The `subCommand` field selects which PIN operation to perform.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientPinSubCommand {
@@ -298,9 +267,6 @@ pub enum AuthenticateControl {
 // ── Bitflags (§11.3.2, §11.5.x) ────────────────────────────────────────────
 
 /// Permission bits for `getPinUvAuthTokenUsingPinWithPermissions` (§11.5.4.1).
-///
-/// The platform requests specific permissions when obtaining a PIN/UV token.
-/// The authenticator gates access to sensitive operations behind these flags.
 bitflags::bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct PinUvAuthTokenPermissions: u8 {
@@ -322,8 +288,6 @@ bitflags::bitflags! {
 }
 
 /// Flags byte in CTAP2 response messages (§11.3.2).
-///
-/// Indicates the authenticator's state after processing a command.
 bitflags::bitflags! {
     pub struct AuthenticatorFlags: u8 {
         /// User presence was tested and confirmed.
@@ -350,9 +314,6 @@ bitflags::bitflags! {
 // ── CTAP2 errors (§8.2) ────────────────────────────────────────────────────
 
 /// CTAP2 error codes (§8.2).
-///
-/// Returned as the first byte of a `CTAPHID_CBOR` response when the
-/// status code is non-zero. Negative status indicates an error.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ctap2Error {
@@ -441,19 +402,6 @@ pub enum Ctap2Error {
 // same vendor command surface).
 
 /// Pico-fido vendor CBOR sub-commands.
-///
-/// Sent as the first byte of the CBOR payload inside a
-/// `CTAP_VENDOR_CBOR_CMD` (0xC1) message.
-///
-/// # Version history
-///
-/// - **All versions**: Backup(0x01), MSE(0x02), Unlock(0x03), EA(0x04)
-/// - **≤ v7.2**: PhysicalOptions(0x05), Memory(0x06) — removed in later
-///   releases. PicoForge keeps them for legacy device support.
-/// - **≥ v7.6**: AdminPin(0x08) added.
-///
-/// RS-Key uses a different vendor command scheme (CTAPHID 0x41 with
-/// 64-bit sub-command IDs) — this enum does NOT apply to RS-Key.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VendorCommand {
@@ -466,24 +414,14 @@ pub enum VendorCommand {
     /// Enterprise attestation CSR generation.
     EnterpriseAttestation = 0x04,
     /// Physical options (LED, power, etc.) — legacy TLV encoding.
-    ///
-    /// **Legacy** (pico-fido ≤ v7.2 only). Removed in current firmware.
     PhysicalOptions = 0x05,
     /// Flash memory statistics (free/used/total).
-    ///
-    /// **Legacy** (pico-fido ≤ v7.2 only). Removed in current firmware.
     Memory = 0x06,
     /// Admin PIN operations (added in pico-fido v7.6).
     AdminPin = 0x08,
 }
 
 /// Pico-fido vendor config command IDs (64-bit).
-///
-/// These are sent via `authenticatorConfig` → `VendorPrototype` (0xFF)
-/// sub-command. Each ID identifies a specific hardware configuration
-/// operation (LED, VID/PID, encryption, etc.).
-///
-/// RS-Key uses the same command IDs for compatibility.
 #[repr(u64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VendorConfigCommand {
@@ -523,10 +461,6 @@ impl VendorConfigCommand {
 }
 
 /// Certification identifiers reported by pico-fido/RS-Key firmware.
-///
-/// These share the same 64-bit IDs as [`VendorConfigCommand`] but are
-/// used in the `GetInfo` certifications map to indicate which features
-/// the device has been certified for.
 #[repr(u64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FidoCertification {
@@ -698,37 +632,18 @@ pub enum MemoryResponseKey {
 // vendor command are RS-Key additions.
 
 /// Vendor CBOR command opcode (pico-fido/RS-Key extension).
-///
-/// Sent as the first byte of a `CTAPHID_CBOR` payload to invoke
-/// vendor-specific CBOR-encoded commands.
 pub const CTAP_VENDOR_CBOR_CMD: u8 = 0xC1;
 
 /// Vendor config command opcode (pico-fido/RS-Key extension).
-///
-/// Sent as the first byte of a `CTAPHID_CBOR` payload for
-/// `authenticatorConfig` vendor prototype commands.
 pub const CTAP_VENDOR_CONFIG_CMD: u8 = 0xC2;
 
 /// RS-Key CTAPHID vendor command (0x41).
-///
-/// Carries CBOR-encoded sub-commands for seed backup, attestation,
-/// audit operations, and PicoForge hardware config.
-/// This is RS-Key specific and not part of pico-fido.
-///
-/// See [RS-Key protocol §9](https://themaxmur.github.io/RS-Key/develop/) for details.
 pub const RSKEY_CTAPHID_VENDOR_CMD: u8 = 0x41;
 
 /// RS-Key CONFIG_READ sub-command ID (0x0D).
-///
-/// Reads device configuration over FIDO. Supports PHY (0x01) and LED (0x02)
-/// targets only; DEV_CONF (0x00) is write-only over FIDO (read it via the CCID
-/// Management applet). Returns a CBOR `{1: blob}` map. Ungated — no PIN needed.
 pub const RSKEY_CONFIG_READ: u8 = 0x0D;
 
 /// RS-Key CONFIG_WRITE sub-command ID (0x0C).
-///
-/// Writes device configuration over FIDO. Supports the same targets
-/// as CONFIG_READ. Requires ACFG-gated PIN token.
 pub const RSKEY_CONFIG_WRITE: u8 = 0x0C;
 
 // RS-Key 0x41 vendor subcommands for seed backup, soft-lock, and the audit
@@ -756,9 +671,7 @@ pub const RSKEY_VENDOR_ATT_IMPORT: u8 = 9;
 pub const RSKEY_VENDOR_ATT_CLEAR: u8 = 10;
 /// ATT_STATE — `{1: installed, 2: chain_hash}`.
 pub const RSKEY_VENDOR_ATT_STATE: u8 = 11;
-/// AUDIT_CONFIG — turn the audit journal on/off. `subCommandParams` key 1 is the
-/// target: `0` = disable, `1` = enable (both PIN + touch gated), `2` = read-only
-/// status (ungated). The response `{1: bool}` is the resulting on/off state.
+/// AUDIT_CONFIG — target 0 disables, 1 enables, 2 reads status; response `{1: bool}` is the journal state.
 pub const RSKEY_VENDOR_AUDIT_CONFIG: u8 = 14;
 
 // authenticatorConfig VendorPrototype (0xFF) 64-bit IDs for the at-rest soft
@@ -815,10 +728,6 @@ pub const MAX_FRAGMENT_LENGTH: usize = MAX_MSG_SIZE - 64;
 pub const MAX_LARGE_BLOB_SIZE: usize = 2048;
 
 /// Default AAGUID for pico-fido firmware.
-///
-/// Used to identify the authenticator model. Compare against
-/// [`super::super::types::PICOFIDO_AAGUID`] or
-/// [`super::super::types::RSKEY_AAGUID`] to determine firmware type.
 pub const AAGUID: [u8; 16] = [
     0x89, 0xFB, 0x94, 0xB7, 0x06, 0xC9, 0x36, 0x73, 0x9B, 0x7E, 0x30, 0x52, 0x6D, 0x96, 0x81, 0x45,
 ];

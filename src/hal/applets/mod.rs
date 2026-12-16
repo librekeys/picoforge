@@ -1,23 +1,11 @@
-//! Firmware-agnostic CCID applet clients (Yubico / ISO wire protocol).
-//!
-//! Each submodule speaks one applet's command set over a
-//! [`CcidSession`](crate::hal::transport::ccid::CcidSession). The wire protocol
-//! is identical across firmwares that emulate the Yubico applets, so only
-//! *feature gating* differs — and that lives in
-//! [`crate::hal::firmwares::applets`], keyed off the descriptors below.
-//!
-//! Adding a new applet screen means: a submodule here (the ops), a `*Features`
-//! descriptor, a method on `AppletProfile`, and per-firmware answers — the UI
-//! and transport layers do not change.
+//! Firmware-agnostic CCID applet clients (OATH, OTP, PIV, OpenPGP).
 
 pub mod oath;
 pub mod openpgp;
 pub mod otp;
 pub mod piv;
 
-/// OATH applet features a firmware exposes, read by the Accounts screen to
-/// show or disable controls. Absence of a whole applet is expressed one level
-/// up (`AppletProfile::oath` returning `None`), not here.
+/// OATH applet features exposed by the firmware, used to show or disable Accounts screen controls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OathFeatures {
     /// RENAME (`0x05`) — YubiKey 5.3+ / RS-Key.

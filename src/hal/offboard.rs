@@ -1,6 +1,4 @@
-//! Offboard receipt — the report of a full-device wipe plus its signed
-//! checkpoint. Pure data + JSON rendering, so it is host-tested; the wipe
-//! orchestration lives in [`crate::hal::io`].
+//! Offboarding receipt data and JSON rendering.
 
 /// One wipe step's outcome.
 #[derive(Debug, Clone)]
@@ -55,8 +53,7 @@ impl OffboardReport {
             .collect()
     }
 
-    /// Render the receipt as pretty JSON. `timestamp` is supplied by the caller
-    /// (this module has no clock).
+    /// Render the receipt as pretty JSON. `timestamp` is supplied by the caller (this module has no clock).
     pub fn to_json(&self, timestamp: &str) -> String {
         let mut steps = String::from("{");
         for (i, s) in self.steps.iter().enumerate() {

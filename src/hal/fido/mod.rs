@@ -1,41 +1,4 @@
-//! FIDO2 / CTAP2 protocol implementation for pico-fido and RS-Key firmware.
-//!
-//! ```text
-//! fido/
-//! ├── mod.rs       — high-level FIDO2 and vendor operations
-//! ├── constants.rs — CTAP2 enums and shared protocol constants
-//! ├── ops.rs       — CTAPHID framing, PIN, and credential-management operations
-//! ├── audit.rs     — audit journal parsing and checkpoint verification
-//! └── backup.rs    — seed backup payload and cryptographic helpers
-//! ```
-//!
-//! # Architecture
-//!
-//! High-level operations use `CtapTransport::with` to select RS-Key CCID first,
-//! then keep one PC/SC transaction for the complete PIN/MSE operation. Firmware
-//! without a CCID CTAP binding uses HID. Journal reads may restart over HID on
-//! the same key after a retryable CCID read failure.
-//!
-//! [`ops`] implements [`FidoOperations`] over [`CtapIo`], sharing PIN exchange,
-//! credential management and CBOR encoding between the two bindings. Device
-//! discovery combines CCID identities with supported HID authenticator AAGUIDs.
-//!
-//! # Vendor extensions
-//!
-//! Pico-fido firmware exposes vendor-specific CTAP commands (`0xC1`, `0xC2`)
-//! for hardware configuration and device details. RS-Key uses CTAP `0x41`
-//! for config reads/writes, audit, backup, soft lock, organization attestation,
-//! and LED operations. Pico-fido legacy hardware-config support is version- or
-//! probe-gated; RS-Key's `0x41` path is separate from that legacy path.
-//!
-//! # Adding a new FIDO2 operation
-//!
-//! 1. Add any new command/sub-command enums to [`constants`].
-//! 2. Implement the CBOR encoding and transport call in [`ops`] (if it
-//!    requires new framing or PIN token logic).
-//! 3. Add the high-level function in this file, following the pattern:
-//!    open transport → build CBOR payload → send → parse response → return.
-//! 4. Expose it through [`super::io`].
+//! FIDO2/CTAP2 operations, PIN and credential management, audit, and backup.
 
 pub mod audit;
 pub mod backup;
@@ -90,10 +53,7 @@ const RSKEY_PHY_TAG_LED_ORDER: u8 = 0x0D;
 const RSKEY_PHY_TAG_LED_NUM: u8 = 0x0E;
 const RSKEY_PHY_TAG_USB_MANUFACTURER: u8 = 0x0F;
 
-/// The boot-resolved *effective* phy values a device reports in CONFIG_READ key 2
-/// (build defaults or overrides) — used to show real numbers instead of a bare
-/// "firmware default". All `None` on firmware that predates the field / a headless
-/// build.
+/// Boot-resolved effective phy values from CONFIG_READ key 2, shown in place of missing overrides.
 #[derive(Default, Clone, Copy)]
 pub struct EffectivePhy {
     pub led_gpio: Option<u8>,
@@ -614,11 +574,7 @@ pub(crate) fn read_rskey_management_info(
         .ok_or_else(|| PFError::Device("Failed to read management info over FIDO".to_string()))
 }
 
-/// Discover every attached PicoFido or RS-Key and identify it by its firmware
-/// AAGUID and board-derived Management serial.
-///
-/// These protocol values distinguish the supported firmware family and pair
-/// interfaces; they are self-reported and are not cryptographic attestation.
+/// Discover every attached PicoFido or RS-Key and identify it by its firmware AAGUID and board-derived Management serial.
 pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
     let mut keys: Vec<_> = crate::hal::transport::pcsc::discover_keys()?
         .into_iter()
@@ -679,10 +635,6 @@ pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
 }
 
 /// Read full device status (info, config, security flags) over the selected CTAP transport.
-///
-/// Selects a CTAP connection, performs `GetInfo`, reads hardware config
-/// via vendor or standard config commands, and returns everything as
-/// a [`FullDeviceStatus`].
 pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
     log::info!("Starting FIDO device details read...");
 
@@ -912,11 +864,7 @@ fn read_legacy_memory_stats(transport: &impl CtapIo) -> Result<Option<(u32, u32)
     Ok(Some((used, total)))
 }
 
-/// Probe whether the device supports the legacy VendorPrototype 0xFF handler
-/// (the PicoForge CONFIG_PHY_* command set). Used to distinguish LK-ONE (and
-/// old pico-fido ≤ v7.2) from pico-fido v7.4+ which removed this handler.
-///
-/// Sends a single PhysicalOptions read CBOR command — a cheap round-trip.
+/// Probe whether the device supports the legacy VendorPrototype 0xFF hardware-config handler.
 fn probe_legacy_vendor_support(transport: &impl CtapIo) -> bool {
     let mut params = BTreeMap::new();
     params.insert(
@@ -967,9 +915,6 @@ fn read_legacy_physical_config(transport: &impl CtapIo, mut config: AppConfig) -
 }
 
 /// Read PHY configuration from an RS-Key via CTAP 0x41 CONFIG_READ.
-///
-/// Falls back to returning the unchanged config if the command is not
-/// supported by the device (pre-v0.3.1 firmware) or the transport errors.
 fn read_rskey_physical_config(transport: &impl CtapIo, mut config: AppConfig) -> AppConfig {
     // `rs_key_config_read` unwraps the CBOR `{1: blob}` and returns the raw
     // `EF_PHY` TLV record — a bare `TAG LEN VALUE` sequence, no length prefix.
@@ -1058,10 +1003,6 @@ fn read_rskey_physical_config(transport: &impl CtapIo, mut config: AppConfig) ->
 }
 
 /// Build a PHY TLV blob from `AppConfigInput` for RS-Key CONFIG_WRITE.
-///
-/// The TLV format matches the Rescue PHY record and is sent as-is
-/// to the RS-Key 0x41 CONFIG_WRITE handler. Errors if a field can't fit
-/// the record (e.g. an over-long product name).
 fn build_rskey_phy_tlv(config: &AppConfigInput) -> Result<Vec<u8>, PFError> {
     let mut tlv = Vec::new();
 
@@ -1238,10 +1179,6 @@ fn write_rskey_config(
 }
 
 /// Write device configuration over the selected CTAP transport.
-///
-/// Applies the partial [`AppConfigInput`] to the authenticator using
-/// the appropriate vendor or standard config command path for the
-/// detected firmware type. Requires the PIN for config write operations.
 pub fn write_config(config: AppConfigInput, pin: Option<String>) -> Result<String, PFError> {
     log::info!("Starting FIDO write_config...");
 
@@ -1435,8 +1372,7 @@ fn write_legacy_hardware_config(
     Ok("Configuration updated successfully! Unplug and re-plug the device to apply VID/PID changes.".to_string())
 }
 
-/// Parse raw bytes from a certificate file into DER format.
-/// Accepts both PEM (ASCII-armored base64) and raw DER (binary) input.
+/// Parse raw bytes from a certificate file into DER format. Accepts both PEM (ASCII-armored base64) and raw DER (binary) input.
 fn parse_cert_bytes(data: Vec<u8>) -> Result<Vec<u8>, String> {
     if data.starts_with(b"-----") {
         let text = String::from_utf8(data)
@@ -1455,9 +1391,6 @@ fn parse_cert_bytes(data: Vec<u8>) -> Result<Vec<u8>, String> {
 }
 
 /// Upload a certificate to the device's enterprise attestation slot.
-///
-/// Sends CTAP_CONFIG_EA_UPLOAD (0x66f2a674c29a8dcf / subcommand 0xFF) via
-/// authenticatorConfig VendorPrototype. Accepts PEM or DER certificate files.
 pub(crate) fn upload_enterprise_attestation_cert(
     pin: String,
     cert_path: String,
@@ -1648,8 +1581,7 @@ pub(crate) fn audit_log(pin: Option<String>) -> Result<audit::AuditJournal, Stri
     CtapTransport::with_read_fallback(|transport| read_journal(transport, pin.as_deref()))
 }
 
-/// Export the journal, then verify a fresh DEVK-signed checkpoint over it.
-/// `expect_key` (16-hex fingerprint or full SEC1 pubkey hex) pins the identity.
+/// Export the audit journal and verify a fresh DEVK-signed checkpoint against the optionally pinned key.
 pub(crate) fn audit_verify(
     pin: Option<String>,
     expect_key: Option<String>,
@@ -1720,8 +1652,7 @@ pub(crate) fn audit_status() -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Turn the audit journal on/off (PIN + touch); returns the resulting state.
-/// Journalling is opt-in, so nothing is written to flash until it is enabled.
+/// Enable or disable the audit journal (PIN and touch gated); returns the resulting state.
 pub(crate) fn audit_set_enabled(on: bool, pin: Option<String>) -> Result<bool, String> {
     CtapTransport::with(|transport| {
         let mut params = BTreeMap::new();
@@ -1742,10 +1673,6 @@ pub(crate) fn audit_set_enabled(on: bool, pin: Option<String>) -> Result<bool, S
 // ── RS-Key seed backup (0x41 vendor MSE / EXPORT / LOAD / FINALIZE / STATE) ──
 
 /// Ephemeral ECDH (classical P-256) handshake → `(channel_key, aad)`.
-///
-/// Sends the host's P-256 public point as a COSE key; the device replies with
-/// its point, and both sides derive the same ChaCha20-Poly1305 key. The device
-/// falls back to this classical channel when no ML-KEM key is offered.
 fn mse_handshake(transport: &impl CtapIo) -> Result<([u8; 32], Vec<u8>), String> {
     use ring::{agreement, rand::SystemRandom};
 
@@ -1882,8 +1809,7 @@ fn wrap_secret(transport: &impl CtapIo, secret: &[u8; 32]) -> Result<Vec<u8>, St
     backup::chacha_seal(&key, &nonce, secret, &aad)
 }
 
-/// Load the soft-locked seed into RAM for this power cycle (the lock key comes
-/// as a BIP-39 phrase). Ungated over the 0x41 channel.
+/// Load the soft-locked seed into RAM for this power cycle (the lock key comes as a BIP-39 phrase). Ungated over the 0x41 channel.
 pub(crate) fn lock_unlock(mnemonic: String) -> Result<(), String> {
     let key = backup::mnemonic_to_seed(&mnemonic)?;
     CtapTransport::with(|transport| {
@@ -1904,8 +1830,7 @@ pub(crate) fn lock_unlock(mnemonic: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Engage the lock: generate a random 32-byte key, wrap the seed under it, erase
-/// the plaintext, and return the key as a 24-word phrase to record. PIN required.
+/// Engage the soft lock: wrap the seed under a random key, erase the plaintext, and return a 24-word phrase.
 pub(crate) fn lock_enable(pin: String) -> Result<String, String> {
     let mut key = [0u8; 32];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut key)
@@ -1927,8 +1852,7 @@ pub(crate) fn lock_enable(pin: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Disable the lock: unlock with the phrase, then restore the plaintext seed.
-/// PIN required.
+/// Disable the lock: unlock with the phrase, then restore the plaintext seed. PIN required.
 pub(crate) fn lock_disable(pin: String, mnemonic: String) -> Result<(), String> {
     let key = backup::mnemonic_to_seed(&mnemonic)?;
     CtapTransport::with(|transport| {
@@ -2083,12 +2007,6 @@ pub(crate) fn att_import(
 const RSKEY_LED_CONF_LEN: usize = 17;
 
 /// Read the LED configuration from an RS-Key over FIDO.
-///
-/// Uses CTAP 0x41 CONFIG_READ (target 0x02) to retrieve the
-/// 17-byte LED config block. Maps the device status fields
-/// (effect, color, brightness, speed) into the compatible
-/// [`LedStatusConfig`] type, keeping only color and brightness
-/// for backward compatibility with the Rescue LED UI.
 pub(crate) fn read_rskey_led_config(transport: &impl CtapIo) -> Result<LedStatusConfig, PFError> {
     // `rs_key_config_read` unwraps the CBOR `{1: blob}`, so `data` is the raw
     // `EF_LED_CONF` block. `parse_led_block` handles the 17/13/9-byte layouts.
@@ -2109,12 +2027,6 @@ pub(crate) fn read_rskey_led_config(transport: &impl CtapIo) -> Result<LedStatus
 }
 
 /// Write the full LED configuration to an RS-Key over FIDO.
-///
-/// Builds a 17-byte config block `[steady, (effect=0, color, brightness, speed=0) × 4]`
-/// and sends it via CTAP 0x41 CONFIG_WRITE (target 0x02). The firmware applies
-/// the new config live — no reboot required.
-///
-/// Requires a PIN token with `AUTHENTICATOR_CONFIG` permission.
 pub(crate) fn write_rskey_led_config(
     transport: &impl CtapIo,
     config: &LedStatusConfig,
@@ -2153,13 +2065,6 @@ pub(crate) fn write_rskey_led_config(
 const FIDO_MGMT_TAG_USB_ENABLED: u8 = 0x03;
 
 /// Write the USB application enabled-mask to an RS-Key over FIDO.
-///
-/// Builds a TLV blob (`tag 0x03, len 2, [enabled_be]`) matching the
-/// CCID Management applet WRITE CONFIG format, and sends it via
-/// CTAP 0x41 CONFIG_WRITE (target 0x00 = DEV_CONF). The firmware
-/// persists the mask to `EF_DEV_CONF`; changes apply after a re-plug.
-///
-/// Requires a PIN token with `AUTHENTICATOR_CONFIG` permission.
 pub(crate) fn write_rskey_dev_config(
     transport: &impl CtapIo,
     enabled_mask: u16,

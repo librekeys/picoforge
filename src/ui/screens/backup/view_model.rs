@@ -257,8 +257,7 @@ impl BackupViewModel {
         }));
     }
 
-    /// A dialog with a warning body, an optional-PIN field, an optional second
-    /// text field, and a coloured submit button.
+    /// A dialog with a warning body, an optional-PIN field, an optional second text field, and a coloured submit button.
     #[allow(clippy::too_many_arguments)]
     fn gated_dialog(
         title: &'static str,

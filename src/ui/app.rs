@@ -1,10 +1,4 @@
-//! Root application wiring — owns shared state, navigation, and view-model lifecycles.
-//!
-//! [`ApplicationRoot`] is the top-level GPUI component. It triggers an initial
-//! HAL poll via [`DeviceRepo::refresh`], routes between screens based on
-//! `active_destination`, and renders the sidebar toggle button as the last child
-//! of `main-area` (so it paints on top of the content column). Sidebar collapse/width
-//! state and toggle hover state are owned by [`AppSidebar`].
+//! Root application component, shared state, and screen navigation.
 
 use crate::ui::components::sidebar::{AppSidebar, SidebarEvent};
 use crate::ui::models::device::{DeviceEvent, DeviceRepo};
@@ -29,8 +23,7 @@ pub struct AppModels {
     pub device: Entity<DeviceRepo>,
 }
 
-/// Lazy-initialisation registry for screen view-models. Each field is `None`
-/// until its screen is navigated to, then created via `get_or_insert_with`.
+/// Lazily initialised registry of screen view-models, created on first navigation.
 pub struct ViewModelStore {
     pub home: Option<Entity<HomeViewModel>>,
     pub about: Option<Entity<AboutViewModel>>,

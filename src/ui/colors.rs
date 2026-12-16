@@ -1,7 +1,4 @@
-//! Zinc color palette constants used throughout the UI layer.
-//!
-//! These map to the `picoforge-zinc.json` theme file and are referenced
-//! by name — never by hex value — in all component and screen code.
+//! Zinc color palette constants used by the UI.
 
 // NOTE: This module is work in progress and more colors will be added. Also I am thinking of storing these as HSLA instead of u32 RGB values.
 // Reference: https://ui.shadcn.com/colors

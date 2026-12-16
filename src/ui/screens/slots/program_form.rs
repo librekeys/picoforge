@@ -1,11 +1,4 @@
-//! The slot-programming dialog — a reactive form whose fields change with the
-//! selected credential type, mirroring Yubico Authenticator's OTP editor.
-//!
-//! Each type shows only its own inputs and options: challenge-response has a
-//! secret + touch; OATH-HOTP a secret + digits + append; static a password;
-//! Yubico OTP the public/private/secret triple. A subscription to the type
-//! dropdown re-renders the form on change. The slot access code is optional and
-//! shown for every type.
+//! Slot-programming dialog form for Yubico OTP and OATH credentials.
 
 use crate::error::PFError;
 use crate::ui::components::dialog;
@@ -43,8 +36,7 @@ pub(super) fn parse_acc(hex_str: &str) -> Option<[u8; 6]> {
     Some(acc)
 }
 
-/// A reactive slot-programming form embedded in the dialog. Owns every input and
-/// dropdown; re-renders when the credential type changes.
+/// A reactive slot-programming form embedded in the dialog. Owns every input and dropdown; re-renders when the credential type changes.
 pub struct ProgramSlotForm {
     slot: u8,
     view: WeakEntity<SlotsViewModel>,

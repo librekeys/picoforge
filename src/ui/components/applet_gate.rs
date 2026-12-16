@@ -1,10 +1,4 @@
-//! Shared empty-state gating for the CCID applet screens (Accounts, Slots,
-//! PIV, OpenPGP).
-//!
-//! Three orthogonal questions decide whether a screen can show its content, in
-//! priority order: is the CCID interface on, is the applet enabled on the
-//! device, does this firmware expose it. Each screen computes an [`AppletGate`]
-//! and, unless [`AppletGate::Ready`], renders the message below.
+//! Shared empty-state gating for CCID applet screens.
 
 /// Why an applet screen cannot show its content — or `Ready` to proceed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,8 +15,6 @@ pub enum AppletGate {
 
 impl AppletGate {
     /// Heading + body copy for the empty state, or `None` when [`Self::Ready`].
-    ///
-    /// Copy is firmware-neutral by design — it never names "pico-fido".
     pub fn message(&self) -> Option<(&'static str, String)> {
         match self {
             Self::Ready => None,

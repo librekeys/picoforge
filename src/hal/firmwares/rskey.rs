@@ -1,12 +1,4 @@
-//! RS-Key firmware implementation.
-//!
-//! RS-Key reports its SDK version (e.g. 5.7) via CTAP `GetInfo`, which
-//! does not directly map to the RS-Key release version. Because of this,
-//! capability gating uses static values and runtime probes rather than
-//! version checks. RS-Key does not use the legacy `authenticatorConfig` /
-//! `vendorPrototype` hardware-config path; its FIDO configuration uses the
-//! separate CTAPHID `0x41` CONFIG_READ/CONFIG_WRITE commands. It also supports
-//! the Rescue channel.
+//! RS-Key firmware capability profile.
 
 use crate::hal::common::FirmwareVersion;
 use crate::hal::firmwares::FirmwareTrait;
@@ -37,10 +29,7 @@ impl FirmwareTrait for RSKeyFirmware {
         false
     }
 
-    /// RS-Key uses CTAPHID `0x41` CONFIG_WRITE. The CTAP firmware version from
-    /// GET_INFO reports the SDK version (for example, 5.7), which does not map
-    /// to the RS-Key release version. Runtime support is checked through a
-    /// CONFIG_READ probe in `write_rskey_config()`.
+    /// RS-Key configuration support is checked with a CTAPHID `0x41` CONFIG_READ probe rather than the SDK version.
     fn supports_fido_config_write(&self) -> bool {
         true
     }

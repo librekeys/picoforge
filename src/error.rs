@@ -1,9 +1,4 @@
-//! Application-wide error types.
-//!
-//! `PFError` is a single enum covering the four failure modes
-//! encountered during device discovery, communication, and I/O.
-//! Each variant carries enough context to render a user-facing message
-//! and to serialize through the UI layer.
+//! Application-wide error types and user-facing error formatting.
 
 /// Custom error types for PicoForge operations.
 #[derive(Debug, thiserror::Error)]

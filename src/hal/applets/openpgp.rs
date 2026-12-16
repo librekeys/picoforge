@@ -1,13 +1,4 @@
-//! OpenPGP applet client — OpenPGP Card 3.4, ykman/GnuPG-compatible over CCID.
-//!
-//! Covers the management surface a config GUI needs: card status (cardholder,
-//! PIN retries, per-slot key presence/algorithm/touch), PIN management (change
-//! user/admin PIN, reset code, unblock), touch policy, on-device key generation,
-//! cardholder editing, and factory reset. Key import from PEM and the raw PSO
-//! sign/decrypt paths (gpg-driven) are out of scope.
-//!
-//! Management writes need PW3 (admin) verified on the SAME open session — SELECT
-//! resets verification — so those ops open, VERIFY PW3, then act on one session.
+//! OpenPGP Card 3.4 applet client for status, PINs, keys, and touch policies.
 
 #![allow(dead_code)]
 
@@ -124,8 +115,7 @@ pub struct PgpInfo {
     pub keys: Vec<PgpKey>,
 }
 
-/// Algorithm choices offered in the generate wizard. `(key, label)`; the DEC
-/// slot maps ECDSA→ECDH internally.
+/// Algorithm choices offered in the generate wizard. `(key, label)`; the DEC slot maps ECDSA→ECDH internally.
 pub const GENERATE_ALGOS: &[(&str, u8)] = &[
     ("RSA-2048", 0),
     ("RSA-3072", 1),
@@ -139,8 +129,7 @@ pub const GENERATE_ALGOS: &[(&str, u8)] = &[
     ("Ed25519 / Cv25519", 9),
 ];
 
-/// Build the algorithm-attribute bytes for a slot + choice, or `None` if the
-/// combination is unsupported (e.g. Ed25519 on the encryption slot).
+/// Build the algorithm-attribute bytes for a slot + choice, or `None` if the combination is unsupported (e.g. Ed25519 on the encryption slot).
 pub fn algo_attr(slot: PgpSlot, choice: u8) -> Option<Vec<u8>> {
     let ec_id = if slot == PgpSlot::Dec {
         ALGO_ECDH
@@ -335,8 +324,7 @@ pub fn verify_pin(session: &CcidSession, reference: u8, pin: &str) -> Result<(),
     Ok(())
 }
 
-/// Change PW1 (`ref=PW1`) or PW3 (`ref=PW3`). The device splits old/new at the
-/// stored PIN length, so send `old ‖ new` concatenated.
+/// Change PW1 (`ref=PW1`) or PW3 (`ref=PW3`). The device splits old/new at the stored PIN length, so send `old ‖ new` concatenated.
 pub fn change_pin(
     session: &CcidSession,
     reference: u8,

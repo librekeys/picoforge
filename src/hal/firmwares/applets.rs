@@ -1,17 +1,9 @@
-//! Per-firmware applet feature profiles.
-//!
-//! Extends the `firmwares/` capability seam to the CCID applets. A firmware
-//! answers "does my applet support feature X?" through [`AppletProfile`], and
-//! the applet screens read the answer to show or disable controls. Adding a new
-//! firmware means one `impl AppletProfile` here — the shared wire ops in
-//! [`crate::hal::applets`], the transport, and the UI stay untouched.
+//! Per-firmware capability profiles for the CCID applets.
 
 use crate::hal::applets::{OathFeatures, OpenPgpFeatures, OtpFeatures, PivFeatures};
 use crate::hal::firmwares::{AnyFirmware, PicoFidoFirmware, RSKeyFirmware};
 
-/// Feature answers per applet. `None` means the firmware exposes no such applet
-/// (or it is not yet characterised) → the screen renders an honest empty state
-/// rather than offering controls the wire can't back.
+/// Feature answers per applet; `None` means the firmware does not expose the applet and screens show an empty state.
 pub trait AppletProfile {
     fn oath(&self) -> Option<OathFeatures> {
         None

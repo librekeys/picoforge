@@ -4,7 +4,7 @@
 
 <img src="static/appIcons/in.suyogtandel.picoforge.svg" width="512" height="512" alt="PicoForge Logo">
 
-**An open source commissioning tool for Pico FIDO security keys**
+**A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware.**
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![GitHub issues](https://img.shields.io/github/issues/librekeys/picoforge)](https://github.com/librekeys/picoforge/issues)
@@ -23,17 +23,6 @@
 > - **[RS-Key](https://github.com/TheMaxMur/RS-Key)**: v0.2.X, v0.3.X, v0.4.X, v0.5.X
 > - **[LibreKeys One](https://github.com/librekeys/pico-fido-firmwares/releases)**: v7.4.2
 > - **[pico-fido](https://github.com/polhenarejos/pico-fido)**: v7.0, v7.2, v7.4, v7.6
-
-## About
-
-PicoForge is a modern desktop application for configuring and managing RS-Key and pico-fido security keys. Built with Rust and GPUI, it provides an intuitive interface for:
-
-- Reading device information and firmware details
-- Configuring USB VID/PID and product names
-- Adjusting LED settings (GPIO, brightness, driver)
-- Managing security features (secure boot, firmware locking) (WIP)
-- Real-time system logging and diagnostics
-- Support for multiple hardware variants and vendors
 
 ## Screenshots
 
@@ -66,7 +55,7 @@ Check the official [PicoForge Wiki](https://github.com/librekeys/picoforge/wiki/
 
 To contribute to PicoForge, you'll need:
 
-- **[Rust](https://www.rust-lang.org/)** - Rust 1.98 or newer; rustup installs the version in `rust-toolchain.toml`
+- **[Rust](https://www.rust-lang.org/)** - Rust 1.100 or newer; rustup installs the version in `rust-toolchain.toml`
 - **PC/SC Middleware**:
   - Linux: `pcscd` (usually pre-installed)
   - macOS: Built-in
@@ -171,8 +160,6 @@ cargo run
 Contributions are welcome (REALLY NEEDED, PLEASE HELP US)! 
 
 Please check the [CONTRIBUTING.md](.github/CONTRIBUTING.md) file for the full contribution process and development guidelines.
-
-Reference the [project source code documentation](https://docs.librekeys.org/picoforge/picoforge/index.html) for API details and architecture overview.
 
 ## License
 

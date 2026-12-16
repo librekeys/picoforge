@@ -1,8 +1,4 @@
-//! PC/SC (Smart Card) transport for the rescue channel.
-//!
-//! Communicates with the device via ISO 7816-4 APDUs over a PC/SC
-//! compatible smart-card reader. The device exposes a rescue applet
-//! identified by [`RESCUE_AID`] when in rescue/bootloader mode.
+//! PC/SC transport for the Rescue applet.
 
 use crate::error::PFError;
 use crate::hal::{rescue::constants::*, types::FirmwareType};
@@ -13,9 +9,7 @@ use std::{
 };
 
 const RESCUE_PRODUCT_FIDO: u8 = 2;
-/// Minimum Rescue SELECT payload: MCU, product, version major/minor, then the
-/// 8-byte chip id. Newer pico-keys-sdk releases (9.x) append a 4-byte build
-/// number, and the host emulator uses a 16-byte id, so longer is accepted.
+/// Minimum Rescue SELECT payload: MCU, product, version major/minor, and 8-byte chip id; longer payloads are accepted.
 const RESCUE_IDENTITY_LEN: usize = 12;
 const RESCUE_MCU_CODES: [u8; 5] = [0, 1, 2, 3, 4];
 
@@ -50,8 +44,7 @@ pub(crate) fn active_device_serial() -> Option<String> {
         .clone()
 }
 
-/// Probe the firmware-specific Rescue identity response on an already-open
-/// card. Ordinary PC/SC readers and cards do not implement this AID and payload.
+/// Probe the firmware-specific Rescue identity response on an already-open PC/SC card.
 pub(crate) fn probe_device_identity(
     card: &pcsc::Card,
 ) -> Result<Option<PcscDeviceIdentity>, String> {
@@ -97,9 +90,7 @@ fn select_aid(card: &pcsc::Card, aid: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|error| error.to_string())
 }
 
-/// Return all readers, with PicoForge-compatible reader names tried first.
-/// The name only affects ordering: firmware is validated through its Rescue
-/// AID response before a reader is accepted.
+/// Return available PC/SC readers, ordering PicoForge-compatible names first.
 pub(crate) fn ordered_readers(ctx: &Context) -> Result<Vec<CString>, PFError> {
     let mut readers = ctx.list_readers_owned()?;
     readers.sort_by_key(|reader| {
@@ -137,9 +128,6 @@ impl PcscTransport {
     }
 
     /// Open the rescue channel using a custom AID.
-    ///
-    /// Scans all readers, validates the firmware-specific Rescue identity, then
-    /// selects the requested applet on the matching PicoForge key.
     pub fn open_with_aid(aid: &[u8]) -> Result<Self, PFError> {
         let session = session_guard();
         let ctx = Context::establish(Scope::User).map_err(|e| {

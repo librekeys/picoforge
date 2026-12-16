@@ -1,5 +1,4 @@
-//! View model for the Audit screen — export and verify the device's
-//! tamper-evident security journal.
+//! View model for the Audit screen.
 
 use crate::ui::DialogSubmit;
 use crate::ui::app::AppModels;
@@ -16,8 +15,7 @@ pub struct AuditViewModel {
     pub(super) device: Entity<DeviceRepo>,
     pub(super) journal: Option<audit::AuditJournal>,
     pub(super) verification: Option<audit::AuditVerification>,
-    /// Whether journalling is currently on. `None` until the status is read (the
-    /// query is ungated, so it loads automatically). Journalling is opt-in.
+    /// Whether audit journalling is on; `None` until the status query completes.
     pub(super) enabled: Option<bool>,
     pub(super) loading: bool,
     _task: Option<Task<()>>,

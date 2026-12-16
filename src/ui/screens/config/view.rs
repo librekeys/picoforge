@@ -1,3 +1,5 @@
+//! Rendering implementation for the Configuration screen.
+
 use crate::ui::components::button::ButtonColors;
 use crate::ui::components::{card::Card, page_view::PageView};
 use crate::ui::models::device::{
@@ -9,9 +11,7 @@ use gpui_kit::component::{button::*, input::*, select::*, slider::*, switch::*, 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-/// Per-status LED brightness is a full u8 on the device (0-255, 0 = off). The
-/// +/- steppers move in coarse steps (15 divides 255 evenly) so the whole range
-/// stays reachable without hundreds of clicks.
+/// Per-status LED brightness value (`u8`, 0-255), stepped by 15 so the full range is reachable through the slider.
 const LED_BRIGHTNESS_MAX: u8 = 255;
 const LED_BRIGHTNESS_STEP: u8 = 15;
 

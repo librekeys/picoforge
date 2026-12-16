@@ -1,16 +1,4 @@
-//! Yubico OTP applet client for configurable slots exposed by the firmware
-//! profile (currently four on both PicoFido and RS-Key profiles).
-//!
-//! Speaks the standard YubiKey slot protocol over CCID (single INS `0x01`,
-//! P1 selects the operation). Slot config records are the classic 52-byte packed
-//! frame with a trailing CRC-16 (residual `0xF0B8`). The device stores the
-//! secrets; the host builds the frame and reads status.
-//!
-//! Frame builders cover challenge-response (HMAC-SHA1), OATH-HOTP,
-//! static-password, and Yubico-OTP programming. The corresponding write
-//! operations are wired through the HAL and Slots screen; status, delete, and
-//! swap operations are also available. Firmware capability profiles determine
-//! which controls the UI exposes.
+//! Yubico OTP applet client for slot configuration over CCID.
 
 // Keep protocol helpers available even when an individual helper has no direct UI call site.
 #![allow(dead_code)]
@@ -33,8 +21,7 @@ const P1_STATUS_EXT: u8 = 0x14;
 const P1_CHAL_HMAC_SLOT1: u8 = 0x30;
 const P1_CHAL_HMAC_SLOT2: u8 = 0x38;
 
-/// HMAC-SHA1 challenge-response frame size. The slot takes a fixed 64-byte
-/// challenge; the firmware rejects a shorter one with `6700`.
+/// HMAC-SHA1 challenge-response frame size. The slot takes a fixed 64-byte challenge; the firmware rejects a shorter one with `6700`.
 const CHALLENGE_FRAME: usize = 64;
 
 // 52-byte config frame offsets.
@@ -121,8 +108,7 @@ fn classify(tkt: u8, cfg: u8) -> SlotType {
     }
 }
 
-/// Slot 1-based number → the `(P1, P2)` addressing a config/delete command uses.
-/// Slot 1 = `01/0`, slot 2 = `03/0`, slots 3/4 = `01` with a P2 offset.
+/// Map a 1-based slot number to the `(P1, P2)` addressing used by config and delete commands.
 fn config_p1p2(slot: u8) -> (u8, u8) {
     match slot {
         2 => (P1_CONFIG_SLOT2, 0),
@@ -142,8 +128,7 @@ fn chal_p1p2(slot: u8) -> (u8, u8) {
     }
 }
 
-/// CRC-16 (X.25, reflected poly 0x8408, init 0xFFFF). A valid config CRCs the
-/// whole 52 bytes to the residual 0xF0B8.
+/// CRC-16 (X.25, reflected poly 0x8408, init 0xFFFF). A valid config CRCs the whole 52 bytes to the residual 0xF0B8.
 fn crc16(data: &[u8]) -> u16 {
     let mut crc = 0xFFFFu16;
     for &b in data {
@@ -290,8 +275,7 @@ pub fn modhex_encode(bytes: &[u8]) -> String {
     s
 }
 
-/// Map an ASCII character to its US-keyboard HID scancode (bit 0x80 = shift),
-/// the byte format YubiKey static-password slots type verbatim.
+/// Map an ASCII character to its US-keyboard HID scancode (bit 0x80 = shift), the byte format YubiKey static-password slots type verbatim.
 fn scancode(ch: char) -> Option<u8> {
     const SHIFT: u8 = 0x80;
     Some(match ch {
@@ -336,8 +320,7 @@ fn scancode(ch: char) -> Option<u8> {
     })
 }
 
-/// Convert an ASCII password to HID scancodes (≤38 chars), or `None` if it has
-/// an unmappable character or is too long.
+/// Convert an ASCII password to HID scancodes (≤38 chars), or `None` if it has an unmappable character or is too long.
 pub fn ascii_to_scancodes(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len());
     for ch in s.chars() {
@@ -381,8 +364,7 @@ pub fn open() -> Result<CcidSession, PFError> {
     CcidSession::open(OTP_AID)
 }
 
-/// Read per-slot status via EXTENDED STATUS (`0x14`). Always returns four
-/// entries (slots 1-4); absent slots are `SlotType::Empty`.
+/// Read per-slot status via EXTENDED STATUS (`0x14`). Always returns four entries (slots 1-4); absent slots are `SlotType::Empty`.
 pub fn read_info(session: &CcidSession) -> Result<[SlotInfo; 4], PFError> {
     let resp = session.transceive_full(&Apdu::read(CLA_ISO, INS_OTP, P1_STATUS_EXT, 0, &[]))?;
     let mut slots = [
@@ -408,8 +390,7 @@ pub fn read_info(session: &CcidSession) -> Result<[SlotInfo; 4], PFError> {
     Ok(slots)
 }
 
-/// Write a slot config. `current_acc` is the slot's existing access code (zeros
-/// when it is unprotected); a protected slot with the wrong code returns `6982`.
+/// Write a slot config with optional existing access code; returns `6982` for a wrong protected-slot code.
 pub fn configure(
     session: &CcidSession,
     slot: u8,
@@ -432,8 +413,7 @@ pub fn delete_slot(session: &CcidSession, slot: u8, current_acc: &[u8; 6]) -> Re
     Ok(())
 }
 
-/// Swap the contents of slots 1 and 2. An empty body swaps unprotected slots;
-/// a `[0, 0, acc…]` body presents an access code.
+/// Swap the contents of slots 1 and 2. An empty body swaps unprotected slots; a `[0, 0, acc…]` body presents an access code.
 pub fn swap(session: &CcidSession, current_acc: &[u8; 6]) -> Result<(), PFError> {
     let body = if current_acc.iter().all(|&b| b == 0) {
         Vec::new()
@@ -446,11 +426,7 @@ pub fn swap(session: &CcidSession, current_acc: &[u8; 6]) -> Result<(), PFError>
     Ok(())
 }
 
-/// Pad a variable-length challenge into the fixed 64-byte frame the slot
-/// expects. A shorter challenge is filled with a byte that differs from its
-/// last byte, because the firmware recovers the message by trimming trailing
-/// bytes equal to the frame's final byte — so the pad must not match, or the
-/// tail of the challenge would be trimmed away.
+/// Pad a challenge into the fixed 64-byte frame with a byte differing from its last, matching the firmware's trim rule.
 fn pad_challenge(challenge: &[u8]) -> Result<[u8; CHALLENGE_FRAME], PFError> {
     if challenge.is_empty() || challenge.len() > CHALLENGE_FRAME {
         return Err(PFError::Device(format!(
@@ -578,8 +554,7 @@ mod tests {
         assert_eq!(classify(0x00, 0x00), SlotType::YubicoOtp);
     }
 
-    /// Mirror the firmware's LT64 trim (strip trailing bytes == the last frame
-    /// byte) to prove the padded frame round-trips back to the challenge.
+    /// Mirror the firmware's LT64 trim (strip trailing bytes == the last frame byte) to prove the padded frame round-trips back to the challenge.
     fn firmware_trim(frame: &[u8; CHALLENGE_FRAME]) -> &[u8] {
         let last = frame[CHALLENGE_FRAME - 1];
         let mut n = CHALLENGE_FRAME;

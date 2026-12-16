@@ -1,7 +1,4 @@
-//! Embedded asset loader for SVG icons used throughout the application.
-//!
-//! Uses `rust-embed` for application SVGs under `static/`, then falls back to
-//! Kit's bundled icons. Application artwork takes precedence on shared paths.
+//! Embedded asset loader for application SVG icons.
 
 use gpui_kit::*;
 use rust_embed::RustEmbed;

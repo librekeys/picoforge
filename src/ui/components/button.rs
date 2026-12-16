@@ -12,8 +12,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-/// PicoForge's original solid button palette, independent of Kit's translucent
-/// custom-variant defaults. Kit still owns focus, activation and loading behavior.
+/// PicoForge's solid button palette, overriding gpui-kit's translucent default variant colors.
 #[derive(Clone, Copy)]
 pub(crate) struct ButtonColors {
     background: Hsla,

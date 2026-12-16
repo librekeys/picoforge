@@ -1,14 +1,4 @@
-//! Wallet-style FIDO seed backup — the crypto half.
-//!
-//! The device exports its 32-byte master seed once, encrypted over an ephemeral
-//! ECDH channel; restore re-seals a seed under the new device's key. Here live
-//! the transport-independent pieces: the HKDF channel-key derivation, the
-//! ChaCha20-Poly1305 seal/open, and the BIP-39 mnemonic rendering — all host-
-//! tested. The ECDH handshake and vendor I/O live in the parent module.
-//!
-//! Only the classical P-256 channel is implemented; the firmware falls back to
-//! it when the host offers no ML-KEM encapsulation key, so this stays
-//! interoperable (just not post-quantum hybrid).
+//! Cryptographic helpers for FIDO seed backup, restore, and BIP-39 rendering.
 
 use ring::aead;
 use ring::hkdf;
@@ -30,8 +20,7 @@ impl hkdf::KeyType for Len32 {
     }
 }
 
-/// Derive the 32-byte channel key: `HKDF-SHA256(salt="", ikm=z, info=aad)`.
-/// `aad` is the device's uncompressed P-256 point (`0x04 ‖ x ‖ y`).
+/// Derive the 32-byte channel key: `HKDF-SHA256(salt="", ikm=z, info=aad)`. `aad` is the device's uncompressed P-256 point (`0x04 ‖ x ‖ y`).
 pub fn derive_channel_key(z: &[u8], aad: &[u8]) -> [u8; 32] {
     let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, b"").extract(z);
     let info: [&[u8]; 1] = [aad];

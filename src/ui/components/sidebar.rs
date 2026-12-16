@@ -22,10 +22,7 @@ pub enum SidebarEvent {
 
 impl EventEmitter<SidebarEvent> for AppSidebar {}
 
-/// Self-contained navigation sidebar. Owns its own collapse state, width animation,
-/// and toggle hover state. The toggle button is rendered separately in
-/// [`ApplicationRoot`](crate::ui::app::ApplicationRoot) as the last child of `main-area`
-/// so it paints on top of the content area.
+/// Self-contained navigation sidebar owning collapse, width animation, and toggle hover state.
 pub struct AppSidebar {
     pub(crate) collapsed: bool,
     pub(crate) toggle_hovered: bool,

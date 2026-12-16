@@ -1,15 +1,4 @@
-//! PIV applet client — YubiKey-PIV-compatible over CCID.
-//!
-//! Covers the management surface a config GUI needs: slot/PIN/mgmt status
-//! (GET METADATA + GET DATA), PIN/PUK/management-key management, key GENERATE,
-//! key import payload construction and PEM/DER parsing, certificate import/export,
-//! and factory reset. Raw private-key crypto (sign/decrypt/ECDH) is out of scope;
-//! those operations are normally provided by SSH, age, or PKCS#11 clients.
-//!
-//! Byte layout follows the RS-Key rsk-piv wire spec; the management-gated ops
-//! (GENERATE, PUT DATA, SET MGM, SET PIN RETRIES) require a GENERAL AUTHENTICATE
-//! mutual-auth first — SELECT resets the session, so auth and the gated op MUST
-//! run on the same open [`CcidSession`].
+//! YubiKey-PIV-compatible applet client for slots, PINs, keys, and certificates.
 
 #![allow(dead_code)]
 
@@ -67,8 +56,7 @@ pub const ALGO_RSA4096: u8 = 0x16;
 pub const ALGO_ED25519: u8 = 0xE0;
 pub const ALGO_X25519: u8 = 0xE1;
 
-/// Key algorithms offered in the generate wizard (RSA-1024 omitted — weak and
-/// refused under the firmware's fips profile).
+/// Key algorithms offered in the generate wizard (RSA-1024 omitted — weak and refused under the firmware's fips profile).
 pub const GENERATE_ALGOS: &[u8] = &[
     ALGO_ECCP256,
     ALGO_ECCP384,
@@ -146,8 +134,7 @@ pub struct PivInfo {
     pub puk: Option<RefStatus>,
     pub mgm_algo: u8,
     pub mgm_default: bool,
-    /// The management key is PIN-protected (ykman `--protect`): it isn't typed as
-    /// hex; it's fetched from the PRINTED object after a PIN VERIFY.
+    /// The management key is PIN-protected (ykman `--protect`): it isn't typed as hex; it's fetched from the PRINTED object after a PIN VERIFY.
     pub mgm_protected: bool,
     pub slots: Vec<SlotStatus>,
 }
@@ -332,9 +319,7 @@ const PIVMAN_FLAG_MGM_PROTECTED: u8 = 0x02;
 const PROTECTED_OUTER_TAG: u32 = 0x88;
 const PROTECTED_MGM_TAG: u32 = 0x89;
 
-/// Whether the management key is PIN-protected. Reads ADMIN DATA (`5FFF00`,
-/// `80 { 81 <flags> }`) and tests the mgm-protected flag bit; a missing/malformed
-/// object reads as not protected (fail-open to the hex path).
+/// Whether the management key is PIN-protected (`--protect`), checked via ADMIN DATA flags with fail-open default.
 fn mgm_is_protected(session: &CcidSession) -> bool {
     let Ok(obj) = get_data(session, &OBJ_ADMIN_DATA) else {
         return false;
@@ -349,8 +334,7 @@ fn mgm_is_protected(session: &CcidSession) -> bool {
         .unwrap_or(false)
 }
 
-/// Fetch the PIN-protected management key: VERIFY the PIN, then GET DATA PRINTED
-/// (`53 { 88 { 89 <key> } }`). Only valid on a `--protect`'d card.
+/// Fetch the PIN-protected management key: VERIFY the PIN, then GET DATA PRINTED.
 pub fn read_protected_mgm(session: &CcidSession, pin: &str) -> Result<Vec<u8>, PFError> {
     verify_pin(session, pin)?;
     let obj = get_data(session, &OBJ_PRINTED)?;
@@ -399,11 +383,7 @@ pub fn verify_pin(session: &CcidSession, pin: &str) -> Result<(), PFError> {
     Ok(())
 }
 
-/// The 16-byte CHANGE REFERENCE / RESET RETRY body: current then new secret,
-/// each the standard 8-byte PIV block (`0xFF`-padded). The firmware stores every
-/// verifier over its 8-byte-padded form and splits the command at 8, so the
-/// current block must be a full 8 — an unpadded one mis-verifies and burns a
-/// retry even when the secret is correct.
+/// Build the 16-byte CHANGE REFERENCE / RESET RETRY body from the current and new 8-byte PIV blocks.
 fn change_ref_body(current: &str, new: &str) -> Vec<u8> {
     let mut body = pad8(current.as_bytes()).to_vec();
     body.extend_from_slice(&pad8(new.as_bytes()));
@@ -437,8 +417,7 @@ pub fn unblock_pin(session: &CcidSession, puk: &str, new_pin: &str) -> Result<()
 
 // ── Management mutual-auth (0x87) ───────────────────────────────────────────
 
-/// One-block AES ECB via CBC with a zero IV (E/D of a single block under CBC and
-/// IV=0 is exactly ECB). Reuses the `aes`/`cbc` crates already in the tree.
+/// One-block AES ECB emulation via CBC with a zero IV, reusing the existing `aes` and `cbc` crates.
 fn aes_ecb(key: &[u8], block: &mut [u8; 16], encrypt: bool) -> Result<(), PFError> {
     let iv = [0u8; 16];
     macro_rules! run {
@@ -470,9 +449,7 @@ fn aes_ecb(key: &[u8], block: &mut [u8; 16], encrypt: bool) -> Result<(), PFErro
     Ok(())
 }
 
-/// Authenticate the management key on this session (witness mutual-auth). Must
-/// precede any mgmt-gated op on the same open session. AES keys only (3DES is
-/// not implemented — the default key is AES-192).
+/// Authenticate the management key on the current session (witness mutual-auth) before management-gated operations.
 pub fn authenticate_mgm(session: &CcidSession, key: &[u8], algo: u8) -> Result<(), PFError> {
     if algo == ALGO_3DES {
         // A 3DES 9B key returns an 8-byte witness this AES-only path can't
@@ -869,13 +846,10 @@ fn parse_ec(der: &[u8], pkcs8_params: Option<&[u8]>) -> Result<(u8, Vec<u8>), St
 
 // ── Reset (block both, then factory reset) ──────────────────────────────────
 
-/// Upper bound on deliberate bad guesses when blocking a reference for reset.
-/// SET PIN RETRIES accepts up to 255, so a fixed-10 loop failed to block a card
-/// whose retry counter was raised above 10 (then RESET returns 6A80).
+/// Upper bound on deliberate bad guesses when blocking PIV PIN/PUK for factory reset.
 const PIN_BLOCK_MAX_TRIES: usize = 256;
 
-/// Factory-reset the PIV applet. The device only permits this once both PIN and
-/// PUK are blocked, so this blocks them with deliberate bad guesses first.
+/// Factory-reset the PIV applet by blocking PIN and PUK with deliberate bad guesses first.
 pub fn reset(session: &CcidSession) -> Result<(), PFError> {
     // Block PIN: wrong VERIFY until 0x6983.
     for _ in 0..PIN_BLOCK_MAX_TRIES {

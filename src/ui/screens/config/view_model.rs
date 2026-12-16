@@ -14,14 +14,10 @@ use gpui_kit::component::slider::SliderState;
 use gpui_kit::*;
 use std::time::Duration;
 
-/// Slider position shown for LED brightness when the device has no phy override.
-/// Purely cosmetic: an unmoved slider is treated as "no override" on save, so this
-/// value is never written unless the user actually drags the slider.
+/// Initial LED brightness slider value when the device reports no phy override; never persisted unless adjusted.
 const DEFAULT_BRIGHTNESS: u8 = 8;
 
-/// After a PHY config write, RS-Key firmware warm-reboots and re-enumerates on
-/// its own, so the confirmation read must wait for the device to re-appear
-/// instead of racing the disconnect (which would leave the form stale).
+/// Wait for RS-Key to re-enumerate after a PHY config write before reading back the confirmation state.
 const POST_WRITE_READ_ATTEMPTS: u32 = 20;
 const POST_WRITE_READ_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -174,8 +170,7 @@ impl LedDriverType {
     }
 }
 
-/// LED colour ordering (RS-Key phy tag 0x0D). The firmware treats any non-zero
-/// value as "swap red/green" for GRB panels; 0 is straight RGB.
+/// LED colour ordering (RS-Key phy tag 0x0D). The firmware treats any non-zero value as "swap red/green" for GRB panels; 0 is straight RGB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LedColorOrder {
     Rgb,
@@ -1041,9 +1036,7 @@ impl ConfigViewModel {
         }
     }
 
-    /// Row of a phy `led_driver` value in the driver select. Row 0 is the
-    /// "Firmware default" sentinel (`None`); real drivers follow in
-    /// `LedDriverType::all()` order.
+    /// Select row for a phy `led_driver` value; row 0 is the firmware-default (`None`) sentinel.
     fn driver_row(current: Option<u8>) -> usize {
         match current {
             Some(v) => LedDriverType::all()
