@@ -263,6 +263,13 @@ pub(crate) fn open_rskey_card() -> Result<Option<(pcsc::Card, String)>, PFError>
     Ok(None)
 }
 
+// Opening a session changes INUSE/EXCLUSIVE and the PC/SC event counter.
+// Neither indicates a hot-plug. Keep the reader, presence and card identity.
+fn card_fingerprint(name: &str, state: pcsc::State, atr: &[u8]) -> String {
+    let presence = state & (pcsc::State::PRESENT | pcsc::State::EMPTY);
+    format!("{name}:{:x}:{}", presence.bits(), hex::encode(atr))
+}
+
 /// Observe reader/card changes without SELECT or any other card command.
 pub(crate) fn fingerprint() -> Option<String> {
     let ctx = Context::establish(Scope::User).ok()?;
@@ -279,14 +286,36 @@ pub(crate) fn fingerprint() -> Option<String> {
     let entries: Vec<_> = states
         .iter()
         .map(|state| {
-            format!(
-                "{}:{:x}:{}:{}",
-                state.name().to_string_lossy(),
-                state.event_state().bits(),
-                state.event_count(),
-                hex::encode(state.atr())
+            card_fingerprint(
+                &state.name().to_string_lossy(),
+                state.event_state(),
+                state.atr(),
             )
         })
         .collect();
     Some(entries.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::card_fingerprint;
+    use pcsc::State;
+
+    #[test]
+    fn opening_a_session_does_not_signal_a_hotplug() {
+        let idle = State::PRESENT;
+        let busy = idle | State::CHANGED | State::INUSE | State::EXCLUSIVE;
+        assert_eq!(
+            card_fingerprint("key", idle, &[1]),
+            card_fingerprint("key", busy, &[1])
+        );
+    }
+
+    #[test]
+    fn changes_to_presence_reader_or_atr_still_signal_a_hotplug() {
+        let original = card_fingerprint("key", State::PRESENT, &[1]);
+        assert_ne!(original, card_fingerprint("key", State::EMPTY, &[1]));
+        assert_ne!(original, card_fingerprint("other", State::PRESENT, &[1]));
+        assert_ne!(original, card_fingerprint("key", State::PRESENT, &[2]));
+    }
 }

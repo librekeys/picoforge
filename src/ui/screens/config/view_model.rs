@@ -591,19 +591,18 @@ impl ConfigViewModel {
         let weak_self = cx.entity().downgrade();
         let method_clone = method.clone();
 
+        let guard = self.device.read(cx).pause_hotplug();
         self._task = Some(cx.spawn(async move |_, cx| {
+            let _guard = guard;
             let serial_check = expected_serial.clone();
-            let device_still_matches = cx
-                .background_executor()
-                .spawn(async move {
+            let device_still_matches = blocking::unblock(move || {
                     let current = DeviceRepo::read_device_serial_blocking();
                     match (serial_check, current) {
                         (Some(expected), Some(current)) => expected == current,
                         (None, _) => true,
                         _ => false,
                     }
-                })
-                .await;
+                }).await;
 
             if !device_still_matches {
                 let _ = weak_self.update(cx, |this, cx| {
@@ -649,12 +648,7 @@ impl ConfigViewModel {
                 }
             });
 
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    DeviceRepo::write_all_config_blocking(method_clone, phy, led, apps, pin)
-                })
-                .await;
+            let result = blocking::unblock(move || DeviceRepo::write_all_config_blocking(method_clone, phy, led, apps, pin)).await;
 
             let dialog_handle = dialog;
 
@@ -665,10 +659,7 @@ impl ConfigViewModel {
             let fresh_state = if result.is_ok() {
                 let mut state = None;
                 for _ in 0..POST_WRITE_READ_ATTEMPTS {
-                    if let Some(s) = cx
-                        .background_executor()
-                        .spawn(async { DeviceRepo::read_device_state_blocking().ok() })
-                        .await
+                    if let Some(s) = blocking::unblock(move || DeviceRepo::read_device_state_blocking().ok()).await
                     {
                         state = Some(s);
                         break;

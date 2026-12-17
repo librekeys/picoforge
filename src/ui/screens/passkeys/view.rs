@@ -232,7 +232,7 @@ impl PasskeysViewModel {
             .child(
                 labeled_button("reset-device", "Reset Device")
                     .danger()
-                    .disabled(self.loading)
+                    .disabled(self.loading || self.device.read(cx).loading)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_reset_dialog(window, cx);
                     })),
@@ -664,7 +664,11 @@ impl Render for PasskeysViewModel {
             return PageView::build(
                 "Passkeys",
                 "Manage your security PIN and the FIDO credentials (passkeys) stored on your device.",
-                self.render_no_device(theme).into_any_element(),
+                if device.loading {
+                    div().child("Reading device…").into_any_element()
+                } else {
+                    self.render_no_device(theme).into_any_element()
+                },
                 theme,
             )
             .into_any_element();

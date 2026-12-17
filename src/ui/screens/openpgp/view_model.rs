@@ -90,10 +90,7 @@ impl OpenPgpViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::openpgp_read_info_blocking() })
-                .await;
+            let res = blocking::unblock(DeviceRepo::openpgp_read_info_blocking).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -130,7 +127,7 @@ impl OpenPgpViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx.background_executor().spawn(async move { op() }).await;
+            let res = blocking::unblock(op).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {

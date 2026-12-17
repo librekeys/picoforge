@@ -584,7 +584,9 @@ impl Render for ConfigViewModel {
         inner = inner.child(
             h_flex().justify_end().pt_4().child(
                 labeled_button("apply-changes", "Apply Changes")
-                    .disabled(self.loading || hardware_config_disabled)
+                    .disabled(
+                        self.loading || self.device.read(cx).loading || hardware_config_disabled,
+                    )
                     .primary()
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.apply_changes(window, cx);

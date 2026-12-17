@@ -137,10 +137,7 @@ impl OffboardViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::offboard_blocking(serial) })
-                .await;
+            let res = blocking::unblock(move || DeviceRepo::offboard_blocking(serial)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {

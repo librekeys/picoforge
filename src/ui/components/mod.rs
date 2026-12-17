@@ -11,4 +11,5 @@ mod sheet;
 pub mod sidebar;
 mod spinner;
 pub mod tag;
+pub(crate) mod toast;
 pub mod window_header;

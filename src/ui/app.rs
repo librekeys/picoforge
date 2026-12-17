@@ -4,6 +4,7 @@ use crate::ui::components::button::action_button;
 use crate::ui::components::dialog::{open_modal, response_button, response_footer};
 use crate::ui::components::scrollbar;
 use crate::ui::components::sidebar::{AppSidebar, SidebarEvent};
+use crate::ui::components::toast::{self, ToastOverlay};
 
 use crate::ui::components::window_header::window_header;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo};
@@ -16,7 +17,7 @@ use crate::ui::screens::{
     piv::PivViewModel, security::SecurityViewModel, slots::SlotsEvent, slots::SlotsViewModel,
 };
 
-use gpui_kit::component::{WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Disableable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -93,6 +94,7 @@ pub struct ApplicationRoot {
     pub views_store: ViewModelStore,
     pub sidebar: Entity<AppSidebar>,
     pub focus_handle: FocusHandle,
+    toasts: Entity<ToastOverlay>,
     device_picker_open: bool,
     seen_inventory_revision: u64,
 }
@@ -104,6 +106,12 @@ impl ApplicationRoot {
         window.set_native_titlebar_visibility(false);
         let device = cx.new(|_| DeviceRepo::new());
         let sidebar = cx.new(|_| AppSidebar::new(Destination::Home, device.clone()));
+
+        cx.observe(&device, |this, _, cx| {
+            this.sidebar.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach();
 
         cx.observe_button_layout_changed(window, |_, _, cx| cx.notify())
             .detach();
@@ -171,6 +179,7 @@ impl ApplicationRoot {
             views_store: ViewModelStore::new(),
             sidebar,
             focus_handle: cx.focus_handle(),
+            toasts: ToastOverlay::mount(window, cx),
             device_picker_open: false,
             seen_inventory_revision: 0,
         }
@@ -181,46 +190,47 @@ impl ApplicationRoot {
             return;
         }
 
-        let (keys, selected_serial) = {
-            let repo = self.models.device.read(cx);
-            (
-                repo.connected_keys.clone(),
-                repo.selected_key_serial.clone(),
-            )
-        };
-        if keys.len() < 2 {
+        if self.models.device.read(cx).connected_keys.len() < 2 {
             return;
         }
 
         self.device_picker_open = true;
         let app = cx.entity();
-        let can_cancel = selected_serial.is_some();
         open_modal(window, cx, move |dialog, window, cx| {
-            let choices = keys.iter().enumerate().map(|(index, key)| {
-                let serial = key.serial.clone();
-                let firmware_name = match &key.firmware_type {
-                    crate::hal::types::FirmwareType::RSKey => "RS-Key",
-                    _ => "PicoFido",
-                };
-                let current = selected_serial.as_deref() == Some(key.serial.as_str());
-                let label = if current {
-                    format!("{firmware_name} · {} (current)", key.serial)
-                } else {
-                    format!("{firmware_name} · {}", key.serial)
-                };
-                let app = app.clone();
-                action_button(format!("choose-key-{index}"))
-                    .label(label)
-                    .on_click(move |_, window, cx| {
-                        app.update(cx, |this, cx| {
-                            this.device_picker_open = false;
-                            this.models
-                                .device
-                                .update(cx, |repo, cx| repo.select_key(serial.clone(), cx));
-                        });
-                        window.close_dialog(cx);
-                    })
-            });
+            // A hot-plug can replace the inventory while the picker is open.
+            let device = app.read(cx).models.device.read(cx);
+            let selected_serial = device.selected_key_serial.as_deref();
+            let can_cancel = selected_serial.is_some();
+            let choices = device
+                .connected_keys
+                .iter()
+                .enumerate()
+                .map(|(index, key)| {
+                    let serial = key.serial.clone();
+                    let firmware_name = match &key.firmware_type {
+                        crate::hal::types::FirmwareType::RSKey => "RS-Key",
+                        _ => "PicoFido",
+                    };
+                    let current = selected_serial == Some(key.serial.as_str());
+                    let label = if current {
+                        format!("{firmware_name} · {} (current)", key.serial)
+                    } else {
+                        format!("{firmware_name} · {}", key.serial)
+                    };
+                    let app = app.clone();
+                    action_button(format!("choose-key-{index}"))
+                        .disabled(device.loading)
+                        .label(label)
+                        .on_click(move |_, window, cx| {
+                            app.update(cx, |this, cx| {
+                                this.device_picker_open = false;
+                                this.models
+                                    .device
+                                    .update(cx, |repo, cx| repo.select_key(serial.clone(), cx));
+                            });
+                            window.close_dialog(cx);
+                        })
+                });
             let choices = scrollbar::vertical(
                 "key-choices",
                 v_flex().gap_2().children(choices),
@@ -264,6 +274,7 @@ impl Render for ApplicationRoot {
         let connected_key_count = self.models.device.read(cx).connected_keys.len();
         let device_switcher = if connected_key_count > 1 {
             action_button("switch-security-key")
+                .disabled(self.models.device.read(cx).loading)
                 .label(format!("{connected_key_count} security keys"))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_device_picker(window, cx);
@@ -311,7 +322,7 @@ impl Render for ApplicationRoot {
                             window,
                             |_, _, event: &PasskeysEvent, window, cx| match event {
                                 PasskeysEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             },
                         )
@@ -328,7 +339,7 @@ impl Render for ApplicationRoot {
                             window,
                             |_, _, event: &AccountsEvent, window, cx| match event {
                                 AccountsEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             },
                         )
@@ -343,7 +354,7 @@ impl Render for ApplicationRoot {
                         cx.subscribe_in(&view, window, |_, _, event: &SlotsEvent, window, cx| {
                             match event {
                                 SlotsEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             }
                         })
@@ -358,7 +369,7 @@ impl Render for ApplicationRoot {
                         cx.subscribe_in(&view, window, |_, _, event: &PivEvent, window, cx| {
                             match event {
                                 PivEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             }
                         })
@@ -373,7 +384,7 @@ impl Render for ApplicationRoot {
                         cx.subscribe_in(&view, window, |_, _, event: &OpenPgpEvent, window, cx| {
                             match event {
                                 OpenPgpEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             }
                         })
@@ -408,7 +419,7 @@ impl Render for ApplicationRoot {
                             window,
                             |_, _, event: &AttestationEvent, window, cx| match event {
                                 AttestationEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             },
                         )
@@ -425,7 +436,7 @@ impl Render for ApplicationRoot {
                             window,
                             |_, _, event: &OffboardEvent, window, cx| match event {
                                 OffboardEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             },
                         )
@@ -480,5 +491,6 @@ impl Render for ApplicationRoot {
             .size_full()
             .overflow_hidden()
             .child(main_area)
+            .child(self.toasts.clone())
     }
 }

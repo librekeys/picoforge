@@ -88,6 +88,8 @@ impl AccountsViewModel {
     /// A device (un)plug: re-lock and try to (re)load for the new device.
     fn on_device_event(&mut self, cx: &mut Context<Self>) {
         if self.device.read(cx).device_changed {
+            self._task = None;
+            self.loading = false;
             self.accounts.clear();
             self.loaded = false;
             self.needs_password = false;
@@ -137,33 +139,16 @@ impl AccountsViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let required = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::oath_password_required_blocking() })
-                .await;
-            match required {
-                Ok(true) => {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.needs_password = true;
-                        this.loading = false;
-                        cx.notify();
-                    });
+            let result = blocking::unblock(DeviceRepo::oath_initial_accounts_blocking).await;
+            let _ = weak.update(cx, |this, cx| match result {
+                Ok(None) => {
+                    this.needs_password = true;
+                    this.loading = false;
+                    cx.notify();
                 }
-                Ok(false) => {
-                    let list = cx
-                        .background_executor()
-                        .spawn(async { DeviceRepo::oath_list_accounts_blocking(None) })
-                        .await;
-                    let _ = weak.update(cx, |this, cx| this.apply_load(list, None, cx));
-                }
-                Err(e) => {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.loading = false;
-                        log::warn!("OATH probe failed: {e}");
-                        cx.notify();
-                    });
-                }
-            }
+                Ok(Some(accounts)) => this.apply_load(Ok(accounts), None, cx),
+                Err(e) => this.apply_load(Err(e), None, cx),
+            });
         }));
     }
 
@@ -203,10 +188,7 @@ impl AccountsViewModel {
         let pw = self.password.clone();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let list = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::oath_list_accounts_blocking(pw) })
-                .await;
+            let list = blocking::unblock(move || DeviceRepo::oath_list_accounts_blocking(pw)).await;
             let _ = weak.update(cx, |this, cx| this.apply_load(list, None, cx));
         }));
     }
@@ -241,10 +223,8 @@ impl AccountsViewModel {
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
             let pw = password.clone();
-            let list = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::oath_list_accounts_blocking(Some(pw)) })
-                .await;
+            let list =
+                blocking::unblock(move || DeviceRepo::oath_list_accounts_blocking(Some(pw))).await;
             let _ = weak.update(cx, |this, cx| {
                 match &list {
                     Ok(_) => {
@@ -371,10 +351,9 @@ impl AccountsViewModel {
         let new_cache = new.clone();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::oath_set_password_blocking(current, new) })
-                .await;
+            let res =
+                blocking::unblock(move || DeviceRepo::oath_set_password_blocking(current, new))
+                    .await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 if res.is_ok() {
@@ -403,10 +382,9 @@ impl AccountsViewModel {
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
             let id_bg = id.clone();
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::oath_calculate_blocking(pw, id_bg, period) })
-                .await;
+            let res =
+                blocking::unblock(move || DeviceRepo::oath_calculate_blocking(pw, id_bg, period))
+                    .await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -637,10 +615,7 @@ impl AccountsViewModel {
         let pw = self.password.clone();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::oath_add_blocking(pw, cred) })
-                .await;
+            let res = blocking::unblock(move || DeviceRepo::oath_add_blocking(pw, cred)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -761,10 +736,9 @@ impl AccountsViewModel {
         let pw = self.password.clone();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::oath_rename_blocking(pw, old_id, new_id) })
-                .await;
+            let res =
+                blocking::unblock(move || DeviceRepo::oath_rename_blocking(pw, old_id, new_id))
+                    .await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -817,10 +791,7 @@ impl AccountsViewModel {
         let pw = self.password.clone();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::oath_delete_blocking(pw, id) })
-                .await;
+            let res = blocking::unblock(move || DeviceRepo::oath_delete_blocking(pw, id)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -863,10 +834,7 @@ impl AccountsViewModel {
         let status = dialog::open_status_dialog("Resetting OATH Applet", window, cx);
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::oath_reset_blocking() })
-                .await;
+            let res = blocking::unblock(DeviceRepo::oath_reset_blocking).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {

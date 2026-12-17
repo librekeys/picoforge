@@ -1,10 +1,11 @@
 //! Device repository bridging the UI layer to the HAL.
 
+use crate::hal::fido::SupportedKey;
 use crate::hal::firmwares::AnyFirmware;
 use crate::hal::io;
 use crate::hal::types;
 use gpui_kit::*;
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 /// Hot-plug watcher sampling interval; only a device fingerprint change triggers a refresh.
 const HOTPLUG_POLL_MS: u64 = 1000;
@@ -47,8 +48,16 @@ impl EventEmitter<DeviceEvent> for DeviceRepo {}
 #[derive(Clone)]
 pub struct FreshDeviceState {
     pub status: types::FullDeviceStatus,
+    pub fido_info: Option<FidoDeviceInfo>,
     pub led_status: Option<types::LedStatusConfig>,
     pub management_apps: Option<types::ManagementAppConfig>,
+}
+
+struct RefreshResult {
+    keys: Vec<SupportedKey>,
+    selected: Option<String>,
+    // No read until the user chooses between multiple keys.
+    state: Option<Result<FreshDeviceState, crate::error::PFError>>,
 }
 
 // ── DeviceRepo ──────────────────────────────────────────────────────────────
@@ -69,6 +78,9 @@ pub struct DeviceRepo {
     pub device_changed: bool,
     /// Handle to the hot-plug watcher task; dropped (cancelled) with the repo.
     hotplug_watch: Option<Task<()>>,
+    hotplug_guard: Rc<()>,
+    refresh_task: Option<Task<()>>,
+    fido_task: Option<Task<()>>,
 }
 
 impl DeviceRepo {
@@ -86,6 +98,9 @@ impl DeviceRepo {
             loading: false,
             device_changed: false,
             hotplug_watch: None,
+            hotplug_guard: Rc::new(()),
+            refresh_task: None,
+            fido_task: None,
         }
     }
 
@@ -100,8 +115,9 @@ impl DeviceRepo {
 
     // ── OATH (Accounts) blocking wrappers ─────────────────────────────────
 
-    pub fn oath_password_required_blocking() -> Result<bool, crate::error::PFError> {
-        io::oath_password_required()
+    pub fn oath_initial_accounts_blocking()
+    -> Result<Option<Vec<oath::Account>>, crate::error::PFError> {
+        io::oath_initial_accounts()
     }
 
     pub fn oath_list_accounts_blocking(
@@ -439,6 +455,17 @@ impl DeviceRepo {
     }
 
     pub fn read_device_state_blocking() -> Result<FreshDeviceState, crate::error::PFError> {
+        let keys = match crate::hal::fido::discover_supported_keys() {
+            Ok(keys) => keys,
+            Err(error) => {
+                log::debug!("Post-write USB descriptor discovery unavailable: {error}");
+                Vec::new()
+            }
+        };
+        Self::snapshot_blocking(&keys)
+    }
+
+    fn snapshot_blocking(keys: &[SupportedKey]) -> Result<FreshDeviceState, crate::error::PFError> {
         let status = io::read_device_details()?;
         let (led_status, management_apps) = if status.firmware_type == types::FirmwareType::RSKey {
             (
@@ -448,15 +475,9 @@ impl DeviceRepo {
         } else {
             (None, None)
         };
-        let keys = match crate::hal::fido::discover_supported_keys() {
-            Ok(keys) => keys,
-            Err(error) => {
-                log::debug!("Post-write USB descriptor discovery unavailable: {error}");
-                Vec::new()
-            }
-        };
         Ok(FreshDeviceState {
-            status: Self::complete_status(status, &keys),
+            status: Self::complete_status(status, keys),
+            fido_info: Self::get_fido_info_blocking().ok(),
             led_status,
             management_apps,
         })
@@ -652,27 +673,39 @@ impl DeviceRepo {
 
     /// Push a freshly read [`FreshDeviceState`] into the repo and emit [`DeviceEvent::Updated`].
     pub fn apply_fresh_state(&mut self, state: FreshDeviceState, cx: &mut Context<Self>) {
-        let old_serial = self.status.as_ref().map(|s| s.info.serial.clone());
-        self.device_changed = old_serial
+        self.device_changed = self
+            .status
             .as_ref()
-            .map(|s| *s != state.status.info.serial)
-            .unwrap_or(true);
+            .is_none_or(|s| s.info.serial != state.status.info.serial);
         self.status = Some(state.status);
         self.led_status = state.led_status;
         self.management_apps = state.management_apps;
-        self.fido_info = Self::get_fido_info_blocking().ok();
+        self.fido_task = None;
+        self.fido_info = state.fido_info;
+        self.error = None;
         cx.emit(DeviceEvent::Updated);
         cx.notify();
     }
 
-    /// Re-read FIDO info from the device and emit [`DeviceEvent::Updated`] to subscribers.
+    /// A PIN/credential change only invalidates FIDO metadata. Broadcasting a
+    /// full device event here would enumerate credentials and every applet again.
     pub fn update_fido_info(&mut self, cx: &mut Context<Self>) {
-        self.fido_info = Self::get_fido_info_blocking().ok();
-        cx.emit(DeviceEvent::Updated);
-        cx.notify();
+        self.fido_task = Some(cx.spawn(async move |repo, cx| {
+            let info = blocking::unblock(Self::get_fido_info_blocking).await;
+            let _ = repo.update(cx, |repo, cx| {
+                repo.fido_info = info.ok();
+                cx.notify();
+            });
+        }));
     }
 
     // ── Polling cycle ──────────────────────────────────────────────────────
+
+    /// Keep an expected reboot from tearing down the active view model.
+    /// Dropping the token (including on cancellation) resumes discovery.
+    pub(crate) fn pause_hotplug(&self) -> Rc<()> {
+        self.hotplug_guard.clone()
+    }
 
     /// Start the background hot-plug watcher that refreshes the repo when the device fingerprint changes; idempotent.
     pub fn start_hotplug_watch(&mut self, cx: &mut Context<Self>) {
@@ -683,26 +716,20 @@ impl DeviceRepo {
         self.hotplug_watch = Some(cx.spawn(async move |_, cx| {
             // Seed with the fingerprint the initial refresh already reflects so
             // the first tick doesn't re-read an already-loaded device.
-            let mut last = cx
-                .background_executor()
-                .spawn(async { Self::device_fingerprint_blocking() })
-                .await;
+            let mut last = blocking::unblock(Self::device_fingerprint_blocking).await;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(HOTPLUG_POLL_MS))
                     .await;
-                let current = cx
-                    .background_executor()
-                    .spawn(async { Self::device_fingerprint_blocking() })
-                    .await;
+                let current = blocking::unblock(Self::device_fingerprint_blocking).await;
                 if current == last {
                     continue;
                 }
-                // Re-read on the main thread. Skip while a refresh/write is in
+                // Schedule a refresh. Skip while a device read is in
                 // flight and retry next tick (don't commit `last`, or we'd drop
                 // the change). Break when the repo — and thus the app — is gone.
                 let refreshed = weak.update(cx, |repo, cx| {
-                    if repo.loading {
+                    if repo.loading || Rc::strong_count(&repo.hotplug_guard) > 1 {
                         false
                     } else {
                         repo.refresh(cx);
@@ -718,121 +745,135 @@ impl DeviceRepo {
         }));
     }
 
-    /// Rediscover supported keys, read the active device, and emit `Updated`.
+    fn refresh_blocking(previous: Vec<SupportedKey>, selected: Option<String>) -> RefreshResult {
+        let keys = crate::hal::fido::discover_supported_keys().unwrap_or_else(|error| {
+            log::warn!("Could not refresh supported-key inventory: {error}");
+            previous
+        });
+        let selected = selected
+            .filter(|serial| keys.iter().any(|key| &key.serial == serial))
+            .or_else(|| match keys.as_slice() {
+                [only] => Some(only.serial.clone()),
+                _ => None,
+            });
+        crate::hal::transport::pcsc::set_active_device_serial(selected.clone());
+        let state = (keys.len() <= 1 || selected.is_some()).then(|| Self::snapshot_blocking(&keys));
+        RefreshResult {
+            keys,
+            selected,
+            state,
+        }
+    }
+
+    /// Discovery, serial pinning and reads run together off the foreground
+    /// executor. Only the completed snapshot crosses back into GPUI.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_with(cx, Self::refresh_blocking);
+    }
+
+    fn refresh_with(
+        &mut self,
+        cx: &mut Context<Self>,
+        read: impl FnOnce(Vec<SupportedKey>, Option<String>) -> RefreshResult + Send + 'static,
+    ) {
         if self.loading {
             return;
         }
+        let previous = self.connected_keys.clone();
+        let selected = self.selected_key_serial.clone();
+        self.loading = true;
+        self.error = None;
+        cx.notify();
+        self.refresh_task = Some(cx.spawn(async move |repo, cx| {
+            let result = blocking::unblock(move || read(previous, selected)).await;
+            let _ = repo.update(cx, |repo, cx| repo.finish_refresh(result, cx));
+        }));
+    }
 
-        self.begin_load();
-
-        let old_serial = self.status.as_ref().map(|s| s.info.serial.clone());
-        let discovered_keys = match crate::hal::fido::discover_supported_keys() {
-            Ok(keys) => keys,
-            Err(error) => {
-                log::warn!("Could not refresh supported-key inventory: {error}");
-                self.connected_keys.clone()
-            }
-        };
-        if discovered_keys != self.connected_keys {
-            self.connected_keys = discovered_keys;
+    fn finish_refresh(&mut self, result: RefreshResult, cx: &mut Context<Self>) {
+        self.loading = false;
+        if self.connected_keys != result.keys {
+            self.connected_keys = result.keys;
             self.inventory_revision = self.inventory_revision.wrapping_add(1);
         }
+        self.selected_key_serial = result.selected;
+        let error = match result.state {
+            Some(Ok(state)) => return self.apply_fresh_state(state, cx),
+            Some(Err(error)) => Some(error.to_string()),
+            None => None,
+        };
+        self.clear_device(error, cx);
+    }
 
-        if self
-            .selected_key_serial
-            .as_ref()
-            .is_some_and(|serial| !self.connected_keys.iter().any(|key| &key.serial == serial))
-        {
-            self.selected_key_serial = None;
-        }
-
-        if self.selected_key_serial.is_none() && self.connected_keys.len() == 1 {
-            self.selected_key_serial = self.connected_keys.first().map(|key| key.serial.clone());
-        }
-
-        crate::hal::transport::pcsc::set_active_device_serial(self.selected_key_serial.clone());
-
-        if self.connected_keys.len() > 1 && self.selected_key_serial.is_none() {
-            self.status = None;
-            self.fido_info = None;
-            self.led_status = None;
-            self.management_apps = None;
-            self.error = None;
-            self.device_changed = old_serial.is_some();
-            self.end_load();
-            cx.emit(DeviceEvent::Updated);
-            cx.notify();
-            return;
-        }
-
-        match io::read_device_details() {
-            Ok(status) => {
-                self.device_changed = old_serial
-                    .as_ref()
-                    .map(|s| *s != status.info.serial)
-                    .unwrap_or(true);
-                self.status = Some(Self::complete_status(status.clone(), &self.connected_keys));
-
-                match io::get_fido_info() {
-                    Ok(fido) => self.fido_info = Some(fido),
-                    Err(e) => {
-                        log::error!("FIDO Info fetch failed: {}", e);
-                        self.fido_info = None;
-                    }
-                }
-
-                if status.firmware_type == types::FirmwareType::RSKey {
-                    self.led_status = io::read_led_config(status.method.clone()).ok();
-                    self.management_apps = io::read_management_config(status.method.clone()).ok();
-                } else {
-                    self.led_status = None;
-                    self.management_apps = None;
-                }
-            }
-            Err(e) => {
-                self.set_error(format!("{}", e));
-                self.device_changed = false;
-            }
-        }
-
-        self.end_load();
+    fn clear_device(&mut self, error: Option<String>, cx: &mut Context<Self>) {
+        self.device_changed = self.status.take().is_some();
+        self.fido_task = None;
+        self.fido_info = None;
+        self.led_status = None;
+        self.management_apps = None;
+        self.error = error;
         cx.emit(DeviceEvent::Updated);
         cx.notify();
     }
 
-    /// Select one of the currently discovered supported keys and refresh its state.
+    /// Keep serial pinning stable throughout a read.
     pub(crate) fn select_key(&mut self, serial: String, cx: &mut Context<Self>) {
-        if !self.connected_keys.iter().any(|key| key.serial == serial) {
+        if self.loading || !self.connected_keys.iter().any(|key| key.serial == serial) {
             return;
         }
-        self.selected_key_serial = Some(serial.clone());
-        crate::hal::transport::pcsc::set_active_device_serial(Some(serial));
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.info.serial != serial)
+        {
+            // Retire credentials before discovery can redirect the transports.
+            self.clear_device(None, cx);
+        }
+        self.selected_key_serial = Some(serial);
         self.refresh(cx);
     }
+}
 
-    // ── State lifecycle helpers ────────────────────────────────────────────
-
-    /// Mark the repo as loading.
-    pub fn begin_load(&mut self) {
-        self.loading = true;
-        self.error = None;
+/// Hold a simulated device read until the foreground has rendered a new page.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) async fn check_slow_refresh(
+    device: Entity<DeviceRepo>,
+    cx: &mut AsyncApp,
+    navigate: impl FnOnce(&mut AsyncApp),
+) {
+    use std::{sync::mpsc, thread};
+    let foreground = thread::current().id();
+    let (started, ready) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    device.update(cx, |repo, cx| {
+        repo.refresh_with(cx, move |keys, selected| {
+            started.send(thread::current().id()).unwrap();
+            wait.recv_timeout(Duration::from_secs(10))
+                .expect("foreground blocked on HAL");
+            RefreshResult {
+                keys,
+                selected,
+                state: None,
+            }
+        });
+        repo.refresh_with(cx, |_, _| panic!("concurrent refresh was not coalesced"));
+    });
+    let worker = blocking::unblock(move || ready.recv_timeout(Duration::from_secs(5)))
+        .await
+        .unwrap();
+    assert_ne!(worker, foreground);
+    navigate(cx);
+    assert!(cx.update(|cx| device.read(cx).loading));
+    release.send(()).unwrap();
+    for _ in 0..100 {
+        if !cx.update(|cx| device.read(cx).loading) {
+            return;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
     }
-
-    /// Mark the repo as finished loading.
-    pub fn end_load(&mut self) {
-        self.loading = false;
-    }
-
-    /// Set an error state on the repo.
-    pub fn set_error(&mut self, error: String) {
-        self.status = None;
-        self.fido_info = None;
-        self.led_status = None;
-        self.management_apps = None;
-        self.loading = false;
-        self.error = Some(error);
-    }
+    panic!("refresh result never reached GPUI");
 }
 
 #[cfg(test)]

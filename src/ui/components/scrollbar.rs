@@ -206,20 +206,23 @@ pub(crate) fn vertical(id: &'static str, content: Div, window: &mut Window, cx: 
             if handle.max_offset().y <= px(0.) {
                 return;
             }
+            // Mouse events run outside paint. Capture the owner now, while
+            // GPUI has a current view, and invalidate it from the callbacks.
+            let view_id = window.current_view();
             let down = indicator.clone();
-            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase.capture() && event.button == MouseButton::Left && hit.is_hovered(window) {
                     down.borrow_mut().pressed = true;
-                    window.request_animation_frame();
+                    cx.notify(view_id);
                 }
             });
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, _| {
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                 if phase.capture()
                     && event.button == MouseButton::Left
                     && indicator.borrow().pressed
                 {
                     indicator.borrow_mut().pressed = false;
-                    window.request_animation_frame();
+                    cx.notify(view_id);
                 }
             });
         },

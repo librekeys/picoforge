@@ -7,7 +7,16 @@ use gpui_kit::base::{
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeSet};
-use gpui_kit::{App, Window, px};
+use gpui_kit::{App, Hsla, Window, px, rgb};
+
+// Adwaita uses an opaque dark toast surface in both appearance modes.
+pub(crate) fn toast_colors() -> (Hsla, Hsla, Hsla) {
+    (
+        rgb(0x505053).into(),
+        rgb(0xffffff).into(),
+        rgb(0x000006).into(),
+    )
+}
 
 #[cfg(target_os = "windows")]
 const PLATFORM_THEME: &str = include_str!("../../themes/windows.json");

@@ -541,7 +541,9 @@ impl Render for HomeViewModel {
         PageView::build(
             "Device Overview",
             "Quick view of your device status and specifications.",
-            if !connected {
+            if device.loading && !connected {
+                div().child("Reading device…").into_any_element()
+            } else if !connected {
                 no_device(cx.theme()).into_any_element()
             } else {
                 let status = device.status.as_ref().unwrap();

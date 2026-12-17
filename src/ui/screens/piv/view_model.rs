@@ -186,10 +186,7 @@ impl PivViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::piv_read_info_blocking() })
-                .await;
+            let res = blocking::unblock(DeviceRepo::piv_read_info_blocking).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -226,7 +223,7 @@ impl PivViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx.background_executor().spawn(async move { op() }).await;
+            let res = blocking::unblock(op).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -367,10 +364,7 @@ impl PivViewModel {
             let Ok(Ok(Some(path))) = receiver.await else {
                 return;
             };
-            let der = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::piv_export_cert_blocking(slot) })
-                .await;
+            let der = blocking::unblock(move || DeviceRepo::piv_export_cert_blocking(slot)).await;
             let _ = view.update(cx, |_, cx| match der {
                 Ok(der) => {
                     let pem = der_to_pem(&der);
@@ -959,10 +953,7 @@ impl PivViewModel {
             let Ok(Ok(Some(path))) = receiver.await else {
                 return;
             };
-            let der = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::piv_attest_blocking(slot) })
-                .await;
+            let der = blocking::unblock(move || DeviceRepo::piv_attest_blocking(slot)).await;
             let _ = view.update(cx, |_, cx| match der {
                 Ok(der) => match std::fs::write(&path, der_to_pem(&der)) {
                     Ok(_) => cx.emit(PivEvent::Notification(format!(

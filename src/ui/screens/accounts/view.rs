@@ -158,6 +158,14 @@ impl Render for AccountsViewModel {
         const TITLE: &str = "Accounts";
         const SUBTITLE: &str = "One-time password accounts (OATH).";
 
+        let device = self.device.read(cx);
+        if (device.loading && device.status.is_none())
+            || (self.loading && !self.loaded && !self.needs_password)
+        {
+            return PageView::build(TITLE, SUBTITLE, "Reading accounts…", cx.theme())
+                .into_any_element();
+        }
+
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
             return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)

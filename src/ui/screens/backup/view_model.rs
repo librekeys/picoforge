@@ -62,10 +62,7 @@ impl BackupViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::backup_status_blocking() })
-                .await;
+            let res = blocking::unblock(DeviceRepo::backup_status_blocking).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 if let Ok(s) = res {
@@ -136,10 +133,7 @@ impl BackupViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::backup_export_blocking(pin) })
-                .await;
+            let res = blocking::unblock(move || DeviceRepo::backup_export_blocking(pin)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -242,7 +236,7 @@ impl BackupViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx.background_executor().spawn(async move { op() }).await;
+            let res = blocking::unblock(op).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {

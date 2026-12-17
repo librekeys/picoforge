@@ -55,10 +55,7 @@ impl AuditViewModel {
         }
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::audit_status_blocking() })
-                .await;
+            let res = blocking::unblock(DeviceRepo::audit_status_blocking).await;
             let _ = weak.update(cx, |this, cx| {
                 this.enabled = res.ok();
                 cx.notify();
@@ -138,10 +135,9 @@ impl AuditViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::audit_set_enabled_blocking(enable, pin) })
-                .await;
+            let res =
+                blocking::unblock(move || DeviceRepo::audit_set_enabled_blocking(enable, pin))
+                    .await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -223,10 +219,7 @@ impl AuditViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::audit_log_blocking(pin) })
-                .await;
+            let res = blocking::unblock(move || DeviceRepo::audit_log_blocking(pin)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -297,10 +290,8 @@ impl AuditViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::audit_verify_blocking(pin, expect) })
-                .await;
+            let res =
+                blocking::unblock(move || DeviceRepo::audit_verify_blocking(pin, expect)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {

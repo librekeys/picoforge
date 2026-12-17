@@ -9,7 +9,6 @@ use gpui_kit::component::{
     dialog::{DialogEntrance, DialogFooter, DialogId},
     h_flex,
     input::{InputEvent, InputState},
-    notification::Notification,
     v_flex,
 };
 use gpui_kit::*;
@@ -227,23 +226,7 @@ impl PinPromptContent {
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, cx| {
                     window.close_dialog_by_id(id, cx);
-                    let theme = cx.theme();
-                    let toast = Notification::new()
-                        .id::<PinPromptContent>()
-                        .placement(Anchor::BottomCenter)
-                        .message(message)
-                        .bg(theme.overlay.alpha(0.85))
-                        .text_color(if theme.mode.is_dark() {
-                            theme.foreground
-                        } else {
-                            theme.background
-                        })
-                        .text_center()
-                        .border_0()
-                        .rounded_full()
-                        .py_3()
-                        .px_8();
-                    window.push_notification(toast, cx);
+                    super::toast::show(window, cx, message);
                 });
             });
         }

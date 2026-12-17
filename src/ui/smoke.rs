@@ -102,6 +102,48 @@ fn check_warning_wrap(window: &mut Window, cx: &mut App) {
     window.draw(cx).clear(cx);
 }
 
+// Exercise GPUI's event dispatch outside paint, including release off the thumb.
+fn drag_scrollbar(window: &mut Window, cx: &mut App) {
+    use gpui_kit::{
+        MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
+    };
+    let viewport = window.viewport_size();
+    let start = point(viewport.width - px(12.), px(88.));
+    let end = start + point(px(-60.), px(95.));
+    let move_to = |position, pressed_button| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button,
+            ..Default::default()
+        })
+    };
+    window.dispatch_event(move_to(start, None), cx);
+    window.draw(cx).clear(cx);
+    let down = window.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            position: start,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    assert!(!down.propagate, "scrollbar did not handle the press");
+    window.draw(cx).clear(cx);
+    window.dispatch_event(move_to(end, Some(MouseButton::Left)), cx);
+    window.draw(cx).clear(cx);
+    window.dispatch_event(
+        PlatformInput::MouseUp(MouseUpEvent {
+            position: end,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    window.draw(cx).clear(cx);
+}
+
 fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut App) {
     let mode = cx.theme().mode;
     let scrollbar = base::Theme::global(cx).scrollbar;
@@ -146,6 +188,10 @@ fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut 
             cx.notify();
         });
         window.draw(cx).clear(cx);
+    }
+    // About overflows the compact viewport in every light palette.
+    if !mode.is_dark() {
+        drag_scrollbar(window, cx);
     }
     let device = view.read(cx).models.device.clone();
     device.update(cx, |repo, cx| {
@@ -209,6 +255,21 @@ fn desktop_palettes_and_pin_dialogs() {
             });
             cx.spawn(async move |cx| {
                 let (handle, view) = opening.await.unwrap();
+                let device = cx.update(|cx| view.read(cx).models.device.clone());
+                super::models::device::check_slow_refresh(device, cx, |cx| {
+                    handle
+                        .update(cx, |_, window, cx| {
+                            view.update(cx, |root, cx| {
+                                root.active_destination = Destination::Passkeys;
+                                cx.notify();
+                            });
+                            window.draw(cx).clear(cx);
+                            assert!(view.read(cx).views_store.passkeys.is_some());
+                            super::components::toast::check_toasts(window, cx);
+                        })
+                        .unwrap();
+                })
+                .await;
                 for palette in [
                     include_str!("../../themes/linux.json"),
                     include_str!("../../themes/windows.json"),

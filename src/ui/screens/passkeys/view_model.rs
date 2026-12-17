@@ -35,8 +35,13 @@ impl EventEmitter<PasskeysEvent> for PasskeysViewModel {}
 impl PasskeysViewModel {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>, models: &AppModels) -> Self {
         let device = models.device.clone();
-        cx.subscribe(&device, |this: &mut Self, _, _: &DeviceEvent, cx| {
-            this.refresh_if_unlocked(cx);
+        cx.observe(&device, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&device, |this: &mut Self, repo, _: &DeviceEvent, cx| {
+            if repo.read(cx).device_changed {
+                this.lock_storage(cx);
+            } else {
+                this.refresh_if_unlocked(cx);
+            }
         })
         .detach();
         Self {
@@ -69,10 +74,8 @@ impl PasskeysViewModel {
 
         self._task = Some(cx.spawn(async move |_, cx| {
             let pin_for_bg = pin.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::get_credentials_blocking(pin_for_bg) })
-                .await;
+            let result =
+                blocking::unblock(move || DeviceRepo::get_credentials_blocking(pin_for_bg)).await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -122,10 +125,10 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::delete_credential_blocking(pin, credential_id) })
-                .await;
+            let result = blocking::unblock(move || {
+                DeviceRepo::delete_credential_blocking(pin, credential_id)
+            })
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(_) => {
@@ -150,10 +153,7 @@ impl PasskeysViewModel {
     fn refresh_credentials(&mut self, pin: String, cx: &mut Context<Self>) {
         let weak_self = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::get_credentials_blocking(pin) })
-                .await;
+            let result = blocking::unblock(move || DeviceRepo::get_credentials_blocking(pin)).await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -278,10 +278,8 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::change_fido_pin_blocking(None, new) })
-                .await;
+            let result =
+                blocking::unblock(move || DeviceRepo::change_fido_pin_blocking(None, new)).await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -443,10 +441,9 @@ impl PasskeysViewModel {
         let new_for_sync = new.clone();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::change_fido_pin_blocking(Some(current), new) })
-                .await;
+            let result =
+                blocking::unblock(move || DeviceRepo::change_fido_pin_blocking(Some(current), new))
+                    .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -486,12 +483,10 @@ impl PasskeysViewModel {
 
         self._task = Some(cx.spawn(async move |_, cx| {
             let current_for_bg = current.clone();
-            let res_len = cx
-                .background_executor()
-                .spawn(
-                    async move { DeviceRepo::set_min_pin_length_blocking(current_for_bg, min_len) },
-                )
-                .await;
+            let res_len = blocking::unblock(move || {
+                DeviceRepo::set_min_pin_length_blocking(current_for_bg, min_len)
+            })
+            .await;
 
             if let Err(e) = res_len {
                 log::error!("Failed to set minimum PIN length: {}", e);
@@ -507,12 +502,10 @@ impl PasskeysViewModel {
 
             if !new_pin.is_empty() {
                 let new_pin_for_sync = new_pin.clone();
-                let res_pin = cx
-                    .background_executor()
-                    .spawn(
-                        async move { DeviceRepo::change_fido_pin_blocking(Some(current), new_pin) },
-                    )
-                    .await;
+                let res_pin = blocking::unblock(move || {
+                    DeviceRepo::change_fido_pin_blocking(Some(current), new_pin)
+                })
+                .await;
                 let _ = weak_self.update(cx, |this, cx| match res_pin {
                     Ok(_) => {
                         log::info!("Minimum length and PIN updated successfully.");
@@ -561,10 +554,7 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::get_enterprise_attestation_csr_blocking() })
-                .await;
+            let result = blocking::unblock(DeviceRepo::get_enterprise_attestation_csr_blocking).await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -612,12 +602,10 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    DeviceRepo::upload_enterprise_attestation_cert_blocking(pin, cert_path)
-                })
-                .await;
+            let result = blocking::unblock(move || {
+                DeviceRepo::upload_enterprise_attestation_cert_blocking(pin, cert_path)
+            })
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -675,10 +663,9 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::enable_enterprise_attestation_blocking(pin) })
-                .await;
+            let result =
+                blocking::unblock(move || DeviceRepo::enable_enterprise_attestation_blocking(pin))
+                    .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -774,27 +761,27 @@ impl PasskeysViewModel {
             );
         });
 
+        let guard = self.device.read(cx).pause_hotplug();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let reconnected = cx
-                .background_executor()
-                .spawn(async move {
-                    let start = std::time::Instant::now();
-                    while start.elapsed().as_secs() < 15 {
-                        std::thread::sleep(std::time::Duration::from_millis(200));
-                        if !DeviceRepo::check_fido_available_blocking() {
-                            break;
-                        }
+            let _guard = guard;
+            let reconnected = blocking::unblock(move || {
+                let start = std::time::Instant::now();
+                while start.elapsed().as_secs() < 15 {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    if !DeviceRepo::check_fido_available_blocking() {
+                        break;
                     }
+                }
 
-                    while start.elapsed().as_secs() < 15 {
-                        std::thread::sleep(std::time::Duration::from_millis(500));
-                        if DeviceRepo::check_fido_available_blocking() {
-                            return true;
-                        }
+                while start.elapsed().as_secs() < 15 {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    if DeviceRepo::check_fido_available_blocking() {
+                        return true;
                     }
-                    false
-                })
-                .await;
+                }
+                false
+            })
+            .await;
 
             if !reconnected {
                 let _ = weak_self.update(cx, |this, cx| {
@@ -814,10 +801,7 @@ impl PasskeysViewModel {
                 d.set_loading("Touch your security key now to confirm the reset...", cx);
             });
 
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::reset_device_blocking() })
-                .await;
+            let result = blocking::unblock(DeviceRepo::reset_device_blocking).await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -826,10 +810,6 @@ impl PasskeysViewModel {
                     let _ = status_handle.update(cx, |d, cx| {
                         d.set_success(msg, cx);
                     });
-                    cx.emit(PasskeysEvent::Notification(
-                        "Device reset successfully".into(),
-                    ));
-                    this.lock_storage(cx);
                     this.sync_fido_state(None, cx);
                 }
                 Err(e) => {
@@ -853,7 +833,7 @@ impl PasskeysViewModel {
         if let Some(pin) = &self.cached_pin {
             self.open_delete_dialog(&cred, pin.clone(), window, cx);
         } else {
-            window.push_notification("Session expired, please unlock again.", cx);
+            crate::ui::components::toast::show(window, cx, "Session expired. Please unlock again.");
             self.lock_storage(cx);
         }
     }

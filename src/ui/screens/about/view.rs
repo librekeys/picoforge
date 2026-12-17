@@ -4,7 +4,7 @@ use crate::ui::components::button::outlined_button;
 use crate::ui::components::{card::Card, page_view::PageView};
 use crate::ui::screens::about::view_model::AboutViewModel;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, StyledExt, h_flex, v_flex};
 use gpui_kit::*;
 
 impl Render for AboutViewModel {
@@ -36,7 +36,7 @@ impl Render for AboutViewModel {
             .label(label)
             .on_click(move |_, window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(version.to_owned()));
-                window.push_notification("Version copied", cx);
+                crate::ui::components::toast::show(window, cx, "Version copied");
             });
         let resource_button = |id: &'static str, label: &'static str| {
             let button = outlined_button(id);
