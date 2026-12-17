@@ -74,7 +74,7 @@ impl AccountsViewModel {
             "icons/trash-2.svg",
             "Delete Account",
         )
-        .ghost()
+        .danger()
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_delete_dialog(&acc_for_delete, window, cx);
         }));
@@ -216,13 +216,15 @@ impl Render for AccountsViewModel {
         };
         let theme = cx.theme();
         let password_btn = labeled_button("oath-password", password_label)
+            .danger()
+            .disabled(self.loading || !self.loaded)
             .on_click(cx.listener(|this, _, window, cx| this.open_password_dialog(window, cx)));
         let refresh_btn = refresh_button("refresh-oath")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let add_btn = labeled_button("add-account", "Add account")
             .primary()
-            .disabled(self.loading)
+            .disabled(self.loading || !self.loaded)
             .on_click(cx.listener(|this, _, window, cx| this.open_add_dialog(window, cx)));
         let reset_btn = action_button("reset-oath")
             .label("Reset OATH applet")
@@ -230,10 +232,18 @@ impl Render for AccountsViewModel {
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_reset_dialog(window, cx)));
 
+        let remove_password = self.password_is_set().then(|| {
+            labeled_button("remove-oath-password", "Remove password")
+                .danger()
+                .disabled(self.loading || !self.loaded)
+                .on_click(cx.listener(|this, _, window, cx| this.open_remove_password(window, cx)))
+        });
+
         let toolbar = h_flex()
             .gap_2()
             .flex_wrap()
             .child(password_btn)
+            .children(remove_password)
             .child(refresh_btn)
             .child(add_btn);
         let list = if rows.is_empty() {

@@ -81,6 +81,7 @@ impl Render for BackupViewModel {
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_export(window, cx)));
         let seal_btn = labeled_button("bk-seal", "Seal window")
+            .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_finalize(window, cx)));
         let restore_btn = action_button("bk-restore")

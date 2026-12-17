@@ -289,6 +289,11 @@ impl PivViewModel {
             })
         };
 
+        let replacing = self
+            .info
+            .as_ref()
+            .and_then(|i| i.slots.iter().find(|s| s.slot == slot))
+            .is_none_or(|s| s.meta.is_some() || s.has_cert);
         open_modal(window, cx, move |dialog, _window, _| {
             let algo_sel = algo_sel.clone();
             let pin_sel = pin_sel.clone();
@@ -305,7 +310,11 @@ impl PivViewModel {
             };
             dialog
                 .title(format!("Generate — {}", piv::slot_label(slot)))
-                .child("Generates a new key pair and a self-signed certificate in this slot.")
+                .child(if replacing {
+                    "Generating a key replaces the key and certificate in this slot. This cannot be undone."
+                } else {
+                    "Generates a new key pair and a self-signed certificate in this slot."
+                })
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
@@ -324,7 +333,7 @@ impl PivViewModel {
                         ),
                 )
                 .on_ok(move |_, window, cx| {
-                    ok(window, cx);
+                    if !replacing { ok(window, cx); }
                     false
                 })
                 .footer({
@@ -334,8 +343,7 @@ impl PivViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("gen")
-                            .primary()
-                            .label("Generate")
+                            .primary().when(replacing, |b| b.danger()).label(if replacing { "Regenerate" } else { "Generate" })
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -522,7 +530,7 @@ impl PivViewModel {
         };
         open_modal(window, cx, move |dialog, _w, _| {
             let mgm = mgm.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             dialog
                 .title(format!("Delete certificate — {}", piv::slot_label(slot)))
@@ -536,10 +544,7 @@ impl PivViewModel {
                             .label(mgm_label),
                     ),
                 )
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![
@@ -599,7 +604,7 @@ impl PivViewModel {
             let pin = pin.clone();
             let pin_tries = pin_tries.clone();
             let puk_tries = puk_tries.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             let field = |label: &str, sel: &Entity<SelectState<Vec<LabeledU8>>>| {
                 gpui_kit::component::v_flex()
@@ -628,10 +633,7 @@ impl PivViewModel {
                                 .label(mgm_label),
                         ),
                 )
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![
@@ -639,7 +641,7 @@ impl PivViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
-                            .primary()
+                            .danger()
                             .label("Apply")
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
@@ -716,7 +718,7 @@ impl PivViewModel {
             let algo_sel = algo_sel.clone();
             let touch_sel = touch_sel.clone();
             let gen_key = gen_key.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             let field = |label: &str, sel: &Entity<SelectState<Vec<LabeledU8>>>| {
                 gpui_kit::component::v_flex()
@@ -756,10 +758,7 @@ impl PivViewModel {
                                 ),
                         ),
                 )
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![
@@ -767,8 +766,7 @@ impl PivViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
-                            .primary()
-                            .label("Change")
+                            .danger().label("Change")
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -905,17 +903,22 @@ impl PivViewModel {
                 });
             })
         };
+        let replacing = self
+            .info
+            .as_ref()
+            .and_then(|i| i.slots.iter().find(|s| s.slot == slot))
+            .is_none_or(|s| s.has_cert || (is_key && s.meta.is_some()));
         open_modal(window, cx, move |dialog, _w, _| {
             let mgm = mgm.clone();
             let ok = submit.clone();
             let btn = submit.clone();
             dialog
-                .title(if is_key {
-                    "Import Key"
-                } else {
-                    "Import Certificate"
+                .title(format!("Import {} — {}", if is_key { "Key" } else { "Certificate" }, piv::slot_label(slot)))
+                .child(match (replacing, is_key) {
+                    (true, true) => "Importing replaces any existing private key. The current certificate may no longer match. This cannot be undone.",
+                    (true, false) => "Importing replaces this slot's certificate. This cannot be undone.",
+                    _ => "Enter the management key to authorise the import.",
                 })
-                .child("Enter the management key to authorise the import.")
                 .child(
                     gpui_kit::component::v_flex().gap_2().pb_2().child(
                         Entry::new(&mgm)
@@ -924,7 +927,7 @@ impl PivViewModel {
                     ),
                 )
                 .on_ok(move |_, window, cx| {
-                    ok(window, cx);
+                    if !replacing { ok(window, cx); }
                     false
                 })
                 .footer({
@@ -934,8 +937,7 @@ impl PivViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
-                            .primary()
-                            .label("Import")
+                            .primary().when(replacing, |b| b.danger()).label(if replacing { "Replace" } else { "Import" })
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -1008,7 +1010,7 @@ impl PivViewModel {
         };
         open_modal(window, cx, move |dialog, _w, _| {
             let mgm = mgm.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             dialog
                 .title(format!("Delete key — {}", piv::slot_label(slot)))
@@ -1019,10 +1021,7 @@ impl PivViewModel {
                         .pb_2()
                         .child(Entry::new(&mgm).when(protected, Entry::password).label(mgm_label)),
                 )
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![
@@ -1079,7 +1078,7 @@ impl PivViewModel {
         open_modal(window, cx, move |dialog, _w, _| {
             let dst_sel = dst_sel.clone();
             let mgm = mgm.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             dialog
                 .title(format!("Move key from {}", piv::slot_label(src)))
@@ -1096,10 +1095,7 @@ impl PivViewModel {
                                 .label(mgm_label),
                         ),
                 )
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![
@@ -1107,7 +1103,7 @@ impl PivViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("mv")
-                            .primary()
+                            .danger()
                             .label("Move")
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])

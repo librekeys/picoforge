@@ -9,7 +9,7 @@ use crate::ui::components::dialog::{open_modal, response_button, response_footer
 use crate::ui::components::form::Entry;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, FirmwareType, audit};
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::button::{ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 
@@ -105,7 +105,20 @@ impl AuditViewModel {
                 "Turns the journal OFF — no further events are recorded. Requires the FIDO PIN (or a touch if none is set) plus a touch to confirm.",
             )
         };
-        Self::open_gate_dialog(title, body, pin, None, submit, window, cx);
+        let action = if enable {
+            ("Enable", ButtonVariant::Primary)
+        } else {
+            ("Disable", ButtonVariant::Danger)
+        };
+        Self::open_gate_dialog(
+            (title, action.0, action.1),
+            body,
+            pin,
+            None,
+            submit,
+            window,
+            cx,
+        );
     }
 
     fn run_toggle(
@@ -184,7 +197,7 @@ impl AuditViewModel {
             })
         };
         Self::open_gate_dialog(
-            "Read Audit Journal",
+            ("Read Audit Journal", "Read", ButtonVariant::Primary),
             "Exports the security journal. Requires the FIDO PIN, or a touch if no PIN is set.",
             pin,
             None,
@@ -257,7 +270,7 @@ impl AuditViewModel {
             })
         };
         Self::open_gate_dialog(
-            "Verify Audit Checkpoint",
+            ("Verify Audit Checkpoint", "Verify", ButtonVariant::Primary),
             "Exports the journal and checks a fresh DEVK-signed checkpoint over it — proving the log is authentic and the device genuine.",
             pin,
             Some(("Expected key (optional)", expect)),
@@ -317,7 +330,7 @@ impl AuditViewModel {
 
     /// A dialog with an optional-PIN field and an optional second field.
     fn open_gate_dialog(
-        title: &'static str,
+        (title, label, variant): (&'static str, &'static str, ButtonVariant),
         body: &'static str,
         pin: Entity<InputState>,
         extra: Option<(&'static str, Entity<InputState>)>,
@@ -342,7 +355,9 @@ impl AuditViewModel {
                 .child(body)
                 .child(fields)
                 .on_ok(move |_, window, cx| {
-                    ok(window, cx);
+                    if !matches!(variant, ButtonVariant::Danger) {
+                        ok(window, cx);
+                    }
                     false
                 })
                 .footer({
@@ -352,8 +367,8 @@ impl AuditViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("run")
-                            .primary()
-                            .label("Run")
+                            .with_variant(variant)
+                            .label(label)
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })

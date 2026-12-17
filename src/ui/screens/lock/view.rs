@@ -81,6 +81,7 @@ impl Render for LockViewModel {
             .disabled(self.loading || !locked)
             .on_click(cx.listener(|this, _, window, cx| this.open_unlock(window, cx)));
         let disable_btn = labeled_button("lk-disable", "Disable lock")
+            .danger()
             .disabled(self.loading || !locked)
             .on_click(cx.listener(|this, _, window, cx| this.open_disable(window, cx)));
 

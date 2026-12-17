@@ -381,14 +381,13 @@ impl PasskeysViewModel {
             let new_pin_value = new_pin.clone();
             let confirm = confirm_pin.clone();
             let slider_handle = slider.clone();
-            let submit_for_ok = submit.clone();
             let submit_for_btn = submit.clone();
             let _ = window;
 
             dialog
                 .title("Update Minimum PIN Length")
                 .child(
-                    "Set the minimum allowed PIN length (4-63 characters) and enter a new PIN that meets this requirement.",
+                    "Raising the minimum may require a PIN change. The new limit takes effect even if changing the PIN fails.",
                 )
                 .child(
                     gpui_kit::component::v_flex()
@@ -408,10 +407,7 @@ impl PasskeysViewModel {
                         )
                         .child(Entry::new(&confirm).password().label("Confirm New PIN")),
                 )
-                .on_ok(move |_, window, cx| {
-                    submit_for_ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let submit_clone = submit_for_btn.clone();
                     response_footer().children(vec![
@@ -419,7 +415,7 @@ impl PasskeysViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("update")
-                            .primary()
+                            .danger()
                             .label("Update")
                             .on_click(move |_, window, cx| {
                                 submit_clone(window, cx);
@@ -651,7 +647,7 @@ impl PasskeysViewModel {
             "Enable Enterprise Attestation",
             "Enter your device PIN to enable enterprise attestation",
             "Enter FIDO PIN",
-            Some("This operation is irreversible"),
+            Some("You cannot turn enterprise attestation off after enabling it."),
             "Enable",
             window,
             cx,
@@ -729,7 +725,7 @@ impl PasskeysViewModel {
                     "Upload Certificate",
                     "Enter your device PIN to upload the certificate to the device",
                     "Enter FIDO PIN",
-                    None,
+                    Some("Uploading replaces any existing enterprise attestation certificate."),
                     "Upload",
                     window,
                     cx,

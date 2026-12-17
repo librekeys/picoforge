@@ -7,6 +7,7 @@ use crate::ui::models::device::openpgp;
 use crate::ui::screens::openpgp::view_model::OpenPgpViewModel;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 fn kv(label: &str, value: String, theme: &Theme) -> impl IntoElement {
@@ -79,6 +80,7 @@ impl OpenPgpViewModel {
                             format!("gen-{}", slot.label()),
                             if k.present { "Regenerate" } else { "Generate" },
                         )
+                        .when(k.present, |b| b.danger())
                         .disabled(d)
                         .on_click(cx.listener(
                             move |this, _, window, cx| {

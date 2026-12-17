@@ -11,6 +11,7 @@ use crate::ui::components::form::{select_state, selected_key};
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, USB_CAP_OPENPGP, openpgp};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use openpgp::PgpSlot;
 
@@ -324,6 +325,11 @@ impl OpenPgpViewModel {
                 });
             })
         };
+        let replacing = self
+            .info
+            .as_ref()
+            .and_then(|i| i.keys.iter().find(|k| k.slot == slot))
+            .is_none_or(|k| k.present);
         open_modal(window, cx, move |dialog, _w, _| {
             let algo_sel = algo_sel.clone();
             let admin = admin.clone();
@@ -331,7 +337,11 @@ impl OpenPgpViewModel {
             let btn = submit.clone();
             dialog
                 .title(format!("Generate — {}", slot.label()))
-                .child("Generates a new key pair in this slot (overwrites any existing key). This can take several seconds for RSA.")
+                .child(if replacing {
+                    "This permanently replaces the existing key. You may lose access to data encrypted with it."
+                } else {
+                    "Generate a key pair in this slot. This can take several seconds for RSA."
+                })
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
@@ -343,7 +353,7 @@ impl OpenPgpViewModel {
                         .child(Entry::new(&admin).password().label("Admin PIN (PW3)")),
                 )
                 .on_ok(move |_, window, cx| {
-                    ok(window, cx);
+                    if !replacing { ok(window, cx); }
                     false
                 })
                 .footer({
@@ -353,8 +363,7 @@ impl OpenPgpViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("gen")
-                            .primary()
-                            .label("Generate")
+                            .primary().when(replacing, |b| b.danger()).label(if replacing { "Regenerate" } else { "Generate" })
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })

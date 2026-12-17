@@ -88,7 +88,7 @@ impl OffboardViewModel {
         };
         open_modal(window, cx, move |dialog, _w, _| {
             let confirm = confirm.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             let serial = serial.clone();
             dialog
@@ -102,10 +102,7 @@ impl OffboardViewModel {
                         .pb_2()
                         .child(Entry::new(&confirm).label("Confirmation")),
                 )
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![

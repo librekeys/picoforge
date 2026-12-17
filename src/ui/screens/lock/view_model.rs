@@ -235,7 +235,7 @@ impl LockViewModel {
             "Restores the plaintext seed so FIDO works without an unlock. Needs the lock key and the FIDO PIN; touch to confirm.",
             Some(("Lock key (24 words)", phrase)),
             pin,
-            ("Disable lock", ButtonVariant::Primary),
+            ("Disable lock", ButtonVariant::Danger),
             submit,
             window,
             cx,
@@ -291,7 +291,7 @@ impl LockViewModel {
         open_modal(window, cx, move |dialog, _w, _| {
             let pin = pin.clone();
             let extra = extra.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             let (action_label, action_variant) = action;
             let mut fields = gpui_kit::component::v_flex().gap_3().pb_2();
@@ -303,10 +303,7 @@ impl LockViewModel {
                 .title(title)
                 .child(body)
                 .child(fields)
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![

@@ -10,10 +10,13 @@ use crate::ui::components::form::{Entry, Picker};
 use crate::ui::components::form::{LabeledU8, select_state, selected_key};
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, USB_CAP_OATH, oath};
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::button::{ButtonVariant, ButtonVariants};
 use gpui_kit::component::select::SelectState;
 use gpui_kit::*;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub(in crate::ui) const PASSWORD_WARNING: &str =
+    "This password protects all OATH accounts. Do not enter an account's TOTP secret.";
 
 // Add-form dropdown options (label, key). The key is the wire value where one
 // exists (algorithm byte, period seconds, digit count) or a 0/1 flag otherwise.
@@ -266,19 +269,83 @@ impl AccountsViewModel {
     }
 
     pub(super) fn open_password_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let current = self.password.clone();
+        if self.loading || !self.loaded {
+            return;
+        }
+
+        if self.password_is_set() {
+            let view = cx.entity().downgrade();
+            dialog::open_confirm(
+                "Change OATH Password?",
+                "Warning: Changing this password will affect access to all current OATH accounts. Proceed?"
+                    .into(),
+                "Proceed",
+                ButtonVariant::Danger,
+                window,
+                cx,
+                move |_, window, cx| {
+                    window.close_dialog(cx);
+                    let _ = view.update(cx, |this, cx| {
+                        if this.loaded && this.password_is_set() {
+                            this.open_password_prompt(window, cx);
+                        }
+                    });
+                },
+            );
+        } else {
+            self.open_password_prompt(window, cx);
+        }
+    }
+
+    fn open_password_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         dialog::open_pin_prompt(
             "OATH Password",
-            "Enter a new OATH password, or leave empty to remove password protection.",
+            "Choose a new OATH password.",
             "New OATH password",
-            None,
+            Some(PASSWORD_WARNING),
             "Save",
             window,
             cx,
             move |new_password, dialog_handle, cx| {
                 let _ = view.update(cx, |this, cx| {
-                    this.set_password(current.clone(), new_password, dialog_handle, cx)
+                    if new_password.trim().is_empty() {
+                        let _ = dialog_handle.update(cx, |d, cx| {
+                            d.set_error("Enter a nonblank password.".into(), cx)
+                        });
+                        return;
+                    }
+                    this.set_password(
+                        Some(new_password),
+                        move |result, cx| {
+                            let _ = dialog_handle.update(cx, |d, cx| match result {
+                                Ok(()) => d.set_success("Password saved.".into(), cx),
+                                Err(e) => d.set_error(e.to_string(), cx),
+                            });
+                        },
+                        cx,
+                    );
+                });
+            },
+        );
+    }
+
+    pub(super) fn open_remove_password(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        dialog::open_confirm(
+            "Remove OATH Password?",
+            "Anyone with the device will be able to access your OATH accounts without this password.".into(),
+            "Remove",
+            ButtonVariant::Danger,
+            window, cx,
+            move |handle, _, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.set_password(None, move |result, cx| {
+                        let _ = handle.update(cx, |d, cx| match result {
+                            Ok(()) => d.set_success("Password removed.".into(), cx),
+                            Err(e) => d.set_error(e.to_string(), cx),
+                        });
+                    }, cx);
                 });
             },
         );
@@ -286,17 +353,20 @@ impl AccountsViewModel {
 
     fn set_password(
         &mut self,
-        current: Option<String>,
-        new_password: String,
-        dh: WeakEntity<PinPromptContent>,
+        new: Option<String>,
+        report: impl FnOnce(Result<(), PFError>, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) {
-        if self.loading {
+        if self.loading || !self.loaded || (new.is_none() && self.password.is_none()) {
+            report(
+                Err(PFError::Device("Refresh accounts and try again.".into())),
+                cx,
+            );
             return;
         }
         self.loading = true;
         cx.notify();
-        let new = (!new_password.trim().is_empty()).then(|| new_password.trim().to_string());
+        let current = self.password.clone();
         let new_cache = new.clone();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
@@ -306,21 +376,11 @@ impl AccountsViewModel {
                 .await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
-                match res {
-                    Ok(_) => {
-                        this.password = new_cache;
-                        let msg = if this.password.is_some() {
-                            "Password saved."
-                        } else {
-                            "Password removed."
-                        };
-                        let _ = dh.update(cx, |d, cx| d.set_success(msg.into(), cx));
-                        this.reload(cx);
-                    }
-                    Err(e) => {
-                        let _ = dh.update(cx, |d, cx| d.set_error(format!("{e}"), cx));
-                    }
+                if res.is_ok() {
+                    this.password = new_cache;
+                    this.reload(cx);
                 }
+                report(res, cx);
                 cx.notify();
             });
         }));
@@ -439,9 +499,7 @@ impl AccountsViewModel {
                 };
                 match parsed {
                     Ok(cred) => {
-                        window.close_dialog(cx);
-                        let status = dialog::open_status_dialog("Adding Account", window, cx);
-                        let _ = view.update(cx, |this, cx| this.execute_add(cred, status, cx));
+                        let _ = view.update(cx, |this, cx| this.confirm_add(cred, window, cx));
                     }
                     Err(e) => {
                         let _ = view.update(cx, |_, cx| {
@@ -513,6 +571,60 @@ impl AccountsViewModel {
         });
     }
 
+    fn confirm_add(
+        &mut self,
+        cred: oath::NewCredential,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.loading || !self.loaded {
+            cx.emit(AccountsEvent::Notification(
+                "Wait for accounts to load before adding one.".into(),
+            ));
+            return;
+        }
+        let id = oath::build_cred_id(
+            cred.issuer.as_deref(),
+            &cred.account,
+            cred.oath_type,
+            cred.period,
+        );
+        window.close_dialog(cx);
+        if self.accounts.iter().any(|acc| acc.id == id) {
+            let view = cx.entity().downgrade();
+            dialog::open_confirm(
+                "Replace OATH Account?",
+                format!(
+                    "Replacing “{id}” deletes its existing secret. Codes generated with the old secret will no longer be available."
+                ),
+                "Replace",
+                ButtonVariant::Danger,
+                window,
+                cx,
+                move |_, window, cx| {
+                    window.close_dialog(cx);
+                    let _ = view.update(cx, |this, cx| {
+                        if this.loaded
+                            && !this.loading
+                            && this.accounts.iter().any(|acc| acc.id == id)
+                        {
+                            let status =
+                                dialog::open_status_dialog("Replacing Account", window, cx);
+                            this.execute_add(cred.clone(), status, cx);
+                        } else {
+                            cx.emit(AccountsEvent::Notification(
+                                "Refresh accounts and try again.".into(),
+                            ));
+                        }
+                    });
+                },
+            );
+        } else {
+            let status = dialog::open_status_dialog("Adding Account", window, cx);
+            self.execute_add(cred, status, cx);
+        }
+    }
+
     fn execute_add(
         &mut self,
         cred: oath::NewCredential,
@@ -580,6 +692,18 @@ impl AccountsViewModel {
                 let iss = new_issuer.trim();
                 let new_id =
                     oath::build_cred_id((!iss.is_empty()).then_some(iss), acct, oath_type, period);
+                if new_id != old_id
+                    && view
+                        .upgrade()
+                        .is_some_and(|v| v.read(cx).accounts.iter().any(|acc| acc.id == new_id))
+                {
+                    let _ = view.update(cx, |_, cx| {
+                        cx.emit(AccountsEvent::Notification(
+                            "An account with this name already exists.".into(),
+                        ))
+                    });
+                    return;
+                }
                 window.close_dialog(cx);
                 if new_id == old_id {
                     return;
@@ -670,7 +794,7 @@ impl AccountsViewModel {
             "Delete Account",
             format!("Delete the account \"{label}\"? This cannot be undone."),
             "Delete",
-            gpui_kit::component::button::ButtonVariant::Danger,
+            ButtonVariant::Danger,
             window,
             cx,
             move |dialog_handle, _, cx| {
@@ -719,7 +843,7 @@ impl AccountsViewModel {
             "This permanently deletes ALL accounts and the OATH password. This cannot be undone."
                 .to_string(),
             "Reset",
-            gpui_kit::component::button::ButtonVariant::Danger,
+            ButtonVariant::Danger,
             window,
             cx,
             move |_dialog_handle, window, cx| {
@@ -761,4 +885,136 @@ impl AccountsViewModel {
             });
         }));
     }
+}
+
+/// Exercise the password confirmation without submitting anything to a device.
+#[cfg(all(test, target_os = "linux"))]
+pub(in crate::ui) async fn check_password_dialogs(handle: AnyWindowHandle, cx: &mut AsyncApp) {
+    let view = cx.update(|cx| {
+        let device = cx.new(|_| DeviceRepo::new());
+        cx.new(|_| AccountsViewModel {
+            device,
+            accounts: Vec::new(),
+            loaded: true,
+            needs_password: false,
+            password: None,
+            loading: false,
+            now: now_unix(),
+            last_window: 0,
+            _task: None,
+            _ticker: None,
+        })
+    });
+
+    let open = |cx: &mut AsyncApp| {
+        handle
+            .update(cx, |_, window, cx| {
+                view.update(cx, |model, cx| model.open_password_dialog(window, cx));
+                window.draw(cx).clear(cx);
+                assert!(window.has_active_dialog(cx));
+            })
+            .unwrap();
+    };
+    let dismiss = |window: &mut Window, cx: &mut App| {
+        window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx);
+        window.draw(cx).clear(cx);
+        assert!(!window.has_active_dialog(cx));
+    };
+
+    // Setting the first password opens the masked input immediately.
+    open(cx);
+    cx.background_executor()
+        .timer(Duration::from_millis(20))
+        .await;
+    handle
+        .update(cx, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(window.focused_input(cx).is_some());
+            dismiss(window, cx);
+            assert!(!view.read(cx).password_is_set());
+            view.update(cx, |model, _| model.password = Some("test-password".into()));
+        })
+        .unwrap();
+
+    // Changing an existing password opens a warning, not an input.
+    open(cx);
+    cx.background_executor()
+        .timer(Duration::from_millis(20))
+        .await;
+    handle
+        .update(cx, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(window.focused_input(cx).is_none());
+            dismiss(window, cx);
+            assert!(view.read(cx).password_is_set());
+        })
+        .unwrap();
+
+    // Cancel is the initial focus. Tab to Proceed and activate it.
+    open(cx);
+    cx.background_executor()
+        .timer(Duration::from_millis(20))
+        .await;
+    handle
+        .update(cx, |_, window, cx| {
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+            let space = Keystroke::parse("space").unwrap();
+            window.dispatch_keystroke(space.clone(), cx);
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: space }), cx);
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+    cx.background_executor()
+        .timer(Duration::from_millis(20))
+        .await;
+    handle
+        .update(cx, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(window.has_active_dialog(cx));
+            assert!(window.focused_input(cx).is_some());
+            // Enter from a password field must not confirm a warned operation.
+            let input = window
+                .focused_input(cx)
+                .unwrap()
+                .as_input()
+                .unwrap()
+                .clone();
+            input.update(cx, |state, cx| state.set_value("   ", window, cx));
+            window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+            window.draw(cx).clear(cx);
+            assert!(window.has_active_dialog(cx));
+            assert!(view.read(cx)._task.is_none());
+            dismiss(window, cx);
+
+            view.update(cx, |model, cx| model.open_remove_password(window, cx));
+            window.draw(cx).clear(cx);
+            assert!(window.has_active_dialog(cx));
+            dismiss(window, cx);
+            assert_eq!(view.read(cx).password.as_deref(), Some("test-password"));
+
+            // A different secret with the same wire id must require consent.
+            let cred = oath::parse_otpauth(
+                "otpauth://totp/Example:demo?secret=JBSWY3DPEHPK3PXP&period=60",
+            )
+            .unwrap();
+            view.update(cx, |model, cx| {
+                model.accounts.push(oath::Account {
+                    id: "60/Example:demo".into(),
+                    issuer: cred.issuer.clone(),
+                    account: cred.account.clone(),
+                    oath_type: cred.oath_type,
+                    period: cred.period,
+                    state: oath::CodeState::Touch,
+                });
+                model.open_add_dialog(window, cx);
+                model.confirm_add(cred, window, cx);
+            });
+            window.draw(cx).clear(cx);
+            assert!(window.has_active_dialog(cx));
+            assert!(view.read(cx)._task.is_none());
+            dismiss(window, cx);
+            assert_eq!(view.read(cx).accounts.len(), 1);
+        })
+        .unwrap();
 }

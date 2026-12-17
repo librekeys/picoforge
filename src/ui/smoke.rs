@@ -54,6 +54,54 @@ fn check_details_and_progress(window: &mut Window, cx: &mut App) {
     window.draw(cx).clear(cx);
 }
 
+fn measure_warning(
+    width: f32,
+    message: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui_kit::Size<gpui_kit::Pixels> {
+    use gpui_kit::{AvailableSpace, IntoElement};
+    dialog::warning_banner(message.into(), cx)
+        .into_any_element()
+        .layout_as_root(
+            size(
+                AvailableSpace::Definite(px(width)),
+                AvailableSpace::MinContent,
+            ),
+            window,
+            cx,
+        )
+}
+
+fn check_warning_wrap(window: &mut Window, cx: &mut App) {
+    use gpui_kit::{ParentElement, canvas};
+    // Measurement needs an active layout pass. Verify the real modal rem
+    // scope too, so resizing only the frame can't silently regress.
+    let measured = Rc::new(std::cell::Cell::new(None));
+    let flag = measured.clone();
+    dialog::open_modal(window, cx, move |sheet, _, _| {
+        let flag = flag.clone();
+        sheet.child(canvas(
+            move |_, window, cx| {
+                let warning = super::screens::accounts::view_model::PASSWORD_WARNING;
+                let short = measure_warning(400., "Warning", window, cx);
+                let full = measure_warning(400., warning, window, cx);
+                let narrow = measure_warning(220., warning, window, cx);
+                assert_eq!(full.width, px(400.));
+                assert!(full.height > short.height, "{full:?} vs {short:?}");
+                assert!(narrow.height > full.height, "{narrow:?} vs {full:?}");
+                flag.set(Some(window.rem_size()));
+            },
+            |_, _, _, _| {},
+        ))
+    });
+    window.draw(cx).clear(cx);
+    let expected = if cx.reduce_motion() { 1. } else { 0.8 };
+    assert_eq!(measured.get(), Some(window.rem_size() * expected));
+    window.close_dialog(cx);
+    window.draw(cx).clear(cx);
+}
+
 fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut App) {
     let mode = cx.theme().mode;
     let scrollbar = base::Theme::global(cx).scrollbar;
@@ -177,10 +225,15 @@ fn desktop_palettes_and_pin_dialogs() {
                         handle
                             .update(cx, |_, window, cx| {
                                 assert_eq!(cx.theme().theme_name(), &name);
+                                check_warning_wrap(window, cx);
                                 render_screens(&view, window, cx);
                                 check_details_and_progress(window, cx);
                             })
                             .unwrap();
+                        cx.update(|cx| cx.set_reduce_motion(true));
+                        super::screens::accounts::view_model::check_password_dialogs(handle, cx)
+                            .await;
+                        cx.update(|cx| cx.set_reduce_motion(mode == ThemeMode::Light));
                         for change_pin in [true, false] {
                             handle
                                 .update(cx, |_, window, cx| {

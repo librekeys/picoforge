@@ -170,7 +170,7 @@ impl BackupViewModel {
             "Seal Export Window",
             "Permanently refuses further seed exports until a FIDO factory reset. Only do this after you have safely recorded the phrase. Touch the device to confirm.".to_string(),
             "Seal",
-            ButtonVariant::Primary,
+            ButtonVariant::Danger,
             window,
             cx,
             move |_dh, window, cx| {
@@ -274,7 +274,7 @@ impl BackupViewModel {
         open_modal(window, cx, move |dialog, _w, _| {
             let pin = pin.clone();
             let extra = extra.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             let (action_label, action_variant) = action;
             let mut fields = gpui_kit::component::v_flex().gap_3().pb_2();
@@ -286,10 +286,7 @@ impl BackupViewModel {
                 .title(title)
                 .child(body)
                 .child(fields)
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![

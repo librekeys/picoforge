@@ -6,6 +6,7 @@ use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::screens::attestation::view_model::AttestationViewModel;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 impl Render for AttestationViewModel {
@@ -27,6 +28,7 @@ impl Render for AttestationViewModel {
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let import_btn = labeled_button("att-import", if installed { "Replace" } else { "Import" })
+            .when(installed, |b| b.danger())
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_import(window, cx)));
         let clear_btn = action_button("att-clear")

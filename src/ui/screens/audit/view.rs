@@ -5,8 +5,8 @@ use crate::ui::components::card::Card;
 use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::audit;
 use crate::ui::screens::audit::view_model::AuditViewModel;
-use gpui_kit::component::Disableable;
 use gpui_kit::component::{ActiveTheme, Icon, StyledExt, Theme, h_flex, v_flex};
+use gpui_kit::component::{Disableable, button::ButtonVariants};
 use gpui_kit::*;
 
 fn mono(theme: &Theme, s: String) -> AnyElement {
@@ -202,6 +202,7 @@ impl Render for AuditViewModel {
         let toggle_btn = match self.enabled {
             Some(true) => Some(
                 labeled_button("audit-disable", "Disable")
+                    .danger()
                     .disabled(self.loading)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_toggle(false, window, cx)),

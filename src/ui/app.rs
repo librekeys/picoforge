@@ -234,7 +234,6 @@ impl ApplicationRoot {
             let dialog = dialog
                 .title("Choose a security key")
                 .child(body)
-                .close_button(false)
                 .overlay_closable(false)
                 .keyboard(false);
             if can_cancel {

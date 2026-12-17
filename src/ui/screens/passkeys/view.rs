@@ -1,6 +1,6 @@
 //! Passkeys screen rendering for discoverable credentials and their operations.
 
-use crate::ui::components::button::{action_button, busy_button, labeled_button, square_button};
+use crate::ui::components::button::{action_button, busy_button, icon_button, labeled_button};
 use crate::ui::components::dialog::{open_modal, response_button, response_footer};
 use crate::ui::components::form::setting_switch;
 use crate::ui::components::{
@@ -190,7 +190,9 @@ impl PasskeysViewModel {
         let upload_row = action_row(
             "Upload Certificate",
             "Upload the signed certificate to the device",
-            labeled_button("upload-cert-btn", "Upload Certificate").on_click(upload_listener),
+            labeled_button("upload-cert-btn", "Upload Certificate")
+                .danger()
+                .on_click(upload_listener),
             theme,
         );
 
@@ -274,6 +276,7 @@ impl PasskeysViewModel {
             }
         }));
         let minimum = labeled_button("update-min-len-btn", "Update Minimum Length")
+            .danger()
             .disabled(!pin_set)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_min_pin_length_dialog(window, cx);
@@ -558,19 +561,13 @@ impl PasskeysViewModel {
                                 cx.stop_propagation();
                             })
                             .child(
-                                square_button(SharedString::from(format!(
-                                    "delete-cred-{}",
-                                    cred.credential_id
-                                )))
-                                .tooltip("Delete Passkey")
-                                .ghost()
-                                .small()
-                                .child(
-                                    Icon::default()
-                                        .path("icons/trash-2.svg")
-                                        .size_4()
-                                        .text_color(theme.muted_foreground),
+                                icon_button(
+                                    format!("delete-cred-{}", cred.credential_id),
+                                    "icons/trash-2.svg",
+                                    "Delete Passkey",
                                 )
+                                .danger()
+                                .small()
                                 .on_click(delete_listener),
                             ),
                     ),

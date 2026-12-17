@@ -12,6 +12,7 @@ use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme, WindowExt, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 const OPT_TYPE: &[(&str, u8)] = &[
@@ -58,7 +59,12 @@ pub struct ProgramSlotForm {
 }
 
 /// Build the form and open the programming dialog for `slot`.
-pub(super) fn open(slot: u8, window: &mut Window, cx: &mut Context<SlotsViewModel>) {
+pub(super) fn open(
+    slot: u8,
+    configured: bool,
+    window: &mut Window,
+    cx: &mut Context<SlotsViewModel>,
+) {
     let type_sel = select_state(window, cx, OPT_TYPE, 0);
     let touch_sel = select_state(window, cx, OPT_TOUCH, 0);
     let digits_sel = select_state(window, cx, OPT_DIGITS, 0);
@@ -104,7 +110,12 @@ pub(super) fn open(slot: u8, window: &mut Window, cx: &mut Context<SlotsViewMode
         let footer_form = form.clone();
         dialog
             .title(format!("Program Slot {slot}"))
+            .children(
+                configured
+                    .then_some("Replacing this slot permanently erases the existing credential."),
+            )
             .child(body)
+            .on_ok(|_, _, _| false)
             .footer({
                 let f = footer_form.clone();
                 response_footer().children(vec![
@@ -113,7 +124,8 @@ pub(super) fn open(slot: u8, window: &mut Window, cx: &mut Context<SlotsViewMode
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                     response_button("program")
                         .primary()
-                        .label("Program")
+                        .when(configured, |b| b.danger())
+                        .label(if configured { "Replace" } else { "Program" })
                         .on_click(move |_, window, cx| {
                             let f = f.clone();
                             f.update(cx, |f, cx| f.submit(window, cx));

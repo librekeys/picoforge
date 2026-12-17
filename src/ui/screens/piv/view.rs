@@ -7,6 +7,7 @@ use crate::ui::models::device::piv;
 use crate::ui::screens::piv::view_model::PivViewModel;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 fn kv(label: &str, value: String, theme: &Theme) -> impl IntoElement {
@@ -46,8 +47,9 @@ impl PivViewModel {
         let d = self.loading;
 
         macro_rules! btn {
-            ($id:expr, $label:expr, $method:ident) => {
+            ($id:expr, $label:expr, $method:ident, $danger:expr) => {
                 labeled_button(format!("{}-{slot:02x}", $id), $label)
+                    .when($danger, |b| b.danger())
                     .disabled(d)
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.$method(slot, window, cx)),
@@ -61,29 +63,31 @@ impl PivViewModel {
                 format!("gen-{slot:02x}"),
                 if has_key { "Regenerate" } else { "Generate" },
             )
+            .when(has_key || s.has_cert, |b| b.danger())
             .disabled(d)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_generate_dialog(slot, window, cx);
             }))
             .into_any_element(),
-            btn!("impk", "Import key", open_import_key),
-            btn!("impc", "Import cert", open_import_cert),
+            btn!("impk", "Import key", open_import_key, has_key || s.has_cert),
+            btn!("impc", "Import cert", open_import_cert, s.has_cert),
         ];
         if s.has_cert {
-            btns.push(btn!("exp", "Export cert", open_export_cert));
+            btns.push(btn!("exp", "Export cert", open_export_cert, false));
         }
         if is_generated {
-            btns.push(btn!("att", "Attest", open_attest));
+            btns.push(btn!("att", "Attest", open_attest, false));
         }
         if has_key {
-            btns.push(btn!("mv", "Move", open_move_key));
+            btns.push(btn!("mv", "Move", open_move_key, true));
         }
         if s.has_cert {
-            btns.push(btn!("delc", "Delete cert", open_delete_cert));
+            btns.push(btn!("delc", "Delete cert", open_delete_cert, true));
         }
         if has_key {
             btns.push(
                 labeled_button(SharedString::from(format!("delk-{slot:02x}")), "Delete key")
+                    .danger()
                     .disabled(d)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_delete_key(slot, window, cx);
@@ -147,8 +151,10 @@ impl Render for PivViewModel {
         let unblock_btn = labeled_button("piv-unblock", "Unblock PIN")
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_pin(window, cx)));
         let retries_btn = labeled_button("piv-retries", "Set retries")
+            .danger()
             .on_click(cx.listener(|this, _, window, cx| this.open_set_retries(window, cx)));
         let mgm_btn = labeled_button("piv-mgm", "Change key")
+            .danger()
             .on_click(cx.listener(|this, _, window, cx| this.open_change_mgm(window, cx)));
         let reset_btn = action_button("piv-reset")
             .label("Reset PIV applet")

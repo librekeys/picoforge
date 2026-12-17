@@ -1,11 +1,12 @@
 //! Modal dialog components for PIN prompts, confirmations, and status display.
 
 use super::button::{action_button, busy_button};
+use super::sheet::Sheet;
 use crate::ui::components::form::{Entry, pin_field};
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable, WindowExt,
     button::{Button, ButtonVariant, ButtonVariants},
-    dialog::{Dialog, DialogEntrance, DialogFooter, DialogId},
+    dialog::{DialogEntrance, DialogFooter, DialogId},
     h_flex,
     input::{InputEvent, InputState},
     v_flex,
@@ -42,16 +43,15 @@ pub(crate) fn sheet_opacity(t: f32) -> f32 {
 }
 
 /// Keep the kit's focus trap, dismissal, scrolling and accessibility.
-/// Animate the centered frame around the editor to avoid reflow during typing.
+/// Scale the usable width and rem units together to preserve line breaks.
 pub(crate) fn open_modal(
     window: &mut Window,
     cx: &mut App,
-    build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
+    build: impl Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static,
 ) -> DialogId {
     let opened = OnceCell::new();
     let closing = Cell::new(None);
     window.open_dialog(cx, move |dialog, window, cx| {
-        let dialog = build(dialog, window, cx);
         let mut progress = 1.;
         if !cx.reduce_motion() && !cx.theme().motion_tokens().duration_normal.is_zero() {
             let now = Instant::now();
@@ -77,20 +77,22 @@ pub(crate) fn open_modal(
                 window.request_animation_frame();
             }
         }
+        let scale = 0.8 + 0.2 * progress;
+        let sheet = Sheet {
+            dialog,
+            rem: window.rem_size() * scale,
+        };
+        let dialog = build(sheet, window, cx).dialog;
         let theme = cx.theme();
         let shade = theme.overlay;
-        let scale = 0.8 + 0.2 * progress;
-        let width = px(448. * scale);
-        let inset = ((width - px(400.)) / 2.).max(px(4.));
         dialog
             .centered()
             .entrance(DialogEntrance::Fade)
             .close_button(false)
-            .w(width)
-            .px(inset)
-            .py(px(4. + 20. * progress))
-            .gap_3()
-            .rounded(px(18.))
+            .w(px(448. * scale))
+            .p(px(24. * scale))
+            .gap(px(12. * scale))
+            .rounded(px(18. * scale))
             .border_0()
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
@@ -123,6 +125,34 @@ pub(crate) fn response_button(id: &'static str) -> Button {
         .min_h_11()
         .px_5()
         .rounded_xl()
+}
+
+// Keep the icon out of the text's intrinsic width calculation. The text
+// gets a definite column width and can grow vertically, including on retry.
+pub(crate) fn warning_banner(message: SharedString, cx: &App) -> Div {
+    use gpui_kit::component::{Icon, IconName, Size};
+    v_flex()
+        .relative()
+        .w_full()
+        .min_w_0()
+        .flex_shrink_0()
+        .pl_9()
+        .pr_3()
+        .py_2()
+        .rounded_md()
+        .text_left()
+        .text_sm()
+        .whitespace_normal()
+        .bg(cx.theme().danger)
+        .text_color(cx.theme().danger_foreground)
+        .child(
+            div()
+                .absolute()
+                .left_3()
+                .top_2()
+                .child(Icon::new(IconName::TriangleAlert).with_size(Size::Medium)),
+        )
+        .child(message)
 }
 
 type PinPromptCallback = std::rc::Rc<dyn Fn(String, WeakEntity<PinPromptContent>, &mut App)>;
@@ -177,8 +207,18 @@ impl PinPromptContent {
         cx.notify();
     }
 
+    // A warning marks a high-impact operation. Only the explicit response
+    // button can submit it. Ordinary unlock prompts still accept Enter.
+    fn action_variant(&self) -> ButtonVariant {
+        if self.warning.is_some() {
+            ButtonVariant::Danger
+        } else {
+            ButtonVariant::Primary
+        }
+    }
+
     fn trigger_confirm(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.phase, DialogPhase::Loading | DialogPhase::Success(_)) {
+        if !matches!(self.phase, DialogPhase::Input | DialogPhase::Error(_)) {
             return;
         }
         let pin = self.pin_input.read(cx).text().to_string();
@@ -235,52 +275,25 @@ impl Render for PinPromptContent {
                         response_area()
                             .child(response_button("cancel").label("Cancel").disabled(true))
                             .child(busy_button(
-                                response_button("confirm").primary().label("Loading..."),
+                                response_button("confirm")
+                                    .with_variant(self.action_variant())
+                                    .label("Loading..."),
                             )),
                     )
                     .into_any_element()
             }
 
-            DialogPhase::Error(err_msg) => {
-                let pin_input = self.pin_input.clone();
-                let confirm_label = self.confirm_label.clone();
-                let on_confirm = self.on_confirm.clone();
-                let handle = cx.entity().downgrade();
-
-                let mut container = v_flex().gap_4().child(self.description.clone());
-
+            DialogPhase::Input | DialogPhase::Error(_) => {
+                let mut container = v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap_4()
+                    .child(self.description.clone());
                 if let Some(warning) = &self.warning {
-                    container = container.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_2()
-                            .items_start()
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .bg(cx.theme().danger)
-                            .child(
-                                div().flex_shrink_0().child(
-                                    gpui_kit::component::Icon::new(
-                                        gpui_kit::component::IconName::TriangleAlert,
-                                    )
-                                    .text_color(cx.theme().danger_foreground)
-                                    .with_size(gpui_kit::component::Size::Medium),
-                                ),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_color(cx.theme().danger_foreground)
-                                    .text_sm()
-                                    .child(warning.clone()),
-                            ),
-                    );
+                    container = container.child(warning_banner(warning.clone(), cx));
                 }
-
-                container
-                    .child(
+                if let DialogPhase::Error(message) = &phase {
+                    container = container.child(
                         div()
                             .px_3()
                             .py_2()
@@ -288,94 +301,25 @@ impl Render for PinPromptContent {
                             .bg(cx.theme().danger)
                             .text_color(cx.theme().danger_foreground)
                             .text_sm()
-                            .child(render_error_message(err_msg.clone(), cx.theme().link)),
-                    )
-                    .child(Entry::new(&pin_input).password())
-                    .child(
-                        response_area()
-                            .child(response_button("cancel").label("Cancel").on_click(
-                                |_, window, cx| {
-                                    window.close_dialog(cx);
-                                },
-                            ))
-                            .child(
-                                response_button("confirm")
-                                    .primary()
-                                    .label(confirm_label)
-                                    .on_click(move |_, _, cx| {
-                                        let pin = pin_input.read(cx).text().to_string();
-                                        if !pin.is_empty() {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| this.set_loading(cx));
-                                            }
-                                            on_confirm(pin, handle.clone(), cx);
-                                        }
-                                    }),
-                            ),
-                    )
-                    .into_any_element()
-            }
-
-            DialogPhase::Input => {
-                let pin_input = self.pin_input.clone();
-                let confirm_label = self.confirm_label.clone();
-                let on_confirm = self.on_confirm.clone();
-                let handle = cx.entity().downgrade();
-
-                let mut container = v_flex().gap_4().child(self.description.clone());
-
-                if let Some(warning) = &self.warning {
-                    container = container.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_2()
-                            .items_start()
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .bg(cx.theme().danger)
-                            .child(
-                                div().flex_shrink_0().child(
-                                    gpui_kit::component::Icon::new(
-                                        gpui_kit::component::IconName::TriangleAlert,
-                                    )
-                                    .text_color(cx.theme().danger_foreground)
-                                    .with_size(gpui_kit::component::Size::Medium),
-                                ),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_color(cx.theme().danger_foreground)
-                                    .text_sm()
-                                    .child(warning.clone()),
-                            ),
+                            .child(render_error_message(message.clone(), cx.theme().link)),
                     );
                 }
-
                 container
-                    .child(Entry::new(&pin_input).password())
+                    .child(Entry::new(&self.pin_input).password())
                     .child(
                         response_area()
-                            .child(response_button("cancel").label("Cancel").on_click(
-                                |_, window, cx| {
-                                    window.close_dialog(cx);
-                                },
-                            ))
+                            .child(
+                                response_button("cancel")
+                                    .label("Cancel")
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
                             .child(
                                 response_button("confirm")
-                                    .primary()
-                                    .label(confirm_label)
-                                    .on_click(move |_, _, cx| {
-                                        let pin = pin_input.read(cx).text().to_string();
-                                        if !pin.is_empty() {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| this.set_loading(cx));
-                                            }
-                                            on_confirm(pin, handle.clone(), cx);
-                                        }
-                                    }),
+                                    .with_variant(self.action_variant())
+                                    .label(self.confirm_label.clone())
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.trigger_confirm(cx)),
+                                    ),
                             ),
                     )
                     .into_any_element()
@@ -413,7 +357,7 @@ pub fn open_pin_prompt(
 
     let content = cx.new(|cx| {
         let sub = cx.subscribe(&pin_for_sub, |this: &mut PinPromptContent, _, event, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
+            if this.warning.is_none() && matches!(event, InputEvent::PressEnter { .. }) {
                 this.trigger_confirm(cx);
             }
         });
@@ -435,8 +379,8 @@ pub fn open_pin_prompt(
             .text_center()
             .title(dialog_title.clone())
             .child(content.clone())
+            .on_ok(|_, _, _| false)
             .overlay_closable(false)
-            .close_button(false)
     });
 }
 
@@ -617,8 +561,8 @@ pub fn open_confirm(
             .text_center()
             .title(dialog_title.clone())
             .child(content.clone())
+            .on_ok(|_, _, _| false)
             .overlay_closable(false)
-            .close_button(false)
     });
 }
 
@@ -974,7 +918,6 @@ pub fn open_change_pin(
             .title("Change PIN")
             .child(content.clone())
             .overlay_closable(false)
-            .close_button(false)
     });
 }
 
@@ -1280,7 +1223,6 @@ pub fn open_setup_pin(
             .title("Set Up PIN")
             .child(content.clone())
             .overlay_closable(false)
-            .close_button(false)
     });
 }
 /// Dialog content for showing operation progress, success, or error.
@@ -1414,7 +1356,6 @@ pub fn open_status_dialog(
             .title(dialog_title.clone())
             .child(content.clone())
             .overlay_closable(false)
-            .close_button(false)
     });
 
     handle
@@ -1429,6 +1370,7 @@ fn render_error_message(msg: String, link_color: Hsla) -> impl IntoElement {
             .child("The device firmware does not support being configured in fido only communication mode.")
             .child(
                 h_flex()
+                    .flex_wrap()
                     .gap_1()
                     .child("Have a look at the")
                     .child(

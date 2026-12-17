@@ -7,6 +7,7 @@ use crate::ui::models::device::otp;
 use crate::ui::screens::slots::view_model::SlotsViewModel;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 impl SlotsViewModel {
@@ -29,7 +30,8 @@ impl SlotsViewModel {
             format!("prog-{slot}"),
             if configured { "Reprogram" } else { "Program" },
         )
-        .disabled(self.loading)
+        .when(configured, |b| b.danger())
+        .disabled(self.loading || !self.loaded)
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_program_dialog(slot, window, cx);
         }));
@@ -47,7 +49,7 @@ impl SlotsViewModel {
                 "icons/trash-2.svg",
                 "Delete Slot",
             )
-            .ghost()
+            .danger()
             .disabled(self.loading)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_delete_dialog(slot, window, cx);

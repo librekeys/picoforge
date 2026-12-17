@@ -8,7 +8,7 @@ use crate::ui::components::dialog::{open_modal, response_button, response_footer
 use crate::ui::components::form::Entry;
 use crate::ui::models::device::{AttStatus, DeviceEvent, DeviceRepo, FirmwareType};
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::button::{ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 
@@ -137,9 +137,15 @@ impl AttestationViewModel {
             };
             let _ = cx.update_window(handle, |_, window, cx| {
                 let _ = view.update(cx, |this, cx| {
+                    let replacing = this.status.as_ref().is_none_or(|s| s.installed);
                     this.open_pin_dialog(
                         "Import Org Attestation",
-                        "Installs the org attestation key and chain (P-256). Requires the FIDO PIN, or a touch if none is set.",
+                        if replacing {
+                            "This replaces the organisation's attestation key and certificate chain. This cannot be undone."
+                        } else {
+                            "Installs the org attestation key and chain (P-256). Requires the FIDO PIN, or a touch if none is set."
+                        },
+                        if replacing { ("Replace", ButtonVariant::Danger) } else { ("Import", ButtonVariant::Primary) },
                         move |pin, this, window, cx| {
                             let status = dialog::open_status_dialog("Importing Attestation", window, cx);
                             let (kb, cb) = (key_bytes.clone(), chain_bytes.clone());
@@ -164,6 +170,7 @@ impl AttestationViewModel {
         self.open_pin_dialog(
             "Remove Org Attestation",
             "Removes the org attestation and reverts to the self-signed device certificate. Requires the FIDO PIN, or a touch if none is set.",
+            ("Remove", ButtonVariant::Danger),
             |pin, this, window, cx| {
                 let status = dialog::open_status_dialog("Removing Attestation", window, cx);
                 this.run_unit(
@@ -183,6 +190,7 @@ impl AttestationViewModel {
         &mut self,
         title: &'static str,
         body: &'static str,
+        (label, variant): (&'static str, ButtonVariant),
         on_submit: impl Fn(Option<String>, &mut Self, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -214,7 +222,9 @@ impl AttestationViewModel {
                         .child(Entry::new(&pin).password().label("FIDO PIN")),
                 )
                 .on_ok(move |_, window, cx| {
-                    ok(window, cx);
+                    if !matches!(variant, ButtonVariant::Danger) {
+                        ok(window, cx);
+                    }
                     false
                 })
                 .footer({
@@ -224,8 +234,8 @@ impl AttestationViewModel {
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("go")
-                            .primary()
-                            .label("Run")
+                            .with_variant(variant)
+                            .label(label)
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })

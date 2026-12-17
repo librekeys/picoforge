@@ -236,7 +236,7 @@ impl SlotsViewModel {
         };
         open_modal(window, cx, move |dialog, _window, _| {
             let acc_input = acc_input.clone();
-            let submit_ok = submit.clone();
+
             let submit_btn = submit.clone();
             dialog
                 .title(format!("Delete Slot {slot}"))
@@ -246,10 +246,7 @@ impl SlotsViewModel {
                 .child(gpui_kit::component::v_flex().gap_2().pb_2().child(
                     Entry::new(&acc_input).label("Access code (hex, leave empty if unprotected)"),
                 ))
-                .on_ok(move |_, window, cx| {
-                    submit_ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let submit = submit_btn.clone();
                     response_footer().children(vec![
@@ -294,7 +291,7 @@ impl SlotsViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        super::program_form::open(slot, window, cx);
+        super::program_form::open(slot, self.slot_info(slot).configured(), window, cx);
     }
 
     pub(super) fn execute_program(
