@@ -553,10 +553,15 @@ fn oath_unlock(password: Option<&str>) -> Result<CcidSession, PFError> {
     Ok(session)
 }
 
-/// Whether the OATH applet has an access code set (needs a password to read).
-pub fn oath_password_required() -> Result<bool, PFError> {
-    let (_, info) = oath::open()?;
-    Ok(info.password_set())
+/// Probe and read an unprotected applet in one SELECT session.
+/// None means a password is required before any accounts can be read.
+pub fn oath_initial_accounts() -> Result<Option<Vec<oath::Account>>, PFError> {
+    let (session, info) = oath::open()?;
+    if info.password_set() {
+        Ok(None)
+    } else {
+        oath::calculate_all(&session).map(Some)
+    }
 }
 
 /// List every account with its current code (one CALCULATE ALL round-trip).

@@ -23,6 +23,19 @@
 - [Svelte](https://svelte.dev/) - Reactive UI framework
 - [shadcn-svelte](https://www.shadcn-svelte.com/) - UI component library
 
+**Interface icons**
+
+[GNOME Project](https://www.gnome.org/) symbolic icons from Adwaita Icon Theme
+and the Icon Development Kit. See [icon sources and licenses](static/icons/SOURCES.md).
+
+**Interface fonts**
+
+[Adwaita Fonts](https://gitlab.gnome.org/GNOME/adwaita-fonts) 51.0 from GNOME.
+PicoForge Sans contains static instances of Adwaita Sans at optical size 14 and
+weights 400, 500, 600, 700 and 800, renamed for reliable font matching. Adwaita
+Mono Regular is unmodified. Both are distributed under the
+[SIL Open Font License 1.1](static/fonts/OFL.txt).
+
 **Closing**
 
 This document is a way to publicly appreciate the contributions of those who have helped make this project what it is today. Thank you!

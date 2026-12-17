@@ -4,6 +4,8 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::Entry;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, FirmwareType, OffboardReport};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariants;
@@ -84,9 +86,9 @@ impl OffboardViewModel {
                 let _ = view.update(cx, |this, cx| this.run_offboard(serial, status, cx));
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let confirm = confirm.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             let serial = serial.clone();
             dialog
@@ -98,20 +100,16 @@ impl OffboardViewModel {
                     gpui_kit::component::v_flex()
                         .gap_2()
                         .pb_2()
-                        .child("Confirmation")
-                        .child(gpui_kit::component::input::Input::new(&confirm)),
+                        .child(Entry::new(&confirm).label("Confirmation")),
                 )
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("go")
+                        response_button("go")
                             .danger()
                             .label("Offboard")
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -139,10 +137,7 @@ impl OffboardViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::offboard_blocking(serial) })
-                .await;
+            let res = blocking::unblock(move || DeviceRepo::offboard_blocking(serial)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {

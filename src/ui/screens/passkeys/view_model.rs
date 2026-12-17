@@ -5,9 +5,11 @@ use crate::ui::components::dialog;
 use crate::ui::components::dialog::{
     ChangePinContent, ConfirmContent, PinPromptContent, SetPinContent, StatusContent,
 };
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::{Entry, pin_field};
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, StoredCredential};
+use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::{ActiveTheme, StyledExt, WindowExt};
 use gpui_kit::*;
 
 /// Credential state, PIN management, and FIDO storage operations.
@@ -33,8 +35,13 @@ impl EventEmitter<PasskeysEvent> for PasskeysViewModel {}
 impl PasskeysViewModel {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>, models: &AppModels) -> Self {
         let device = models.device.clone();
-        cx.subscribe(&device, |this: &mut Self, _, _: &DeviceEvent, cx| {
-            this.refresh_if_unlocked(cx);
+        cx.observe(&device, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&device, |this: &mut Self, repo, _: &DeviceEvent, cx| {
+            if repo.read(cx).device_changed {
+                this.lock_storage(cx);
+            } else {
+                this.refresh_if_unlocked(cx);
+            }
         })
         .detach();
         Self {
@@ -67,10 +74,8 @@ impl PasskeysViewModel {
 
         self._task = Some(cx.spawn(async move |_, cx| {
             let pin_for_bg = pin.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::get_credentials_blocking(pin_for_bg) })
-                .await;
+            let result =
+                blocking::unblock(move || DeviceRepo::get_credentials_blocking(pin_for_bg)).await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -81,7 +86,7 @@ impl PasskeysViewModel {
                         this.cached_pin = Some(pin);
                         this.credentials = creds;
                         let _ = dialog_handle.update(cx, |d, cx| {
-                            d.set_success("Storage unlocked successfully.".to_string(), cx);
+                            d.finish_unlock("Storage unlocked", cx);
                         });
                     }
                     Err(e) => {
@@ -120,10 +125,10 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::delete_credential_blocking(pin, credential_id) })
-                .await;
+            let result = blocking::unblock(move || {
+                DeviceRepo::delete_credential_blocking(pin, credential_id)
+            })
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(_) => {
@@ -148,10 +153,7 @@ impl PasskeysViewModel {
     fn refresh_credentials(&mut self, pin: String, cx: &mut Context<Self>) {
         let weak_self = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::get_credentials_blocking(pin) })
-                .await;
+            let result = blocking::unblock(move || DeviceRepo::get_credentials_blocking(pin)).await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -276,10 +278,8 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::change_fido_pin_blocking(None, new) })
-                .await;
+            let result =
+                blocking::unblock(move || DeviceRepo::change_fido_pin_blocking(None, new)).await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -322,21 +322,9 @@ impl PasskeysViewModel {
                 .default_value(current_min as f32)
         });
 
-        let current_pin = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Enter current PIN")
-                .masked(true)
-        });
-        let new_pin = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Enter new PIN")
-                .masked(true)
-        });
-        let confirm_pin = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Confirm new PIN")
-                .masked(true)
-        });
+        let current_pin = pin_field(window, cx);
+        let new_pin = pin_field(window, cx);
+        let confirm_pin = pin_field(window, cx);
 
         let label_view = cx.new(|_cx| SliderLabel {
             slider: slider.clone(),
@@ -386,19 +374,18 @@ impl PasskeysViewModel {
             })
         };
 
-        window.open_dialog(cx, move |dialog, window, _| {
+        open_modal(window, cx, move |dialog, window, _| {
             let current = current_pin.clone();
             let new_pin_value = new_pin.clone();
             let confirm = confirm_pin.clone();
             let slider_handle = slider.clone();
-            let submit_for_ok = submit.clone();
             let submit_for_btn = submit.clone();
             let _ = window;
 
             dialog
                 .title("Update Minimum PIN Length")
                 .child(
-                    "Set the minimum allowed PIN length (4-63 characters) and enter a new PIN that meets this requirement.",
+                    "Raising the minimum may require a PIN change. The new limit takes effect even if changing the PIN fails.",
                 )
                 .child(
                     gpui_kit::component::v_flex()
@@ -410,29 +397,23 @@ impl PasskeysViewModel {
                                 .child(label_view.clone())
                                 .child(gpui_kit::component::slider::Slider::new(&slider_handle))
                         )
-                        .child("Current PIN")
-                        .child(gpui_kit::component::input::Input::new(&current))
+                        .child(Entry::new(&current).password().label("Current PIN"))
                         .child(
                              gpui_kit::component::v_flex()
                                 .gap_2()
-                                .child(format!("New PIN (min {} chars)", current_min))
-                                .child(gpui_kit::component::input::Input::new(&new_pin_value))
+                                .child(Entry::new(&new_pin_value).password().label(format!("New PIN (min {} chars)", current_min)))
                         )
-                        .child("Confirm New PIN")
-                        .child(gpui_kit::component::input::Input::new(&confirm)),
+                        .child(Entry::new(&confirm).password().label("Confirm New PIN")),
                 )
-                .on_ok(move |_, window, cx| {
-                    submit_for_ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let submit_clone = submit_for_btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("update")
-                            .primary()
+                        response_button("update")
+                            .danger()
                             .label("Update")
                             .on_click(move |_, window, cx| {
                                 submit_clone(window, cx);
@@ -460,10 +441,9 @@ impl PasskeysViewModel {
         let new_for_sync = new.clone();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::change_fido_pin_blocking(Some(current), new) })
-                .await;
+            let result =
+                blocking::unblock(move || DeviceRepo::change_fido_pin_blocking(Some(current), new))
+                    .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -503,12 +483,10 @@ impl PasskeysViewModel {
 
         self._task = Some(cx.spawn(async move |_, cx| {
             let current_for_bg = current.clone();
-            let res_len = cx
-                .background_executor()
-                .spawn(
-                    async move { DeviceRepo::set_min_pin_length_blocking(current_for_bg, min_len) },
-                )
-                .await;
+            let res_len = blocking::unblock(move || {
+                DeviceRepo::set_min_pin_length_blocking(current_for_bg, min_len)
+            })
+            .await;
 
             if let Err(e) = res_len {
                 log::error!("Failed to set minimum PIN length: {}", e);
@@ -524,12 +502,10 @@ impl PasskeysViewModel {
 
             if !new_pin.is_empty() {
                 let new_pin_for_sync = new_pin.clone();
-                let res_pin = cx
-                    .background_executor()
-                    .spawn(
-                        async move { DeviceRepo::change_fido_pin_blocking(Some(current), new_pin) },
-                    )
-                    .await;
+                let res_pin = blocking::unblock(move || {
+                    DeviceRepo::change_fido_pin_blocking(Some(current), new_pin)
+                })
+                .await;
                 let _ = weak_self.update(cx, |this, cx| match res_pin {
                     Ok(_) => {
                         log::info!("Minimum length and PIN updated successfully.");
@@ -578,10 +554,7 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::get_enterprise_attestation_csr_blocking() })
-                .await;
+            let result = blocking::unblock(DeviceRepo::get_enterprise_attestation_csr_blocking).await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -629,12 +602,10 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    DeviceRepo::upload_enterprise_attestation_cert_blocking(pin, cert_path)
-                })
-                .await;
+            let result = blocking::unblock(move || {
+                DeviceRepo::upload_enterprise_attestation_cert_blocking(pin, cert_path)
+            })
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -664,7 +635,7 @@ impl PasskeysViewModel {
             "Enable Enterprise Attestation",
             "Enter your device PIN to enable enterprise attestation",
             "Enter FIDO PIN",
-            Some("This operation is irreversible"),
+            Some("You cannot turn enterprise attestation off after enabling it."),
             "Enable",
             window,
             cx,
@@ -692,10 +663,9 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::enable_enterprise_attestation_blocking(pin) })
-                .await;
+            let result =
+                blocking::unblock(move || DeviceRepo::enable_enterprise_attestation_blocking(pin))
+                    .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -742,7 +712,7 @@ impl PasskeysViewModel {
                     "Upload Certificate",
                     "Enter your device PIN to upload the certificate to the device",
                     "Enter FIDO PIN",
-                    None,
+                    Some("Uploading replaces any existing enterprise attestation certificate."),
                     "Upload",
                     window,
                     cx,
@@ -791,27 +761,27 @@ impl PasskeysViewModel {
             );
         });
 
+        let guard = self.device.read(cx).pause_hotplug();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let reconnected = cx
-                .background_executor()
-                .spawn(async move {
-                    let start = std::time::Instant::now();
-                    while start.elapsed().as_secs() < 15 {
-                        std::thread::sleep(std::time::Duration::from_millis(200));
-                        if !DeviceRepo::check_fido_available_blocking() {
-                            break;
-                        }
+            let _guard = guard;
+            let reconnected = blocking::unblock(move || {
+                let start = std::time::Instant::now();
+                while start.elapsed().as_secs() < 15 {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    if !DeviceRepo::check_fido_available_blocking() {
+                        break;
                     }
+                }
 
-                    while start.elapsed().as_secs() < 15 {
-                        std::thread::sleep(std::time::Duration::from_millis(500));
-                        if DeviceRepo::check_fido_available_blocking() {
-                            return true;
-                        }
+                while start.elapsed().as_secs() < 15 {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    if DeviceRepo::check_fido_available_blocking() {
+                        return true;
                     }
-                    false
-                })
-                .await;
+                }
+                false
+            })
+            .await;
 
             if !reconnected {
                 let _ = weak_self.update(cx, |this, cx| {
@@ -831,10 +801,7 @@ impl PasskeysViewModel {
                 d.set_loading("Touch your security key now to confirm the reset...", cx);
             });
 
-            let result = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::reset_device_blocking() })
-                .await;
+            let result = blocking::unblock(DeviceRepo::reset_device_blocking).await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -843,10 +810,6 @@ impl PasskeysViewModel {
                     let _ = status_handle.update(cx, |d, cx| {
                         d.set_success(msg, cx);
                     });
-                    cx.emit(PasskeysEvent::Notification(
-                        "Device reset successfully".into(),
-                    ));
-                    this.lock_storage(cx);
                     this.sync_fido_state(None, cx);
                 }
                 Err(e) => {
@@ -870,153 +833,9 @@ impl PasskeysViewModel {
         if let Some(pin) = &self.cached_pin {
             self.open_delete_dialog(&cred, pin.clone(), window, cx);
         } else {
-            window.push_notification("Session expired, please unlock again.", cx);
+            crate::ui::components::toast::show(window, cx, "Session expired. Please unlock again.");
             self.lock_storage(cx);
         }
-    }
-
-    pub(super) fn open_credential_details(
-        &mut self,
-        cred: &StoredCredential,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let title = if !cred.rp_name.is_empty() {
-            cred.rp_name.clone()
-        } else if !cred.rp_id.is_empty() {
-            cred.rp_id.clone()
-        } else {
-            "Passkey Details".to_string()
-        };
-        let rp_id = cred.rp_id.clone();
-        let user_name = cred.user_name.clone();
-        let display_name = if cred.user_display_name.is_empty() {
-            "N/A".to_string()
-        } else {
-            cred.user_display_name.clone()
-        };
-        let user_id = cred.user_id.clone();
-        let credential_id = cred.credential_id.clone();
-
-        window.open_sheet_at(
-            gpui_kit::component::Placement::Bottom,
-            cx,
-            move |sheet, _, cx| {
-                let theme = cx.theme();
-
-                let header_row = gpui_kit::component::h_flex()
-                    .gap_3()
-                    .p_4()
-                    .bg(theme.muted.opacity(0.3))
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded_lg()
-                    .child(
-                        div()
-                            .size_12()
-                            .rounded_full()
-                            .bg(theme.primary.opacity(0.1))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                gpui_kit::component::Icon::default()
-                                    .path("icons/key-round.svg")
-                                    .text_color(theme.primary)
-                                    .size_6(),
-                            ),
-                    )
-                    .child(
-                        gpui_kit::component::v_flex()
-                            .child(div().font_semibold().child(rp_id.clone()))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .font_family("monospace")
-                                    .child(user_name.clone()),
-                            ),
-                    );
-
-                let separator = div().w_full().h(px(1.)).bg(theme.border);
-
-                let detail_field = |label: &str, value: String, mono: bool| {
-                    let value_el = if mono {
-                        div()
-                            .text_xs()
-                            .font_family("monospace")
-                            .bg(theme.muted)
-                            .p_2()
-                            .rounded_md()
-                            .overflow_hidden()
-                            .child(value)
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_sm()
-                            .font_medium()
-                            .child(value)
-                            .into_any_element()
-                    };
-                    gpui_kit::component::v_flex()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .text_color(theme.muted_foreground)
-                                .child(label.to_string()),
-                        )
-                        .child(value_el)
-                };
-
-                let description = gpui_kit::component::h_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child("Credential details for user"),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .text_color(theme.foreground)
-                            .child(user_name.clone()),
-                    );
-
-                sheet
-                    .title(
-                        div().w_full().child(
-                            gpui_kit::component::v_flex()
-                                .mx_auto()
-                                .max_w(px(512.))
-                                .px_4()
-                                .gap_0p5()
-                                .child(div().text_2xl().font_bold().child(title.clone()))
-                                .child(description),
-                        ),
-                    )
-                    .size(px(500.))
-                    .resizable(false)
-                    .child(
-                        div().mx_auto().max_w(px(512.)).w_full().px_4().child(
-                            gpui_kit::component::v_flex()
-                                .gap_4()
-                                .child(header_row)
-                                .child(separator)
-                                .child(detail_field("Display Name", display_name.clone(), false))
-                                .child(detail_field("User ID (Hex)", user_id.clone(), true))
-                                .child(detail_field(
-                                    "Credential ID (Hex)",
-                                    credential_id.clone(),
-                                    true,
-                                )),
-                        ),
-                    )
-            },
-        );
     }
 }
 

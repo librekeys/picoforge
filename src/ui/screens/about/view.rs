@@ -1,17 +1,46 @@
 //! Rendering implementation for the About screen.
 
-use crate::ui::components::{card::Card, page_view::PageView, tag::Tag};
+use crate::ui::components::button::outlined_button;
+use crate::ui::components::{card::Card, page_view::PageView};
 use crate::ui::screens::about::view_model::AboutViewModel;
-use gpui_kit::component::{ActiveTheme, Icon, StyledExt, button::Button, h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_kit::component::{ActiveTheme, StyledExt, h_flex, v_flex};
 use gpui_kit::*;
 
 impl Render for AboutViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let version = concat!("v", env!("CARGO_PKG_VERSION"));
-        let version_label = match option_env!("PICOFORGE_EDGE_SHA") {
-            Some(sha) => Tag::new(format!("{version} · Edge · {sha}")),
-            None => Tag::new(version),
+        let version = env!("CARGO_PKG_VERSION");
+        let label = match option_env!("PICOFORGE_EDGE_SHA") {
+            Some(sha) => format!("{version} · Edge · {sha}"),
+            None => version.to_owned(),
+        };
+        let accent = theme.link;
+        // Kit custom buttons apply 20% of the base tint at rest.
+        let version_button = Button::new("copy-app-version")
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .color(accent.alpha(0.5))
+                    .foreground(accent)
+                    .hover(accent.alpha(0.15))
+                    .active(accent.alpha(0.3)),
+            )
+            .border_0()
+            .rounded(px(15.))
+            .h(px(30.))
+            .px(px(18.))
+            .py(px(3.))
+            .font_bold()
+            .accessibility_label(format!("Copy version {label}"))
+            .tooltip("Copy Version")
+            .label(label)
+            .on_click(move |_, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(version.to_owned()));
+                crate::ui::components::toast::show(window, cx, "Version copied");
+            });
+        let resource_button = |id: &'static str, label: &'static str| {
+            let button = outlined_button(id);
+            button.label(label).min_w_24()
         };
         PageView::build(
             "About",
@@ -43,7 +72,7 @@ impl Render for AboutViewModel {
                                             .text_color(theme.foreground)
                                             .child("PicoForge"),
                                     )
-                                    .child(version_label)
+                                    .child(version_button)
                                     .child(
                                         div()
                                             .text_color(theme.muted_foreground)
@@ -96,38 +125,12 @@ impl Render for AboutViewModel {
                                             .gap_4()
                                             .pt_6()
                                             .child(
-                                                Button::new("github_btn")
-                                                    .outline()
-                                                    .bg(rgb(0x222225))
-                                                    .child(
-                                                        h_flex()
-                                                            .gap_2()
-                                                            .child(
-                                                                Icon::default()
-                                                                    .path("icons/github.svg")
-                                                                    .size_4(),
-                                                            )
-                                                            .child("GitHub"),
-                                                    )
-                                                    .on_click(|_, _, cx| {
+                                                resource_button("github_btn", "GitHub").on_click(|_, _, cx| {
                                                         cx.open_url("https://github.com/librekeys/picoforge")
                                                     }),
                                             )
                                             .child(
-                                                Button::new("wiki_btn")
-                                                    .outline()
-                                                    .bg(rgb(0x222225))
-                                                    .child(
-                                                        h_flex()
-                                                            .gap_2()
-                                                            .child(
-                                                                Icon::default()
-                                                                    .path("icons/book-open.svg")
-                                                                    .size_4(),
-                                                            )
-                                                            .child("Wiki"),
-                                                    )
-                                                    .on_click(|_, _, cx| {
+                                                resource_button("wiki_btn", "Wiki").on_click(|_, _, cx| {
                                                         cx.open_url(
                                                             "https://github.com/librekeys/picoforge/wiki",
                                                         )

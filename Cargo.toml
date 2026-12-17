@@ -16,6 +16,7 @@ log4rs = "1"                                     # For logging to output (like s
 directories = "6"                                # For Applcation config/data dir handling
 
 # For device management backend:
+blocking = "1.7"      # Dedicated pool for synchronous HID and PC/SC calls
 pcsc = "2"            # Standard Smart Card API (connect to the key)
 hex = "0.4"           # For parsing VID/PID strings
 byteorder = "1.5"     # Required for writing Big-Endian numbers (firmware requirement)
@@ -34,7 +35,7 @@ cbc = "0.2"
 bip39 = "3"           # For rendering the FIDO seed backup as a 24-word mnemonic
 
 # For Application UI:
-gpui-kit = "=0.9.0"
+gpui-kit = "1"
 rust-embed = "8.14"
 
 [profile.dev]

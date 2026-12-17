@@ -4,9 +4,11 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::Entry;
 use crate::ui::models::device::{AttStatus, DeviceEvent, DeviceRepo, FirmwareType};
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::button::{ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 
@@ -61,10 +63,7 @@ impl AttestationViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::att_status_blocking() })
-                .await;
+            let res = blocking::unblock(DeviceRepo::att_status_blocking).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 if let Ok(s) = res {
@@ -135,9 +134,15 @@ impl AttestationViewModel {
             };
             let _ = cx.update_window(handle, |_, window, cx| {
                 let _ = view.update(cx, |this, cx| {
+                    let replacing = this.status.as_ref().is_none_or(|s| s.installed);
                     this.open_pin_dialog(
                         "Import Org Attestation",
-                        "Installs the org attestation key and chain (P-256). Requires the FIDO PIN, or a touch if none is set.",
+                        if replacing {
+                            "This replaces the organisation's attestation key and certificate chain. This cannot be undone."
+                        } else {
+                            "Installs the org attestation key and chain (P-256). Requires the FIDO PIN, or a touch if none is set."
+                        },
+                        if replacing { ("Replace", ButtonVariant::Danger) } else { ("Import", ButtonVariant::Primary) },
                         move |pin, this, window, cx| {
                             let status = dialog::open_status_dialog("Importing Attestation", window, cx);
                             let (kb, cb) = (key_bytes.clone(), chain_bytes.clone());
@@ -162,6 +167,7 @@ impl AttestationViewModel {
         self.open_pin_dialog(
             "Remove Org Attestation",
             "Removes the org attestation and reverts to the self-signed device certificate. Requires the FIDO PIN, or a touch if none is set.",
+            ("Remove", ButtonVariant::Danger),
             |pin, this, window, cx| {
                 let status = dialog::open_status_dialog("Removing Attestation", window, cx);
                 this.run_unit(
@@ -181,6 +187,7 @@ impl AttestationViewModel {
         &mut self,
         title: &'static str,
         body: &'static str,
+        (label, variant): (&'static str, ButtonVariant),
         on_submit: impl Fn(Option<String>, &mut Self, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -198,7 +205,7 @@ impl AttestationViewModel {
                 let _ = view.update(cx, |this, cx| on_submit(p, this, window, cx));
             })
         };
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let pin = pin.clone();
             let ok = submit.clone();
             let btn = submit.clone();
@@ -209,22 +216,23 @@ impl AttestationViewModel {
                     gpui_kit::component::v_flex()
                         .gap_2()
                         .pb_2()
-                        .child("FIDO PIN")
-                        .child(gpui_kit::component::input::Input::new(&pin)),
+                        .child(Entry::new(&pin).password().label("FIDO PIN")),
                 )
                 .on_ok(move |_, window, cx| {
-                    ok(window, cx);
+                    if !matches!(variant, ButtonVariant::Danger) {
+                        ok(window, cx);
+                    }
                     false
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("go")
-                            .primary()
-                            .label("Run")
+                        response_button("go")
+                            .with_variant(variant)
+                            .label(label)
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -248,7 +256,7 @@ impl AttestationViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx.background_executor().spawn(async move { op() }).await;
+            let res = blocking::unblock(op).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {

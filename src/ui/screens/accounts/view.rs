@@ -1,14 +1,14 @@
 //! Accounts (OATH) screen rendering.
 
-use crate::ui::components::button::ButtonColors;
-use crate::ui::components::button::PFIconButton;
-use crate::ui::components::card::Card;
-use crate::ui::components::page_view::PageView;
+use crate::ui::components::button::{
+    action_button, icon_button, labeled_button, outlined_button, refresh_button,
+};
+use crate::ui::components::card::{Card, setting_rows};
+use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::oath;
 use crate::ui::screens::accounts::view_model::AccountsViewModel;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, h_flex, v_flex};
 use gpui_kit::*;
 
 /// Split a numeric code into two halves for readability ("123 456").
@@ -24,26 +24,6 @@ fn format_code(code: &str) -> String {
 fn seconds_left(now: u64, period: u32) -> u32 {
     let p = period.max(1) as u64;
     (p - (now % p)) as u32
-}
-
-fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElement {
-    v_flex()
-        .items_center()
-        .justify_center()
-        .h_64()
-        .gap_2()
-        .border_1()
-        .border_color(theme.border)
-        .rounded_xl()
-        .child(div().font_semibold().child(heading.to_string()))
-        .child(
-            div()
-                .text_sm()
-                .max_w(px(380.))
-                .text_color(theme.muted_foreground)
-                .child(body),
-        )
-        .into_any_element()
 }
 
 impl AccountsViewModel {
@@ -78,20 +58,26 @@ impl AccountsViewModel {
 
         let acc_for_rename = acc.clone();
         let rename_btn = can_rename.then(|| {
-            Button::new(SharedString::from(format!("ren-{id}")))
-                .icon(Icon::default().path("icons/tag.svg"))
-                .ghost()
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_rename_dialog(&acc_for_rename, window, cx);
-                }))
-        });
-        let acc_for_delete = acc.clone();
-        let delete_btn = Button::new(SharedString::from(format!("del-{id}")))
-            .icon(Icon::default().path("icons/trash-2.svg"))
+            icon_button(
+                SharedString::from(format!("ren-{id}")),
+                "icons/tag.svg",
+                "Rename Account",
+            )
             .ghost()
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_delete_dialog(&acc_for_delete, window, cx);
-            }));
+                this.open_rename_dialog(&acc_for_rename, window, cx);
+            }))
+        });
+        let acc_for_delete = acc.clone();
+        let delete_btn = icon_button(
+            SharedString::from(format!("del-{id}")),
+            "icons/trash-2.svg",
+            "Delete Account",
+        )
+        .danger()
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_delete_dialog(&acc_for_delete, window, cx);
+        }));
 
         let right = match &acc.state {
             oath::CodeState::Code { value, period: p } => {
@@ -103,7 +89,7 @@ impl AccountsViewModel {
                     .items_center()
                     .child(
                         div()
-                            .font_family("Mono")
+                            .font_family(theme.mono_font_family.clone())
                             .text_xl()
                             .text_color(theme.foreground)
                             .child(format_code(&code)),
@@ -116,12 +102,15 @@ impl AccountsViewModel {
                             .child(format!("{rem}s")),
                     )
                     .child(
-                        Button::new(SharedString::from(format!("copy-{id}")))
-                            .icon(Icon::default().path("icons/copy.svg"))
-                            .ghost()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.copy_code(copy_code.clone(), cx);
-                            })),
+                        icon_button(
+                            SharedString::from(format!("copy-{id}")),
+                            "icons/copy.svg",
+                            "Copy Code",
+                        )
+                        .ghost()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy_code(copy_code.clone(), cx);
+                        })),
                     )
                     .children(rename_btn)
                     .child(delete_btn)
@@ -130,9 +119,8 @@ impl AccountsViewModel {
                 .gap_3()
                 .items_center()
                 .child(
-                    Button::new(SharedString::from(format!("calc-{id}")))
+                    outlined_button(SharedString::from(format!("calc-{id}")))
                         .label("Generate")
-                        .outline()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.calculate(id.clone(), period, cx);
                         })),
@@ -143,9 +131,8 @@ impl AccountsViewModel {
                 .gap_3()
                 .items_center()
                 .child(
-                    Button::new(SharedString::from(format!("touch-{id}")))
+                    outlined_button(SharedString::from(format!("touch-{id}")))
                         .label("Touch to reveal")
-                        .outline()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.calculate(id.clone(), period, cx);
                         })),
@@ -157,10 +144,9 @@ impl AccountsViewModel {
         h_flex()
             .justify_between()
             .items_center()
-            .p_3()
-            .border_1()
-            .border_color(theme.border)
-            .rounded_lg()
+            .flex_wrap()
+            .gap_2()
+            .py_3()
             .child(identity)
             .child(right)
             .into_any_element()
@@ -172,6 +158,14 @@ impl Render for AccountsViewModel {
         const TITLE: &str = "Accounts";
         const SUBTITLE: &str = "One-time password accounts (OATH).";
 
+        let device = self.device.read(cx);
+        if (device.loading && device.status.is_none())
+            || (self.loading && !self.loaded && !self.needs_password)
+        {
+            return PageView::build(TITLE, SUBTITLE, "Reading accounts…", cx.theme())
+                .into_any_element();
+        }
+
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
             return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
@@ -179,9 +173,7 @@ impl Render for AccountsViewModel {
         }
 
         if self.needs_password && !self.loaded {
-            let unlock = Button::new("unlock-oath")
-                .icon(Icon::default().path("icons/lock-open.svg"))
-                .label("Unlock")
+            let unlock = labeled_button("unlock-oath", "Unlock")
                 .primary()
                 .on_click(cx.listener(|this, _, window, cx| this.open_unlock_dialog(window, cx)));
             let theme = cx.theme();
@@ -231,37 +223,35 @@ impl Render for AccountsViewModel {
             "Set password"
         };
         let theme = cx.theme();
-        let password_btn =
-            PFIconButton::new(Icon::default().path("icons/lock.svg"), password_label)
-                .with_colors(rgb(0x222225), rgb(0x2a2a2d), rgb(0x333336))
-                .on_click(cx.listener(|this, _, window, cx| this.open_password_dialog(window, cx)));
-        let refresh_btn = Button::new("refresh-oath")
-            .icon(Icon::default().path("icons/refresh-cw.svg"))
-            .map(|button| {
-                ButtonColors::new(cx)
-                    .color(rgb(0x1b1b1d).into())
-                    .hover(rgb(0x232325).into())
-                    .active(rgb(0x3f3f46).into())
-                    .border(theme.border)
-                    .apply(button, self.loading, cx)
-            })
+        let password_btn = labeled_button("oath-password", password_label)
+            .danger()
+            .disabled(self.loading || !self.loaded)
+            .on_click(cx.listener(|this, _, window, cx| this.open_password_dialog(window, cx)));
+        let refresh_btn = refresh_button("refresh-oath")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let add_btn = Button::new("add-account")
-            .icon(Icon::default().path("icons/plus.svg"))
-            .label("Add account")
+        let add_btn = labeled_button("add-account", "Add account")
             .primary()
-            .disabled(self.loading)
+            .disabled(self.loading || !self.loaded)
             .on_click(cx.listener(|this, _, window, cx| this.open_add_dialog(window, cx)));
-        let reset_btn = Button::new("reset-oath")
+        let reset_btn = action_button("reset-oath")
             .label("Reset OATH applet")
             .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_reset_dialog(window, cx)));
 
+        let remove_password = self.password_is_set().then(|| {
+            labeled_button("remove-oath-password", "Remove password")
+                .danger()
+                .disabled(self.loading || !self.loaded)
+                .on_click(cx.listener(|this, _, window, cx| this.open_remove_password(window, cx)))
+        });
+
         let toolbar = h_flex()
             .gap_2()
+            .flex_wrap()
             .child(password_btn)
+            .children(remove_password)
             .child(refresh_btn)
             .child(add_btn);
         let list = if rows.is_empty() {
@@ -271,7 +261,7 @@ impl Render for AccountsViewModel {
                 theme,
             )
         } else {
-            v_flex().gap_2().children(rows).into_any_element()
+            setting_rows(rows, theme).into_any_element()
         };
 
         let accounts_card = Card::new()

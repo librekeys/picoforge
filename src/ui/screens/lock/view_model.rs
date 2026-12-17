@@ -5,6 +5,8 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::Entry;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, FirmwareType, backup};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::{ButtonVariant, ButtonVariants};
@@ -60,10 +62,7 @@ impl LockViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::backup_status_blocking() })
-                .await;
+            let res = blocking::unblock(DeviceRepo::backup_status_blocking).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 if let Ok(s) = res {
@@ -140,10 +139,7 @@ impl LockViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::lock_enable_blocking(pin) })
-                .await;
+            let res = blocking::unblock(move || DeviceRepo::lock_enable_blocking(pin)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -233,7 +229,7 @@ impl LockViewModel {
             "Restores the plaintext seed so FIDO works without an unlock. Needs the lock key and the FIDO PIN; touch to confirm.",
             Some(("Lock key (24 words)", phrase)),
             pin,
-            ("Disable lock", ButtonVariant::Primary),
+            ("Disable lock", ButtonVariant::Danger),
             submit,
             window,
             cx,
@@ -257,7 +253,7 @@ impl LockViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx.background_executor().spawn(async move { op() }).await;
+            let res = blocking::unblock(op).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -286,36 +282,29 @@ impl LockViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let pin = pin.clone();
             let extra = extra.clone();
-            let ok = submit.clone();
+
             let btn = submit.clone();
             let (action_label, action_variant) = action;
             let mut fields = gpui_kit::component::v_flex().gap_3().pb_2();
             if let Some((label, input)) = &extra {
-                fields = fields
-                    .child(label.to_string())
-                    .child(gpui_kit::component::input::Input::new(input));
+                fields = fields.child(Entry::new(input).label(label.to_string()));
             }
-            fields = fields
-                .child("FIDO PIN")
-                .child(gpui_kit::component::input::Input::new(&pin));
+            fields = fields.child(Entry::new(&pin).password().label("FIDO PIN"));
             dialog
                 .title(title)
                 .child(body)
                 .child(fields)
-                .on_ok(move |_, window, cx| {
-                    ok(window, cx);
-                    false
-                })
+                .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("go")
+                        response_button("go")
                             .with_variant(action_variant)
                             .label(action_label)
                             .on_click(move |_, window, cx| s(window, cx)),
@@ -334,7 +323,7 @@ impl LockViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let phrase = phrase.clone();
             let ok = submit.clone();
             let btn = submit.clone();
@@ -346,8 +335,7 @@ impl LockViewModel {
                     gpui_kit::component::v_flex()
                         .gap_2()
                         .pb_2()
-                        .child("Lock key (24 words)")
-                        .child(gpui_kit::component::input::Input::new(&phrase)),
+                        .child(Entry::new(&phrase).label("Lock key (24 words)")),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -355,11 +343,11 @@ impl LockViewModel {
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("go")
+                        response_button("go")
                             .with_variant(action_variant)
                             .label(action_label)
                             .on_click(move |_, window, cx| s(window, cx)),

@@ -1,31 +1,12 @@
 //! Offboard screen rendering.
 
-use crate::ui::components::card::Card;
-use crate::ui::components::page_view::PageView;
+use crate::ui::components::button::{action_button, outlined_button};
+use crate::ui::components::card::{Card, setting_row};
+use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::screens::offboard::view_model::OffboardViewModel;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, Theme, h_flex, v_flex};
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, StyledExt, h_flex, v_flex};
 use gpui_kit::*;
-
-fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElement {
-    v_flex()
-        .items_center()
-        .justify_center()
-        .h_64()
-        .gap_2()
-        .border_1()
-        .border_color(theme.border)
-        .rounded_xl()
-        .child(div().font_semibold().child(heading.to_string()))
-        .child(
-            div()
-                .text_sm()
-                .max_w(px(380.))
-                .text_color(theme.muted_foreground)
-                .child(body),
-        )
-        .into_any_element()
-}
 
 impl OffboardViewModel {
     fn report_card(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -39,7 +20,7 @@ impl OffboardViewModel {
             let (mark, color) = if s.ok {
                 ("✓", theme.green)
             } else {
-                ("✗", theme.danger)
+                ("✗", theme.danger_foreground)
             };
             rows.push(
                 h_flex()
@@ -60,16 +41,15 @@ impl OffboardViewModel {
         }
 
         let (verdict, vcolor) = if !r.all_ok() {
-            ("Finished with failures", theme.danger)
+            ("Finished with failures", theme.danger_foreground)
         } else if r.signed {
             ("All wiped · receipt signed", theme.green)
         } else {
             ("All wiped · receipt unsigned", theme.muted_foreground)
         };
 
-        let save_btn = Button::new("off-save")
+        let save_btn = outlined_button("off-save")
             .label("Save receipt (JSON)")
-            .outline()
             .on_click(cx.listener(|this, _, window, cx| this.save_receipt(window, cx)));
 
         let mut col = v_flex()
@@ -92,7 +72,12 @@ impl OffboardViewModel {
                             .text_color(theme.muted_foreground)
                             .child("Attestation fingerprint (match against inventory)"),
                     )
-                    .child(div().font_family("monospace").text_xs().child(fp.clone())),
+                    .child(
+                        div()
+                            .font_family(theme.mono_font_family.clone())
+                            .text_xs()
+                            .child(fp.clone()),
+                    ),
             );
         }
 
@@ -120,7 +105,7 @@ impl Render for OffboardViewModel {
         let serial = self.serial(cx);
         let report_card = self.report.as_ref().map(|_| self.report_card(cx));
 
-        let offboard_btn = Button::new("off-run")
+        let offboard_btn = action_button("off-run")
             .label("Offboard device")
             .danger()
             .disabled(self.loading)
@@ -139,19 +124,13 @@ impl Render for OffboardViewModel {
                         div()
                             .p_3()
                             .rounded_md()
-                            .bg(rgb(0x18181b))
-                            .text_color(rgb(0xf59e0b))
+                            .bg(theme.warning)
+                            .text_color(theme.warning_foreground)
                             .text_sm()
                             .child("Erases OTP, OATH, PIV, OpenPGP, the FIDO seed, passkeys, PINs, and org attestation. Irreversible. Needs the CCID interface and several touches."),
                     )
                     .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .p_4()
-                            .border_1()
-                            .border_color(theme.border)
-                            .rounded_lg()
+                        setting_row(theme)
                             .child(
                                 v_flex()
                                     .gap_0p5()

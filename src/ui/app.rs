@@ -1,6 +1,12 @@
 //! Root application component, shared state, and screen navigation.
 
+use crate::ui::components::button::action_button;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::scrollbar;
 use crate::ui::components::sidebar::{AppSidebar, SidebarEvent};
+use crate::ui::components::toast::{self, ToastOverlay};
+
+use crate::ui::components::window_header::window_header;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo};
 use crate::ui::screens::{
     about::AboutViewModel, accounts::AccountsEvent, accounts::AccountsViewModel,
@@ -10,9 +16,8 @@ use crate::ui::screens::{
     openpgp::OpenPgpViewModel, passkeys::PasskeysEvent, passkeys::PasskeysViewModel, piv::PivEvent,
     piv::PivViewModel, security::SecurityViewModel, slots::SlotsEvent, slots::SlotsViewModel,
 };
-use gpui_kit::component::{
-    ActiveTheme, Icon, TitleBar, WindowExt, h_flex, scroll::ScrollableElement, v_flex,
-};
+
+use gpui_kit::component::{Disableable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -89,6 +94,7 @@ pub struct ApplicationRoot {
     pub views_store: ViewModelStore,
     pub sidebar: Entity<AppSidebar>,
     pub focus_handle: FocusHandle,
+    toasts: Entity<ToastOverlay>,
     device_picker_open: bool,
     seen_inventory_revision: u64,
 }
@@ -98,6 +104,15 @@ impl ApplicationRoot {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let device = cx.new(|_| DeviceRepo::new());
         let sidebar = cx.new(|_| AppSidebar::new(Destination::Home, device.clone()));
+
+        cx.observe(&device, |this, _, cx| {
+            this.sidebar.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        })
+        .detach();
+
+        cx.observe_button_layout_changed(window, |_, _, cx| cx.notify())
+            .detach();
 
         // Keep screens in sync and prompt when the supported-key inventory changes.
         cx.subscribe_in(
@@ -162,6 +177,7 @@ impl ApplicationRoot {
             views_store: ViewModelStore::new(),
             sidebar,
             focus_handle: cx.focus_handle(),
+            toasts: ToastOverlay::mount(window, cx),
             device_picker_open: false,
             seen_inventory_revision: 0,
         }
@@ -172,51 +188,54 @@ impl ApplicationRoot {
             return;
         }
 
-        let (keys, selected_serial) = {
-            let repo = self.models.device.read(cx);
-            (
-                repo.connected_keys.clone(),
-                repo.selected_key_serial.clone(),
-            )
-        };
-        if keys.len() < 2 {
+        if self.models.device.read(cx).connected_keys.len() < 2 {
             return;
         }
 
         self.device_picker_open = true;
         let app = cx.entity();
-        let can_cancel = selected_serial.is_some();
-        window.open_dialog(cx, move |dialog, _window, _cx| {
-            let choices = keys.iter().enumerate().map(|(index, key)| {
-                let serial = key.serial.clone();
-                let firmware_name = match &key.firmware_type {
-                    crate::hal::types::FirmwareType::RSKey => "RS-Key",
-                    _ => "PicoFido",
-                };
-                let current = selected_serial.as_deref() == Some(key.serial.as_str());
-                let label = if current {
-                    format!("{firmware_name} · {} (current)", key.serial)
-                } else {
-                    format!("{firmware_name} · {}", key.serial)
-                };
-                let app = app.clone();
-                gpui_kit::component::button::Button::new(format!("choose-key-{index}"))
-                    .label(label)
-                    .on_click(move |_, window, cx| {
-                        app.update(cx, |this, cx| {
-                            this.device_picker_open = false;
-                            this.models
-                                .device
-                                .update(cx, |repo, cx| repo.select_key(serial.clone(), cx));
-                        });
-                        window.close_dialog(cx);
-                    })
-            });
-            let choices = v_flex()
-                .gap_2()
-                .max_h(px(360.))
-                .overflow_y_scrollbar()
-                .children(choices);
+        open_modal(window, cx, move |dialog, window, cx| {
+            // A hot-plug can replace the inventory while the picker is open.
+            let device = app.read(cx).models.device.read(cx);
+            let selected_serial = device.selected_key_serial.as_deref();
+            let can_cancel = selected_serial.is_some();
+            let choices = device
+                .connected_keys
+                .iter()
+                .enumerate()
+                .map(|(index, key)| {
+                    let serial = key.serial.clone();
+                    let firmware_name = match &key.firmware_type {
+                        crate::hal::types::FirmwareType::RSKey => "RS-Key",
+                        _ => "PicoFido",
+                    };
+                    let current = selected_serial == Some(key.serial.as_str());
+                    let label = if current {
+                        format!("{firmware_name} · {} (current)", key.serial)
+                    } else {
+                        format!("{firmware_name} · {}", key.serial)
+                    };
+                    let app = app.clone();
+                    action_button(format!("choose-key-{index}"))
+                        .disabled(device.loading)
+                        .label(label)
+                        .on_click(move |_, window, cx| {
+                            app.update(cx, |this, cx| {
+                                this.device_picker_open = false;
+                                this.models
+                                    .device
+                                    .update(cx, |repo, cx| repo.select_key(serial.clone(), cx));
+                            });
+                            window.close_dialog(cx);
+                        })
+                });
+            let choices = scrollbar::vertical(
+                "key-choices",
+                v_flex().gap_2().children(choices),
+                window,
+                cx,
+            )
+            .max_h(px(360.));
             let body = v_flex()
                 .gap_2()
                 .child("PicoForge found more than one supported key. Choose which key to use.")
@@ -225,21 +244,18 @@ impl ApplicationRoot {
             let dialog = dialog
                 .title("Choose a security key")
                 .child(body)
-                .close_button(false)
                 .overlay_closable(false)
                 .keyboard(false);
             if can_cancel {
                 let app = app.clone();
-                dialog.footer(
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("keep-current-key")
-                            .label("Cancel")
-                            .on_click(move |_, window, cx| {
+                dialog.footer(response_footer().children(vec![
+                        response_button("keep-current-key").label("Cancel").on_click(
+                            move |_, window, cx| {
                                 app.update(cx, |this, _| this.device_picker_open = false);
                                 window.close_dialog(cx);
-                            }),
-                    ]),
-                )
+                            },
+                        ),
+                    ]))
             } else {
                 dialog
             }
@@ -255,7 +271,8 @@ impl Render for ApplicationRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let connected_key_count = self.models.device.read(cx).connected_keys.len();
         let device_switcher = if connected_key_count > 1 {
-            gpui_kit::component::button::Button::new("switch-security-key")
+            action_button("switch-security-key")
+                .disabled(self.models.device.read(cx).loading)
                 .label(format!("{connected_key_count} security keys"))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_device_picker(window, cx);
@@ -264,31 +281,30 @@ impl Render for ApplicationRoot {
         } else {
             div().into_any_element()
         };
-        let title_bar = TitleBar::new().bg(cx.theme().title_bar).child(
-            h_flex()
-                .w_full()
-                .justify_between()
-                .bg(cx.theme().title_bar)
-                .items_center()
-                .cursor(gpui_kit::CursorStyle::OpenHand)
-                .child(div().flex_grow(1.0))
-                .child(device_switcher),
-        );
 
-        let content_area = v_flex()
-            .track_focus(&self.focus_handle)
-            .key_context("ApplicationRoot")
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                this.sidebar.update(cx, |s, cx| {
-                    s.collapsed = !s.collapsed;
-                    cx.notify();
-                });
-            }))
-            .min_h(px(0.))
-            .min_w(px(0.))
-            .overflow_y_scrollbar()
-            .flex_grow(1.0)
-            .bg(cx.theme().background)
+        let title_bar = {
+            let collapsed = self.sidebar.read(cx).collapsed();
+            let toggle = div().when(window.bounds().size.width > px(800.), |slot| {
+                let (path, label) = if collapsed {
+                    ("icons/panel-left-open.svg", "Show Sidebar")
+                } else {
+                    ("icons/panel-left-close.svg", "Hide Sidebar")
+                };
+                use gpui_kit::component::button::ButtonVariants;
+                slot.child(
+                    crate::ui::components::button::icon_button("sidebar-toggle-btn", path, label)
+                        .ghost()
+                        .tooltip_with_action(label, &ToggleSidebar, None)
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(ToggleSidebar), cx)
+                        }),
+                )
+            });
+            window_header(toggle, device_switcher, window, cx)
+        };
+        let content = v_flex()
+            .w_full()
+            .min_w_0()
             .child(match self.active_destination {
                 Destination::Home => {
                     let view = self.views_store.home.get_or_insert_with(|| {
@@ -304,7 +320,7 @@ impl Render for ApplicationRoot {
                             window,
                             |_, _, event: &PasskeysEvent, window, cx| match event {
                                 PasskeysEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             },
                         )
@@ -321,7 +337,7 @@ impl Render for ApplicationRoot {
                             window,
                             |_, _, event: &AccountsEvent, window, cx| match event {
                                 AccountsEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             },
                         )
@@ -336,7 +352,7 @@ impl Render for ApplicationRoot {
                         cx.subscribe_in(&view, window, |_, _, event: &SlotsEvent, window, cx| {
                             match event {
                                 SlotsEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             }
                         })
@@ -351,7 +367,7 @@ impl Render for ApplicationRoot {
                         cx.subscribe_in(&view, window, |_, _, event: &PivEvent, window, cx| {
                             match event {
                                 PivEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             }
                         })
@@ -366,7 +382,7 @@ impl Render for ApplicationRoot {
                         cx.subscribe_in(&view, window, |_, _, event: &OpenPgpEvent, window, cx| {
                             match event {
                                 OpenPgpEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             }
                         })
@@ -401,7 +417,7 @@ impl Render for ApplicationRoot {
                             window,
                             |_, _, event: &AttestationEvent, window, cx| match event {
                                 AttestationEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             },
                         )
@@ -418,7 +434,7 @@ impl Render for ApplicationRoot {
                             window,
                             |_, _, event: &OffboardEvent, window, cx| match event {
                                 OffboardEvent::Notification(msg) => {
-                                    window.push_notification(msg.to_string(), cx);
+                                    toast::show(window, cx, msg.clone());
                                 }
                             },
                         )
@@ -447,99 +463,32 @@ impl Render for ApplicationRoot {
                 }
             });
 
-        // Keep zero-width flex sizing off Scrollable's inner content.
-        #[cfg(target_os = "macos")]
-        let content_column = v_flex().size_full().child(content_area);
-        #[cfg(not(target_os = "macos"))]
+        let content_area = scrollbar::vertical("page-scroll", content, window, cx)
+            .flex_1()
+            .min_w_0();
         let content_column = v_flex().size_full().child(title_bar).child(content_area);
-
-        let sidebar_state = self.sidebar.read(cx);
-        let sidebar_width = sidebar_state.current_width();
-        let is_window_wide = window.bounds().size.width > px(800.0);
-        let collapsed = sidebar_state.collapsed() || !is_window_wide;
-        let toggle_hovered = sidebar_state.toggle_hovered();
-
-        let is_toggle_visible = !collapsed || toggle_hovered;
-        let toggle_icon = if collapsed {
-            "icons/chevron-right.svg"
-        } else {
-            "icons/chevron-left.svg"
-        };
-        let toggle_tooltip = if collapsed { "Expand" } else { "Collapse" };
-
-        let toggle_btn = div()
-            .id("sidebar-toggle-zone")
-            .absolute()
-            .left(sidebar_width - px(14.))
-            .top_0()
-            .bottom_0()
-            .w(px(28.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_hover(cx.listener(|this: &mut Self, hovered, _window, cx| {
-                this.sidebar.update(cx, |s, cx| {
-                    s.toggle_hovered = *hovered;
-                    cx.notify();
-                });
-            }))
-            .child(
-                div()
-                    .id("sidebar-toggle-btn")
-                    .w(px(24.))
-                    .h(px(24.))
-                    .rounded_full()
-                    .bg(cx.theme().sidebar)
-                    .border_1()
-                    .border_color(cx.theme().sidebar_border)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor(gpui_kit::CursorStyle::PointingHand)
-                    .opacity(if is_toggle_visible { 1.0 } else { 0.0 })
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(toggle_tooltip)
-                            .action(&ToggleSidebar, None)
-                            .build(window, cx)
-                    })
-                    .on_click(cx.listener(|this: &mut Self, _, _, cx| {
-                        this.sidebar.update(cx, |s, cx| {
-                            s.collapsed = !s.collapsed;
-                            cx.notify();
-                        });
-                    }))
-                    .child(
-                        Icon::default()
-                            .path(toggle_icon)
-                            .text_color(cx.theme().sidebar_foreground),
-                    ),
-            );
 
         let main_area = h_flex()
             .id("main-area")
             .relative()
             .items_start()
-            .map(|this| {
-                if cfg!(target_os = "macos") {
-                    this.flex_1().min_h(px(0.))
-                } else {
-                    this.size_full()
-                }
-            })
+            .size_full()
             .child(self.sidebar.clone().into_any_element())
-            .child(content_column.h_full().flex_1().w_0())
-            .child(toggle_btn);
-
-        #[cfg(target_os = "macos")]
-        let body = v_flex().size_full().child(title_bar).child(main_area);
-
-        #[cfg(not(target_os = "macos"))]
-        let body = main_area;
+            .child(content_column.h_full().flex_1().w_0());
 
         div()
             .id("application-root")
+            .track_focus(&self.focus_handle)
+            .key_context("ApplicationRoot")
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
+                this.sidebar.update(cx, |s, cx| {
+                    s.collapsed = !s.collapsed;
+                    cx.notify();
+                });
+            }))
             .size_full()
             .overflow_hidden()
-            .child(body)
+            .child(main_area)
+            .child(self.toasts.clone())
     }
 }

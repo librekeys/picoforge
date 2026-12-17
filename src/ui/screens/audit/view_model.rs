@@ -5,9 +5,11 @@ use crate::ui::app::AppModels;
 use crate::ui::components::applet_gate::AppletGate;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::StatusContent;
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::form::Entry;
 use crate::ui::models::device::{DeviceEvent, DeviceRepo, FirmwareType, audit};
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::button::{ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 
@@ -53,10 +55,7 @@ impl AuditViewModel {
         }
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { DeviceRepo::audit_status_blocking() })
-                .await;
+            let res = blocking::unblock(DeviceRepo::audit_status_blocking).await;
             let _ = weak.update(cx, |this, cx| {
                 this.enabled = res.ok();
                 cx.notify();
@@ -103,7 +102,20 @@ impl AuditViewModel {
                 "Turns the journal OFF — no further events are recorded. Requires the FIDO PIN (or a touch if none is set) plus a touch to confirm.",
             )
         };
-        Self::open_gate_dialog(title, body, pin, None, submit, window, cx);
+        let action = if enable {
+            ("Enable", ButtonVariant::Primary)
+        } else {
+            ("Disable", ButtonVariant::Danger)
+        };
+        Self::open_gate_dialog(
+            (title, action.0, action.1),
+            body,
+            pin,
+            None,
+            submit,
+            window,
+            cx,
+        );
     }
 
     fn run_toggle(
@@ -123,10 +135,9 @@ impl AuditViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::audit_set_enabled_blocking(enable, pin) })
-                .await;
+            let res =
+                blocking::unblock(move || DeviceRepo::audit_set_enabled_blocking(enable, pin))
+                    .await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -182,7 +193,7 @@ impl AuditViewModel {
             })
         };
         Self::open_gate_dialog(
-            "Read Audit Journal",
+            ("Read Audit Journal", "Read", ButtonVariant::Primary),
             "Exports the security journal. Requires the FIDO PIN, or a touch if no PIN is set.",
             pin,
             None,
@@ -208,10 +219,7 @@ impl AuditViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::audit_log_blocking(pin) })
-                .await;
+            let res = blocking::unblock(move || DeviceRepo::audit_log_blocking(pin)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -255,7 +263,7 @@ impl AuditViewModel {
             })
         };
         Self::open_gate_dialog(
-            "Verify Audit Checkpoint",
+            ("Verify Audit Checkpoint", "Verify", ButtonVariant::Primary),
             "Exports the journal and checks a fresh DEVK-signed checkpoint over it — proving the log is authentic and the device genuine.",
             pin,
             Some(("Expected key (optional)", expect)),
@@ -282,10 +290,8 @@ impl AuditViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { DeviceRepo::audit_verify_blocking(pin, expect) })
-                .await;
+            let res =
+                blocking::unblock(move || DeviceRepo::audit_verify_blocking(pin, expect)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -315,7 +321,7 @@ impl AuditViewModel {
 
     /// A dialog with an optional-PIN field and an optional second field.
     fn open_gate_dialog(
-        title: &'static str,
+        (title, label, variant): (&'static str, &'static str, ButtonVariant),
         body: &'static str,
         pin: Entity<InputState>,
         extra: Option<(&'static str, Entity<InputState>)>,
@@ -323,7 +329,7 @@ impl AuditViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.open_dialog(cx, move |dialog, _w, _| {
+        open_modal(window, cx, move |dialog, _w, _| {
             let pin = pin.clone();
             let extra = extra.clone();
             let ok = submit.clone();
@@ -331,30 +337,29 @@ impl AuditViewModel {
             let mut fields = gpui_kit::component::v_flex()
                 .gap_3()
                 .pb_2()
-                .child("FIDO PIN")
-                .child(gpui_kit::component::input::Input::new(&pin));
+                .child(Entry::new(&pin).password().label("FIDO PIN"));
             if let Some((label, input)) = &extra {
-                fields = fields
-                    .child(label.to_string())
-                    .child(gpui_kit::component::input::Input::new(input));
+                fields = fields.child(Entry::new(input).label(label.to_string()));
             }
             dialog
                 .title(title)
                 .child(body)
                 .child(fields)
                 .on_ok(move |_, window, cx| {
-                    ok(window, cx);
+                    if !matches!(variant, ButtonVariant::Danger) {
+                        ok(window, cx);
+                    }
                     false
                 })
                 .footer({
                     let s = btn.clone();
-                    gpui_kit::component::dialog::DialogFooter::new().children(vec![
-                        gpui_kit::component::button::Button::new("cancel")
+                    response_footer().children(vec![
+                        response_button("cancel")
                             .label("Cancel")
                             .on_click(|_, window, cx| window.close_dialog(cx)),
-                        gpui_kit::component::button::Button::new("run")
-                            .primary()
-                            .label("Run")
+                        response_button("run")
+                            .with_variant(variant)
+                            .label(label)
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })

@@ -27,9 +27,9 @@ impl Tag {
 impl RenderOnce for Tag {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (bg, text) = if self.active {
-            (cx.theme().primary, cx.theme().primary_foreground)
+            (cx.theme().secondary_active, cx.theme().foreground)
         } else {
-            (cx.theme().muted, cx.theme().foreground)
+            (cx.theme().muted, cx.theme().muted_foreground)
         };
 
         div()
