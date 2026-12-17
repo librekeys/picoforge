@@ -33,10 +33,10 @@ pub(crate) fn window_header(
         Decorations::Client { tiling } => Some(tiling),
         Decorations::Server => None,
     };
-    // Unix compositors can own the decorations. Windows and macOS use
-    // our transparent titlebar, which must supply its own controls.
-    let show_controls = !window.is_fullscreen()
-        && (tiling.is_some() || cfg!(any(target_os = "windows", target_os = "macos")));
+    // macOS keeps its native traffic lights and TitleBar's left padding.
+    let show_controls = !cfg!(target_os = "macos")
+        && !window.is_fullscreen()
+        && (tiling.is_some() || cfg!(target_os = "windows"));
     // GPUI already draws a 1px frame on each untiled edge. Count that
     // towards the inset so the disc starts 11px from the visible edge.
     let top_border = tiling.is_some_and(|edges| !edges.top);
@@ -47,7 +47,8 @@ pub(crate) fn window_header(
         .bg(cx.theme().background)
         .border_b_0()
         .h(HEADER_HEIGHT)
-        .px(HEADER_INSET)
+        .when(!cfg!(target_os = "macos"), |bar| bar.pl(HEADER_INSET))
+        .pr(HEADER_INSET)
         .when(right_border, |bar| bar.pr(HEADER_INSET - px(1.)))
         .when(top_border, |bar| bar.pb(px(2.)))
         .child(

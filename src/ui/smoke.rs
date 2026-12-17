@@ -189,7 +189,7 @@ fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut 
         });
         window.draw(cx).clear(cx);
     }
-    // About overflows the compact viewport in every light palette.
+    // About overflows the compact viewport in light mode.
     if !mode.is_dark() {
         drag_scrollbar(window, cx);
     }
@@ -242,7 +242,7 @@ fn check_pin_fields(change_pin: bool, window: &mut Window, cx: &mut App) {
 }
 
 #[test]
-fn desktop_palettes_and_pin_dialogs() {
+fn adwaita_modes_and_pin_dialogs() {
     gpui_kit::platform::headless()
         .with_assets(super::assets::Assets)
         .run(|cx| {
@@ -270,64 +270,55 @@ fn desktop_palettes_and_pin_dialogs() {
                         .unwrap();
                 })
                 .await;
-                for palette in [
-                    include_str!("../../themes/linux.json"),
-                    include_str!("../../themes/windows.json"),
-                    include_str!("../../themes/macos.json"),
-                ] {
-                    let set: ThemeSet = serde_json::from_str(palette).unwrap();
-                    for config in set.themes {
-                        let mode = config.mode;
-                        let name = config.name.clone();
-                        cx.update(|cx| {
-                            Theme::update(cx, |theme| theme.apply_config(&Rc::new(config)));
-                            cx.set_reduce_motion(mode == ThemeMode::Light);
-                        });
+                let set: ThemeSet = serde_json::from_str(super::theme::ADWAITA_THEME).unwrap();
+                for config in set.themes {
+                    let mode = config.mode;
+                    let name = config.name.clone();
+                    cx.update(|cx| {
+                        Theme::update(cx, |theme| theme.apply_config(&Rc::new(config)));
+                        cx.set_reduce_motion(mode == ThemeMode::Light);
+                    });
+                    handle
+                        .update(cx, |_, window, cx| {
+                            assert_eq!(cx.theme().theme_name(), &name);
+                            check_warning_wrap(window, cx);
+                            render_screens(&view, window, cx);
+                            check_details_and_progress(window, cx);
+                        })
+                        .unwrap();
+                    cx.update(|cx| cx.set_reduce_motion(true));
+                    super::screens::accounts::view_model::check_password_dialogs(handle, cx).await;
+                    cx.update(|cx| cx.set_reduce_motion(mode == ThemeMode::Light));
+                    for change_pin in [true, false] {
                         handle
                             .update(cx, |_, window, cx| {
-                                assert_eq!(cx.theme().theme_name(), &name);
-                                check_warning_wrap(window, cx);
-                                render_screens(&view, window, cx);
-                                check_details_and_progress(window, cx);
+                                if change_pin {
+                                    dialog::open_change_pin(window, cx, |_, _, _, _| {
+                                        panic!("unexpected PIN change")
+                                    });
+                                } else {
+                                    dialog::open_pin_prompt(
+                                        "Unlock",
+                                        "Enter PIN",
+                                        "PIN",
+                                        None,
+                                        "Unlock",
+                                        window,
+                                        cx,
+                                        |_, _, _| panic!("unexpected unlock"),
+                                    );
+                                }
+                                window.draw(cx).clear(cx);
+                                assert!(window.has_active_dialog(cx));
                             })
                             .unwrap();
-                        cx.update(|cx| cx.set_reduce_motion(true));
-                        super::screens::accounts::view_model::check_password_dialogs(handle, cx)
+                        // Check the first animated frame as well as immediate, reduced-motion presentation.
+                        cx.background_executor()
+                            .timer(Duration::from_millis(20))
                             .await;
-                        cx.update(|cx| cx.set_reduce_motion(mode == ThemeMode::Light));
-                        for change_pin in [true, false] {
-                            handle
-                                .update(cx, |_, window, cx| {
-                                    if change_pin {
-                                        dialog::open_change_pin(window, cx, |_, _, _, _| {
-                                            panic!("unexpected PIN change")
-                                        });
-                                    } else {
-                                        dialog::open_pin_prompt(
-                                            "Unlock",
-                                            "Enter PIN",
-                                            "PIN",
-                                            None,
-                                            "Unlock",
-                                            window,
-                                            cx,
-                                            |_, _, _| panic!("unexpected unlock"),
-                                        );
-                                    }
-                                    window.draw(cx).clear(cx);
-                                    assert!(window.has_active_dialog(cx));
-                                })
-                                .unwrap();
-                            // Check the first animated frame as well as immediate, reduced-motion presentation.
-                            cx.background_executor()
-                                .timer(Duration::from_millis(20))
-                                .await;
-                            handle
-                                .update(cx, |_, window, cx| {
-                                    check_pin_fields(change_pin, window, cx)
-                                })
-                                .unwrap();
-                        }
+                        handle
+                            .update(cx, |_, window, cx| check_pin_fields(change_pin, window, cx))
+                            .unwrap();
                     }
                 }
                 cx.update(|cx| cx.quit());

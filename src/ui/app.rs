@@ -102,8 +102,6 @@ pub struct ApplicationRoot {
 impl ApplicationRoot {
     /// Creates the root and initializes the shared device and sidebar models.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        #[cfg(target_os = "macos")]
-        window.set_native_titlebar_visibility(false);
         let device = cx.new(|_| DeviceRepo::new());
         let sidebar = cx.new(|_| AppSidebar::new(Destination::Home, device.clone()));
 

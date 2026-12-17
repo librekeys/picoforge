@@ -1,5 +1,5 @@
 {
-    "name": "PicoForge Linux",
+    "name": "PicoForge Adwaita",
     "url": "https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1-latest/css-variables.html",
     "themes": [
         {
@@ -151,7 +151,7 @@
                 "warning.hover.background": "#FFF0CE",
                 "window.border": "#DFDFE4"
             },
-            "name": "PicoForge Linux Light",
+            "name": "PicoForge Adwaita Light",
             "window.radius": 15
         },
         {
@@ -303,7 +303,7 @@
                 "warning.hover.background": "#483A21",
                 "window.border": "#45454A"
             },
-            "name": "PicoForge Linux Dark",
+            "name": "PicoForge Adwaita Dark",
             "window.radius": 15
         }
     ]

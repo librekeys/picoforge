@@ -1,4 +1,4 @@
-//! Bundled platform palettes and system appearance tracking.
+//! Shared Adwaita theme and system appearance tracking.
 
 use crate::ui::components::dialog::{FADE_MS, sheet_opacity};
 use gpui_kit::base::{
@@ -18,13 +18,7 @@ pub(crate) fn toast_colors() -> (Hsla, Hsla, Hsla) {
     )
 }
 
-#[cfg(target_os = "windows")]
-const PLATFORM_THEME: &str = include_str!("../../themes/windows.json");
-#[cfg(target_os = "macos")]
-const PLATFORM_THEME: &str = include_str!("../../themes/macos.json");
-// FreeBSD and other Unix builds share the Linux palette.
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-const PLATFORM_THEME: &str = include_str!("../../themes/linux.json");
+pub(super) const ADWAITA_THEME: &str = include_str!("../../themes/adwaita.json");
 
 // The Linux text backend matches individual faces. Register static weights
 // before the first font lookup so an installed variable face cannot mask them.
@@ -49,7 +43,7 @@ fn register_fonts(cx: &App) {
 pub(crate) fn init(cx: &mut App) {
     register_fonts(cx);
     let set: ThemeSet =
-        serde_json::from_str(PLATFORM_THEME).expect("invalid bundled PicoForge theme");
+        serde_json::from_str(ADWAITA_THEME).expect("invalid bundled PicoForge theme");
     Theme::update(cx, |theme| {
         for config in set.themes {
             match config.mode {
@@ -135,8 +129,8 @@ mod tests {
     use serde_json::Value;
 
     #[test]
-    fn linux_suggested_actions_use_adwaita_blue_and_white() {
-        let set: ThemeSet = serde_json::from_str(include_str!("../../themes/linux.json")).unwrap();
+    fn suggested_actions_use_adwaita_blue_and_white() {
+        let set: ThemeSet = serde_json::from_str(ADWAITA_THEME).unwrap();
         for config in set.themes {
             let mut theme = Theme::default();
             theme.apply_config(&Rc::new(config));
@@ -159,38 +153,32 @@ mod tests {
     }
 
     #[test]
-    fn platform_palettes_have_two_modes_and_recognized_colors() {
-        for content in [
-            include_str!("../../themes/linux.json"),
-            include_str!("../../themes/windows.json"),
-            include_str!("../../themes/macos.json"),
-        ] {
-            let raw: Value = serde_json::from_str(content).unwrap();
-            let set: ThemeSet = serde_json::from_str(content).unwrap();
-            let [light, dark] = set.themes.as_slice() else {
-                panic!("{} must define exactly two palettes", set.name);
-            };
-            assert_eq!(light.mode, ThemeMode::Light);
-            assert_eq!(dark.mode, ThemeMode::Dark);
-            assert_ne!(light.colors.background, dark.colors.background);
+    fn adwaita_has_two_modes_and_recognized_colors() {
+        let raw: Value = serde_json::from_str(ADWAITA_THEME).unwrap();
+        let set: ThemeSet = serde_json::from_str(ADWAITA_THEME).unwrap();
+        let [light, dark] = set.themes.as_slice() else {
+            panic!("{} must define exactly two palettes", set.name);
+        };
+        assert_eq!(light.mode, ThemeMode::Light);
+        assert_eq!(dark.mode, ThemeMode::Dark);
+        assert_ne!(light.colors.background, dark.colors.background);
 
-            for (index, config) in set.themes.iter().enumerate() {
-                let mut theme = Theme::default();
-                theme.apply_config(&Rc::new(config.clone()));
-                assert_eq!(theme.font_family.as_ref(), "PicoForge Sans");
-                assert_eq!(theme.mono_font_family.as_ref(), "Adwaita Mono");
-                assert_eq!(
-                    (theme.radius, theme.radius_lg, theme.window_radius),
-                    (px(9.), px(12.), px(15.))
-                );
-                assert_eq!(theme.title_bar, theme.background);
-                assert_eq!(theme.title_bar_border.a, 0.);
-                let colors = raw["themes"][index]["colors"].as_object().unwrap();
-                let parsed = serde_json::to_value(&config.colors).unwrap();
-                for (key, value) in colors {
-                    assert_eq!(parsed[key], *value, "{}: {key}", config.name);
-                    assert!(try_parse_color(value.as_str().unwrap()).is_ok(), "{key}");
-                }
+        for (index, config) in set.themes.iter().enumerate() {
+            let mut theme = Theme::default();
+            theme.apply_config(&Rc::new(config.clone()));
+            assert_eq!(theme.font_family.as_ref(), "PicoForge Sans");
+            assert_eq!(theme.mono_font_family.as_ref(), "Adwaita Mono");
+            assert_eq!(
+                (theme.radius, theme.radius_lg, theme.window_radius),
+                (px(9.), px(12.), px(15.))
+            );
+            assert_eq!(theme.title_bar, theme.background);
+            assert_eq!(theme.title_bar_border.a, 0.);
+            let colors = raw["themes"][index]["colors"].as_object().unwrap();
+            let parsed = serde_json::to_value(&config.colors).unwrap();
+            for (key, value) in colors {
+                assert_eq!(parsed[key], *value, "{}: {key}", config.name);
+                assert!(try_parse_color(value.as_str().unwrap()).is_ok(), "{key}");
             }
         }
     }
