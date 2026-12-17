@@ -6,6 +6,7 @@ pub mod card;
 pub mod dialog;
 pub mod form;
 pub mod page_view;
+pub(crate) mod scrollbar;
 mod sheet;
 pub mod sidebar;
 mod spinner;

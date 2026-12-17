@@ -9,6 +9,7 @@ use gpui_kit::component::{
     dialog::{DialogEntrance, DialogFooter, DialogId},
     h_flex,
     input::{InputEvent, InputState},
+    notification::Notification,
     v_flex,
 };
 use gpui_kit::*;
@@ -171,10 +172,45 @@ enum DialogPhase {
     Error(String),
 }
 
+// The dialog already owns the heading. Keep the result and response
+// grouped, and leave room for longer messages such as exported details.
+fn success_content(message: &str, cx: &App) -> Div {
+    use gpui_kit::component::{Icon, IconName, Size};
+    v_flex()
+        .w_full()
+        .gap_5()
+        .child(
+            v_flex()
+                .items_center()
+                .gap_2()
+                .pt_1()
+                .child(
+                    Icon::new(IconName::CircleCheck)
+                        .text_color(cx.theme().green)
+                        .with_size(Size::Large),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .text_center()
+                        .whitespace_normal()
+                        .child(message.to_owned()),
+                ),
+        )
+        .child(
+            response_area().child(
+                response_button("done")
+                    .primary()
+                    .label("Done")
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
+            ),
+        )
+}
+
 /// Dialog content for collecting the FIDO PIN from the user.
 pub struct PinPromptContent {
+    prompt: Option<(AnyWindowHandle, DialogId)>,
     phase: DialogPhase,
-    title: SharedString,
     description: SharedString,
     warning: Option<SharedString>,
     confirm_label: SharedString,
@@ -184,6 +220,35 @@ pub struct PinPromptContent {
 }
 
 impl PinPromptContent {
+    /// An unlock reveals the requested content directly. Never dismiss a
+    /// newer dialog if the device responds after this prompt was cancelled.
+    pub(crate) fn finish_unlock(&mut self, message: &'static str, cx: &mut App) {
+        if let Some((handle, id)) = self.prompt.take() {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| {
+                    window.close_dialog_by_id(id, cx);
+                    let theme = cx.theme();
+                    let toast = Notification::new()
+                        .id::<PinPromptContent>()
+                        .placement(Anchor::BottomCenter)
+                        .message(message)
+                        .bg(theme.overlay.alpha(0.85))
+                        .text_color(if theme.mode.is_dark() {
+                            theme.foreground
+                        } else {
+                            theme.background
+                        })
+                        .text_center()
+                        .border_0()
+                        .rounded_full()
+                        .py_3()
+                        .px_8();
+                    window.push_notification(toast, cx);
+                });
+            });
+        }
+    }
+
     /// Transition the dialog to a loading state with the given message.
     pub fn set_loading_msg(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
         self.phase = DialogPhase::LoadingWithMessage(msg.into());
@@ -235,32 +300,7 @@ impl Render for PinPromptContent {
         let phase = self.phase.clone();
 
         match &phase {
-            DialogPhase::Success(msg) => {
-                v_flex()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                gpui_kit::component::Icon::new(
-                                    gpui_kit::component::IconName::CircleCheck,
-                                )
-                                .text_color(cx.theme().green)
-                                .with_size(gpui_kit::component::Size::Large),
-                            )
-                            .child(self.title.clone()),
-                    )
-                    .child(msg.clone())
-                    .child(response_area().child(
-                        response_button("done").primary().label("Done").on_click(
-                            |_, window, cx| {
-                                window.close_dialog(cx);
-                            },
-                        ),
-                    ))
-                    .into_any_element()
-            }
+            DialogPhase::Success(msg) => success_content(msg, cx).into_any_element(),
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => {
                 let text = match &self.phase {
@@ -340,7 +380,7 @@ pub fn open_pin_prompt(
     cx: &mut App,
     on_confirm: impl Fn(String, WeakEntity<PinPromptContent>, &mut App) + 'static,
 ) {
-    let title_str = SharedString::from(title.to_string());
+    let dialog_title = SharedString::from(title.to_string());
     let description = SharedString::from(description.to_string());
     let placeholder_str = SharedString::from(placeholder.to_string());
     let warning = warning.map(|w| SharedString::from(w.to_string()));
@@ -352,7 +392,6 @@ pub fn open_pin_prompt(
             .masked(true)
     });
 
-    let dialog_title = title_str.clone();
     let pin_for_sub = pin_input.clone();
 
     let content = cx.new(|cx| {
@@ -363,8 +402,8 @@ pub fn open_pin_prompt(
         });
 
         PinPromptContent {
+            prompt: None,
             phase: DialogPhase::Input,
-            title: title_str,
             description,
             warning,
             confirm_label,
@@ -374,7 +413,8 @@ pub fn open_pin_prompt(
         }
     });
 
-    open_modal(window, cx, move |dialog, _, _| {
+    let prompt = content.clone();
+    let id = open_modal(window, cx, move |dialog, _, _| {
         dialog
             .text_center()
             .title(dialog_title.clone())
@@ -382,12 +422,14 @@ pub fn open_pin_prompt(
             .on_ok(|_, _, _| false)
             .overlay_closable(false)
     });
+    prompt.update(cx, |prompt, _| {
+        prompt.prompt = Some((window.window_handle(), id))
+    });
 }
 
 /// Dialog content for confirming a destructive or irreversible action.
 pub struct ConfirmContent {
     phase: DialogPhase,
-    title: SharedString,
     message: String,
     ok_label: SharedString,
     ok_variant: ButtonVariant,
@@ -418,32 +460,7 @@ impl Render for ConfirmContent {
         let phase = self.phase.clone();
 
         match &phase {
-            DialogPhase::Success(msg) => {
-                v_flex()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                gpui_kit::component::Icon::new(
-                                    gpui_kit::component::IconName::CircleCheck,
-                                )
-                                .text_color(cx.theme().green)
-                                .with_size(gpui_kit::component::Size::Large),
-                            )
-                            .child(self.title.clone()),
-                    )
-                    .child(msg.clone())
-                    .child(response_area().child(
-                        response_button("done").primary().label("Done").on_click(
-                            |_, window, cx| {
-                                window.close_dialog(cx);
-                            },
-                        ),
-                    ))
-                    .into_any_element()
-            }
+            DialogPhase::Success(msg) => success_content(msg, cx).into_any_element(),
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
@@ -544,12 +561,10 @@ pub fn open_confirm(
     cx: &mut App,
     on_ok: impl Fn(WeakEntity<ConfirmContent>, &mut Window, &mut App) + 'static,
 ) {
-    let title_str = SharedString::from(title.to_string());
-    let dialog_title = title_str.clone();
+    let dialog_title = SharedString::from(title.to_string());
 
     let content = cx.new(|_cx| ConfirmContent {
         phase: DialogPhase::Input,
-        title: title_str,
         message,
         ok_label: SharedString::from(ok_label.to_string()),
         ok_variant,
@@ -628,32 +643,7 @@ impl Render for ChangePinContent {
         let phase = self.phase.clone();
 
         match &phase {
-            DialogPhase::Success(msg) => {
-                v_flex()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                gpui_kit::component::Icon::new(
-                                    gpui_kit::component::IconName::CircleCheck,
-                                )
-                                .text_color(cx.theme().green)
-                                .with_size(gpui_kit::component::Size::Large),
-                            )
-                            .child("Change PIN"),
-                    )
-                    .child(msg.clone())
-                    .child(response_area().child(
-                        response_button("done").primary().label("Done").on_click(
-                            |_, window, cx| {
-                                window.close_dialog(cx);
-                            },
-                        ),
-                    ))
-                    .into_any_element()
-            }
+            DialogPhase::Success(msg) => success_content(msg, cx).into_any_element(),
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
@@ -977,32 +967,7 @@ impl Render for SetPinContent {
         let phase = self.phase.clone();
 
         match &phase {
-            DialogPhase::Success(msg) => {
-                v_flex()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                gpui_kit::component::Icon::new(
-                                    gpui_kit::component::IconName::CircleCheck,
-                                )
-                                .text_color(cx.theme().green)
-                                .with_size(gpui_kit::component::Size::Large),
-                            )
-                            .child("Set Up PIN"),
-                    )
-                    .child(msg.clone())
-                    .child(response_area().child(
-                        response_button("done").primary().label("Done").on_click(
-                            |_, window, cx| {
-                                window.close_dialog(cx);
-                            },
-                        ),
-                    ))
-                    .into_any_element()
-            }
+            DialogPhase::Success(msg) => success_content(msg, cx).into_any_element(),
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
@@ -1228,7 +1193,6 @@ pub fn open_setup_pin(
 /// Dialog content for showing operation progress, success, or error.
 pub struct StatusContent {
     phase: DialogPhase,
-    title: SharedString,
 }
 
 impl StatusContent {
@@ -1254,46 +1218,10 @@ impl Render for StatusContent {
         let phase = self.phase.clone();
 
         match &phase {
-            DialogPhase::Success(msg) => {
-                v_flex()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                gpui_kit::component::Icon::new(
-                                    gpui_kit::component::IconName::CircleCheck,
-                                )
-                                .text_color(cx.theme().green)
-                                .with_size(gpui_kit::component::Size::Large),
-                            )
-                            .child(self.title.clone()),
-                    )
-                    .child(msg.clone())
-                    .child(response_area().child(
-                        response_button("done").primary().label("Done").on_click(
-                            |_, window, cx| {
-                                window.close_dialog(cx);
-                            },
-                        ),
-                    ))
-                    .into_any_element()
-            }
+            DialogPhase::Success(msg) => success_content(msg, cx).into_any_element(),
 
             DialogPhase::Error(err_msg) => v_flex()
                 .gap_4()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            gpui_kit::component::Icon::new(gpui_kit::component::IconName::CircleX)
-                                .text_color(cx.theme().danger_foreground)
-                                .with_size(gpui_kit::component::Size::Large),
-                        )
-                        .child(self.title.clone()),
-                )
                 .child(
                     div()
                         .px_3()
@@ -1340,12 +1268,10 @@ pub fn open_status_dialog(
     window: &mut Window,
     cx: &mut App,
 ) -> WeakEntity<StatusContent> {
-    let title_str = SharedString::from(title.to_string());
-    let dialog_title = title_str.clone();
+    let dialog_title = SharedString::from(title.to_string());
 
     let content = cx.new(|_cx| StatusContent {
         phase: DialogPhase::Loading,
-        title: title_str,
     });
 
     let handle = content.downgrade();

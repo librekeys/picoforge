@@ -248,7 +248,8 @@ impl AccountsViewModel {
             let _ = weak.update(cx, |this, cx| {
                 match &list {
                     Ok(_) => {
-                        let _ = dh.update(cx, |d, cx| d.set_success("Unlocked.".into(), cx));
+                        let _ =
+                            dh.update(cx, |d, cx| d.finish_unlock("OATH accounts unlocked", cx));
                     }
                     Err(e) => {
                         let _ = dh.update(cx, |d, cx| d.set_error(format!("{e}"), cx));

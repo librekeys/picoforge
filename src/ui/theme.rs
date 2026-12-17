@@ -62,22 +62,37 @@ pub(crate) fn init(cx: &mut App) {
     cx.observe_global::<Theme>(install_scrollbars).detach();
 }
 
-// Adwaita overlay slider geometry and GTK's scroll indicator timers.
+// Kit-owned lists and dialogs share these dimensions and colors. The main
+// scroll areas also draw the rounded overlay trough in components/scrollbar.rs.
 fn install_scrollbars(cx: &mut App) {
     let theme = cx.theme();
     let styles = ScrollbarStyles::default()
-        .track(|s| s.width(px(16.)).bg(theme.scrollbar))
+        .track(|s| {
+            s.width(px(24.))
+                .border_color(theme.transparent)
+                .bg(theme.scrollbar)
+        })
         .track_hover(|s| s.bg(theme.foreground.alpha(0.1)))
         .track_active(|s| s.bg(theme.foreground.alpha(0.1)))
         .thumb(|s| {
             s.width(px(3.))
                 .inset(px(4.))
                 .radius(px(4.))
-                .min_length(px(40.))
+                .min_length(px(48.))
                 .bg(theme.scrollbar_thumb)
         })
-        .thumb_hover(|s| s.width(px(8.)).bg(theme.scrollbar_thumb_hover))
-        .thumb_active(|s| s.width(px(8.)).bg(theme.foreground.alpha(0.6)));
+        .thumb_hover(|s| {
+            s.width(px(8.))
+                .inset(px(8.))
+                .min_length(px(56.))
+                .bg(theme.scrollbar_thumb_hover)
+        })
+        .thumb_active(|s| {
+            s.width(px(8.))
+                .inset(px(8.))
+                .min_length(px(56.))
+                .bg(theme.foreground.alpha(0.6))
+        });
     let motion = ScrollbarMotion::default()
         .with_idle(Duration::from_secs(2))
         .with_enter(Duration::from_secs(1))

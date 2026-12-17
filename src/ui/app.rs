@@ -2,6 +2,7 @@
 
 use crate::ui::components::button::action_button;
 use crate::ui::components::dialog::{open_modal, response_button, response_footer};
+use crate::ui::components::scrollbar;
 use crate::ui::components::sidebar::{AppSidebar, SidebarEvent};
 
 use crate::ui::components::window_header::window_header;
@@ -15,7 +16,7 @@ use crate::ui::screens::{
     piv::PivViewModel, security::SecurityViewModel, slots::SlotsEvent, slots::SlotsViewModel,
 };
 
-use gpui_kit::component::{WindowExt, h_flex, scroll::ScrollableElement, v_flex};
+use gpui_kit::component::{WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -194,7 +195,7 @@ impl ApplicationRoot {
         self.device_picker_open = true;
         let app = cx.entity();
         let can_cancel = selected_serial.is_some();
-        open_modal(window, cx, move |dialog, _window, _cx| {
+        open_modal(window, cx, move |dialog, window, cx| {
             let choices = keys.iter().enumerate().map(|(index, key)| {
                 let serial = key.serial.clone();
                 let firmware_name = match &key.firmware_type {
@@ -220,12 +221,13 @@ impl ApplicationRoot {
                         window.close_dialog(cx);
                     })
             });
-            let choices = v_flex()
-                .gap_2()
-                .max_h(px(360.))
-                .overflow_y_scrollbar()
-                .scroll_bounce(false)
-                .children(choices);
+            let choices = scrollbar::vertical(
+                "key-choices",
+                v_flex().gap_2().children(choices),
+                window,
+                cx,
+            )
+            .max_h(px(360.));
             let body = v_flex()
                 .gap_2()
                 .child("PicoForge found more than one supported key. Choose which key to use.")
@@ -291,12 +293,9 @@ impl Render for ApplicationRoot {
             });
             window_header(toggle, device_switcher, window, cx)
         };
-        let content_area = v_flex()
-            .min_h(px(0.))
-            .min_w(px(0.))
-            .overflow_y_scrollbar()
-            .scroll_bounce(false)
-            .flex_grow(1.0)
+        let content = v_flex()
+            .w_full()
+            .min_w_0()
             .child(match self.active_destination {
                 Destination::Home => {
                     let view = self.views_store.home.get_or_insert_with(|| {
@@ -455,7 +454,9 @@ impl Render for ApplicationRoot {
                 }
             });
 
-        // Keep zero-width flex sizing off Scrollable's inner content.
+        let content_area = scrollbar::vertical("page-scroll", content, window, cx)
+            .flex_1()
+            .min_w_0();
         let content_column = v_flex().size_full().child(title_bar).child(content_area);
 
         let main_area = h_flex()

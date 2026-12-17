@@ -83,7 +83,7 @@ impl PasskeysViewModel {
                         this.cached_pin = Some(pin);
                         this.credentials = creds;
                         let _ = dialog_handle.update(cx, |d, cx| {
-                            d.set_success("Storage unlocked successfully.".to_string(), cx);
+                            d.finish_unlock("Storage unlocked", cx);
                         });
                     }
                     Err(e) => {
