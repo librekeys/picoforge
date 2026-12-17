@@ -52,6 +52,19 @@ mod tests {
     }
 
     #[test]
+    fn gnome_icons_override_kit_defaults() {
+        let source = Assets;
+        let manifest = include_str!("../../static/icons/SOURCES.md");
+        for row in manifest.lines().filter(|line| line.contains(".svg |")) {
+            let name = row.split('|').nth(1).unwrap().trim();
+            let path = format!("icons/{name}");
+            let local = Assets::get(&path).unwrap_or_else(|| panic!("missing {path}"));
+            assert_eq!(source.load(&path).unwrap().unwrap(), local.data, "{path}");
+        }
+        assert!(Assets::get("icons/COPYING_CCBYSA3").is_some());
+    }
+
+    #[test]
     fn resolves_application_and_framework_icons() {
         let source = Assets;
         let path = "icons/cpu.svg";

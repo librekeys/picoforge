@@ -1,6 +1,6 @@
 //! Backup screen rendering.
 
-use crate::ui::components::button::{PFButton, action_button, refresh_button};
+use crate::ui::components::button::{action_button, labeled_button, refresh_button};
 use crate::ui::components::card::{Card, action_row, setting_rows};
 use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::screens::backup::view_model::BackupViewModel;
@@ -80,8 +80,7 @@ impl Render for BackupViewModel {
             .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_export(window, cx)));
-        let seal_btn = PFButton::new("Seal window")
-            .id("bk-seal")
+        let seal_btn = labeled_button("bk-seal", "Seal window")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_finalize(window, cx)));
         let restore_btn = action_button("bk-restore")

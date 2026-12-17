@@ -1,9 +1,9 @@
 //! Passkeys screen rendering for discoverable credentials and their operations.
 
-use crate::ui::components::button::{action_button, labeled_button, square_button};
+use crate::ui::components::button::{action_button, busy_button, labeled_button, square_button};
+use crate::ui::components::dialog::{open_modal, response_button, response_footer};
 use crate::ui::components::form::setting_switch;
 use crate::ui::components::{
-    button::{PFButton, PFIconButton},
     card::{Card, action_row, adwaita_card_shadow, setting_row, setting_rows},
     dialog,
     page_view::{PageView, empty_state, no_device},
@@ -11,11 +11,11 @@ use crate::ui::components::{
 use crate::ui::models::device::{DeviceMethod, StoredCredential};
 use crate::ui::screens::passkeys::view_model::{PasskeysEvent, PasskeysViewModel};
 use directories::UserDirs;
-use gpui_kit::component::Disableable;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable, StyledExt, Theme, badge::Badge, h_flex, v_flex,
 };
+use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -128,16 +128,20 @@ impl PasskeysViewModel {
                             .gap_2()
                             .when(csr_ready, |el| {
                                 el.child(
-                                    PFButton::new(if show_csr { "Hide CSR" } else { "View CSR" })
-                                        .id("view-csr-btn")
-                                        .on_click(view_listener),
+                                    labeled_button(
+                                        "view-csr-btn",
+                                        if show_csr { "Hide CSR" } else { "View CSR" },
+                                    )
+                                    .on_click(view_listener),
                                 )
                             })
                             .child(
-                                PFButton::new(if csr_ready { "Refresh" } else { "Request CSR" })
-                                    .id("request-csr-btn")
-                                    .loading(is_loading)
-                                    .on_click(request_listener),
+                                labeled_button(
+                                    "request-csr-btn",
+                                    if csr_ready { "Refresh" } else { "Request CSR" },
+                                )
+                                .when(is_loading, busy_button)
+                                .on_click(request_listener),
                             ),
                     ),
             )
@@ -186,9 +190,7 @@ impl PasskeysViewModel {
         let upload_row = action_row(
             "Upload Certificate",
             "Upload the signed certificate to the device",
-            PFButton::new("Upload Certificate")
-                .id("upload-cert-btn")
-                .on_click(upload_listener),
+            labeled_button("upload-cert-btn", "Upload Certificate").on_click(upload_listener),
             theme,
         );
 
@@ -226,7 +228,7 @@ impl PasskeysViewModel {
                     ),
             )
             .child(
-                labeled_button("reset-device", "icons/circle-alert.svg", "Reset Device")
+                labeled_button("reset-device", "Reset Device")
                     .danger()
                     .disabled(self.loading)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -260,17 +262,18 @@ impl PasskeysViewModel {
             .and_then(|f| f.options.get("clientPin").copied())
             .unwrap_or(false);
 
-        let status = PFButton::new(if pin_set { "Change PIN" } else { "Set up PIN" })
-            .id("change-pin-btn")
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if pin_set {
-                    this.open_change_pin_dialog(window, cx);
-                } else {
-                    this.open_setup_pin_dialog(window, cx);
-                }
-            }));
-        let minimum = PFButton::new("Update Minimum Length")
-            .id("update-min-len-btn")
+        let status = labeled_button(
+            "change-pin-btn",
+            if pin_set { "Change PIN" } else { "Set up PIN" },
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if pin_set {
+                this.open_change_pin_dialog(window, cx);
+            } else {
+                this.open_setup_pin_dialog(window, cx);
+            }
+        }));
+        let minimum = labeled_button("update-min-len-btn", "Update Minimum Length")
             .disabled(!pin_set)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_min_pin_length_dialog(window, cx);
@@ -350,12 +353,9 @@ impl PasskeysViewModel {
                             .child("Unlock your device to view and manage passkeys."),
                     )
                     .child(
-                        PFIconButton::new(
-                            Icon::default().path("icons/lock-open.svg"),
-                            "Unlock Storage",
-                        )
-                        .on_click(listener)
-                        .primary(),
+                        labeled_button("unlock-storage", "Unlock Storage")
+                            .on_click(listener)
+                            .primary(),
                     ),
             )
     }
@@ -414,12 +414,9 @@ impl PasskeysViewModel {
                                     ),
                             )
                             .child(
-                                PFIconButton::new(
-                                    Icon::default().path("icons/lock.svg").size_3p5(),
-                                    "Lock Storage",
-                                )
-                                .small()
-                                .on_click(lock_listener),
+                                labeled_button("lock-storage", "Lock Storage")
+                                    .small()
+                                    .on_click(lock_listener),
                             ),
                     )
                     .child(if self.credentials.is_empty() {
@@ -480,9 +477,9 @@ impl PasskeysViewModel {
             this.open_ask_delete_pin(cred_clone.clone(), window, cx);
         });
 
-        let click_listener = cx.listener(move |this, _, window, cx| {
-            this.open_credential_details(&cred_for_click, window, cx);
-        });
+        let click_listener = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            open_credential_details(&cred_for_click, window, cx);
+        };
 
         let theme = cx.theme();
 
@@ -493,23 +490,14 @@ impl PasskeysViewModel {
             )))
             .cursor_pointer()
             .on_click(click_listener)
-            .border_1()
-            .border_color(theme.border)
-            .rounded_xl()
+            .rounded(theme.radius_lg)
             .p_4()
-            .map(|card| {
-                // before wrapping to the next line in a narrow pane.
-                card.flex_1()
-                    .min_w(rems(17.))
-                    .max_w_full()
-                    .border_0()
-                    .bg(theme.group_box)
-                    .shadow(adwaita_card_shadow(theme))
-            })
-            .hover(|s| {
-                let border = theme.border;
-                s.bg(theme.accent).border_color(border)
-            })
+            .flex_1()
+            .min_w(rems(17.))
+            .max_w_full()
+            .bg(theme.group_box)
+            .shadow(adwaita_card_shadow(theme))
+            .hover(|s| s.bg(theme.accent))
             .child(
                 h_flex()
                     .justify_between()
@@ -588,6 +576,85 @@ impl PasskeysViewModel {
                     ),
             )
     }
+}
+
+pub(in crate::ui) fn open_credential_details(
+    cred: &StoredCredential,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let title = if !cred.rp_name.is_empty() {
+        cred.rp_name.clone()
+    } else if !cred.rp_id.is_empty() {
+        cred.rp_id.clone()
+    } else {
+        "Passkey Details".to_string()
+    };
+    let rp_id = cred.rp_id.clone();
+    let user_name = cred.user_name.clone();
+    let display_name = if cred.user_display_name.is_empty() {
+        "N/A".to_string()
+    } else {
+        cred.user_display_name.clone()
+    };
+    let user_id = cred.user_id.clone();
+    let credential_id = cred.credential_id.clone();
+
+    open_modal(window, cx, move |dialog, _, cx| {
+        let theme = cx.theme();
+        let field = |label: &'static str, value: &str, hex: bool| {
+            let value = if hex {
+                // Allow long credential IDs to wrap in the narrowest dialog.
+                // Split only on character boundaries, even for malformed data.
+                let mut groups = h_flex()
+                    .flex_wrap()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_sm();
+                let mut chars = value.chars().peekable();
+                while chars.peek().is_some() {
+                    groups = groups.child(chars.by_ref().take(16).collect::<String>());
+                }
+                groups
+            } else {
+                div().child(value.to_owned())
+            };
+            v_flex()
+                .gap_1()
+                .py_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(label),
+                )
+                .child(value)
+        };
+
+        dialog
+            .title(title.clone())
+            .child(
+                setting_rows(
+                    [
+                        field("Relying Party", &rp_id, false),
+                        field("User Name", &user_name, false),
+                        field("Display Name", &display_name, false),
+                        field("User ID (Hex)", &user_id, true),
+                        field("Credential ID (Hex)", &credential_id, true),
+                    ],
+                    theme,
+                )
+                .bg(theme.group_box)
+                .rounded(theme.radius_lg)
+                .px_3(),
+            )
+            .footer(
+                response_footer().child(
+                    response_button("close-passkey-details")
+                        .label("Close")
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                ),
+            )
+    });
 }
 
 impl Render for PasskeysViewModel {

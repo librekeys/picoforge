@@ -1,7 +1,7 @@
 //! Accounts (OATH) screen rendering.
 
 use crate::ui::components::button::{
-    PFIconButton, action_button, icon_button, labeled_button, outlined_button, refresh_button,
+    action_button, icon_button, labeled_button, outlined_button, refresh_button,
 };
 use crate::ui::components::card::{Card, setting_rows};
 use crate::ui::components::page_view::{PageView, empty_state};
@@ -165,7 +165,7 @@ impl Render for AccountsViewModel {
         }
 
         if self.needs_password && !self.loaded {
-            let unlock = labeled_button("unlock-oath", "icons/lock-open.svg", "Unlock")
+            let unlock = labeled_button("unlock-oath", "Unlock")
                 .primary()
                 .on_click(cx.listener(|this, _, window, cx| this.open_unlock_dialog(window, cx)));
             let theme = cx.theme();
@@ -215,13 +215,12 @@ impl Render for AccountsViewModel {
             "Set password"
         };
         let theme = cx.theme();
-        let password_btn =
-            PFIconButton::new(Icon::default().path("icons/lock.svg"), password_label)
-                .on_click(cx.listener(|this, _, window, cx| this.open_password_dialog(window, cx)));
+        let password_btn = labeled_button("oath-password", password_label)
+            .on_click(cx.listener(|this, _, window, cx| this.open_password_dialog(window, cx)));
         let refresh_btn = refresh_button("refresh-oath")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let add_btn = labeled_button("add-account", "icons/plus.svg", "Add account")
+        let add_btn = labeled_button("add-account", "Add account")
             .primary()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_add_dialog(window, cx)));

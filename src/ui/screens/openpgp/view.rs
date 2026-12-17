@@ -1,6 +1,6 @@
 //! OpenPGP screen rendering.
 
-use crate::ui::components::button::{PFButton, action_button, refresh_button};
+use crate::ui::components::button::{action_button, labeled_button, refresh_button};
 use crate::ui::components::card::{Card, action_row, setting_rows};
 use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::openpgp;
@@ -75,16 +75,19 @@ impl OpenPgpViewModel {
                     .gap_2()
                     .flex_wrap()
                     .child(
-                        PFButton::new(if k.present { "Regenerate" } else { "Generate" })
-                            .id(format!("gen-{}", slot.label()))
-                            .disabled(d)
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        labeled_button(
+                            format!("gen-{}", slot.label()),
+                            if k.present { "Regenerate" } else { "Generate" },
+                        )
+                        .disabled(d)
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
                                 this.open_generate(slot, window, cx);
-                            })),
+                            },
+                        )),
                     )
                     .child(
-                        PFButton::new("Touch policy")
-                            .id(format!("touch-{}", slot.label()))
+                        labeled_button(format!("touch-{}", slot.label()), "Touch policy")
                             .disabled(d)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_touch(slot, window, cx);
@@ -118,23 +121,17 @@ impl Render for OpenPgpViewModel {
         let refresh_btn = refresh_button("pgp-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let change_user_btn = PFButton::new("Change User PIN")
-            .id("pgp-change-user")
+        let change_user_btn = labeled_button("pgp-change-user", "Change User PIN")
             .on_click(cx.listener(|this, _, window, cx| this.open_change_user_pin(window, cx)));
-        let change_admin_btn = PFButton::new("Change Admin PIN")
-            .id("pgp-change-admin")
+        let change_admin_btn = labeled_button("pgp-change-admin", "Change Admin PIN")
             .on_click(cx.listener(|this, _, window, cx| this.open_change_admin_pin(window, cx)));
-        let unblock_code_btn = PFButton::new("Reset code")
-            .id("pgp-unblock-code")
+        let unblock_code_btn = labeled_button("pgp-unblock-code", "Reset code")
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_with_code(window, cx)));
-        let unblock_admin_btn = PFButton::new("Admin PIN")
-            .id("pgp-unblock-admin")
+        let unblock_admin_btn = labeled_button("pgp-unblock-admin", "Admin PIN")
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_with_admin(window, cx)));
-        let reset_code_btn = PFButton::new("Set reset code")
-            .id("pgp-set-rc")
+        let reset_code_btn = labeled_button("pgp-set-rc", "Set reset code")
             .on_click(cx.listener(|this, _, window, cx| this.open_set_reset_code(window, cx)));
-        let cardholder_btn = PFButton::new("Edit")
-            .id("pgp-cardholder")
+        let cardholder_btn = labeled_button("pgp-cardholder", "Edit")
             .on_click(cx.listener(|this, _, window, cx| this.open_cardholder(window, cx)));
         let reset_btn = action_button("pgp-reset")
             .label("Reset OpenPGP applet")

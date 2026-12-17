@@ -1,6 +1,6 @@
 //! Lock screen rendering.
 
-use crate::ui::components::button::{PFButton, action_button, refresh_button};
+use crate::ui::components::button::{action_button, labeled_button, refresh_button};
 use crate::ui::components::card::{Card, action_row, setting_rows};
 use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::screens::lock::view_model::LockViewModel;
@@ -13,14 +13,11 @@ impl LockViewModel {
         let theme = cx.theme();
         let copy = {
             let p = phrase.to_string();
-            PFButton::new("Copy")
-                .id("lk-copy")
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(p.clone()));
-                }))
+            labeled_button("lk-copy", "Copy").on_click(cx.listener(move |_, _, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(p.clone()));
+            }))
         };
-        let clear = PFButton::new("Clear from screen")
-            .id("lk-clear")
+        let clear = labeled_button("lk-clear", "Clear from screen")
             .on_click(cx.listener(|this, _, _, cx| this.clear_lock_key(cx)));
 
         Card::new()
@@ -80,12 +77,10 @@ impl Render for LockViewModel {
             .danger()
             .disabled(self.loading || locked)
             .on_click(cx.listener(|this, _, window, cx| this.open_enable(window, cx)));
-        let unlock_btn = PFButton::new("Unlock")
-            .id("lk-unlock")
+        let unlock_btn = labeled_button("lk-unlock", "Unlock")
             .disabled(self.loading || !locked)
             .on_click(cx.listener(|this, _, window, cx| this.open_unlock(window, cx)));
-        let disable_btn = PFButton::new("Disable lock")
-            .id("lk-disable")
+        let disable_btn = labeled_button("lk-disable", "Disable lock")
             .disabled(self.loading || !locked)
             .on_click(cx.listener(|this, _, window, cx| this.open_disable(window, cx)));
 

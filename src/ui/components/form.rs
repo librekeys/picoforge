@@ -154,7 +154,7 @@ where
 {
     pub(crate) fn new(state: &Entity<SelectState<D>>) -> Self {
         Self {
-            select: Select::new(state).w_full(),
+            select: Select::new(state).w_full().scroll_bounce(false),
         }
     }
 

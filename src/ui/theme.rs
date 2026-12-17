@@ -19,7 +19,6 @@ const PLATFORM_THEME: &str = include_str!("../../themes/linux.json");
 
 // The Linux text backend matches individual faces. Register static weights
 // before the first font lookup so an installed variable face cannot mask them.
-
 fn register_fonts(cx: &App) {
     use std::borrow::Cow;
     let faces: &[&'static [u8]] = &[
@@ -56,9 +55,6 @@ pub(crate) fn init(cx: &mut App) {
         theme.motion.easing_enter = Easing::Custom(Rc::new(sheet_opacity));
         theme.motion.easing_move = Easing::EaseOut;
         theme.scrollbar_mode = ScrollbarMode::Hover;
-
-        // The passkey details sheet reaches the window content edge.
-        theme.sheet.margin_top = px(0.);
     });
     Theme::sync_system_appearance(None, cx);
     install_scrollbars(cx);

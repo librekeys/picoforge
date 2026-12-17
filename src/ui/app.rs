@@ -224,6 +224,7 @@ impl ApplicationRoot {
                 .gap_2()
                 .max_h(px(360.))
                 .overflow_y_scrollbar()
+                .scroll_bounce(false)
                 .children(choices);
             let body = v_flex()
                 .gap_2()
@@ -295,6 +296,7 @@ impl Render for ApplicationRoot {
             .min_h(px(0.))
             .min_w(px(0.))
             .overflow_y_scrollbar()
+            .scroll_bounce(false)
             .flex_grow(1.0)
             .child(match self.active_destination {
                 Destination::Home => {

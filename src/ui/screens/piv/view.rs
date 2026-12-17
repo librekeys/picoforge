@@ -1,6 +1,6 @@
 //! PIV screen rendering.
 
-use crate::ui::components::button::{PFButton, action_button, labeled_button, refresh_button};
+use crate::ui::components::button::{action_button, labeled_button, refresh_button};
 use crate::ui::components::card::{Card, action_row, setting_rows};
 use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::piv;
@@ -47,8 +47,7 @@ impl PivViewModel {
 
         macro_rules! btn {
             ($id:expr, $label:expr, $method:ident) => {
-                PFButton::new($label)
-                    .id(format!("{}-{slot:02x}", $id))
+                labeled_button(format!("{}-{slot:02x}", $id), $label)
                     .disabled(d)
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.$method(slot, window, cx)),
@@ -58,13 +57,15 @@ impl PivViewModel {
         }
 
         let mut btns: Vec<AnyElement> = vec![
-            PFButton::new(if has_key { "Regenerate" } else { "Generate" })
-                .id(format!("gen-{slot:02x}"))
-                .disabled(d)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_generate_dialog(slot, window, cx);
-                }))
-                .into_any_element(),
+            labeled_button(
+                format!("gen-{slot:02x}"),
+                if has_key { "Regenerate" } else { "Generate" },
+            )
+            .disabled(d)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_generate_dialog(slot, window, cx);
+            }))
+            .into_any_element(),
             btn!("impk", "Import key", open_import_key),
             btn!("impc", "Import cert", open_import_cert),
         ];
@@ -82,16 +83,12 @@ impl PivViewModel {
         }
         if has_key {
             btns.push(
-                labeled_button(
-                    SharedString::from(format!("delk-{slot:02x}")),
-                    "icons/trash-2.svg",
-                    "Delete key",
-                )
-                .disabled(d)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_delete_key(slot, window, cx);
-                }))
-                .into_any_element(),
+                labeled_button(SharedString::from(format!("delk-{slot:02x}")), "Delete key")
+                    .disabled(d)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_delete_key(slot, window, cx);
+                    }))
+                    .into_any_element(),
             );
         }
 
@@ -143,20 +140,15 @@ impl Render for PivViewModel {
         let refresh_btn = refresh_button("piv-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let change_pin_btn = PFButton::new("Change PIN")
-            .id("piv-change-pin")
+        let change_pin_btn = labeled_button("piv-change-pin", "Change PIN")
             .on_click(cx.listener(|this, _, window, cx| this.open_change_pin(false, window, cx)));
-        let change_puk_btn = PFButton::new("Change PUK")
-            .id("piv-change-puk")
+        let change_puk_btn = labeled_button("piv-change-puk", "Change PUK")
             .on_click(cx.listener(|this, _, window, cx| this.open_change_pin(true, window, cx)));
-        let unblock_btn = PFButton::new("Unblock PIN")
-            .id("piv-unblock")
+        let unblock_btn = labeled_button("piv-unblock", "Unblock PIN")
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_pin(window, cx)));
-        let retries_btn = PFButton::new("Set retries")
-            .id("piv-retries")
+        let retries_btn = labeled_button("piv-retries", "Set retries")
             .on_click(cx.listener(|this, _, window, cx| this.open_set_retries(window, cx)));
-        let mgm_btn = PFButton::new("Change key")
-            .id("piv-mgm")
+        let mgm_btn = labeled_button("piv-mgm", "Change key")
             .on_click(cx.listener(|this, _, window, cx| this.open_change_mgm(window, cx)));
         let reset_btn = action_button("piv-reset")
             .label("Reset PIV applet")

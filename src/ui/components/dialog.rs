@@ -1,9 +1,9 @@
 //! Modal dialog components for PIN prompts, confirmations, and status display.
 
-use crate::ui::components::button::action_button;
+use super::button::{action_button, busy_button};
 use crate::ui::components::form::{Entry, pin_field};
 use gpui_kit::component::{
-    ActiveTheme, Disableable, IconName, Sizable, WindowExt,
+    ActiveTheme, Disableable, Sizable, WindowExt,
     button::{Button, ButtonVariant, ButtonVariants},
     dialog::{Dialog, DialogEntrance, DialogFooter, DialogId},
     h_flex,
@@ -12,7 +12,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::time::Instant;
 
 // adw-floating-sheet.c: unit mass, stiffness 500, damping ratio 0.62.
@@ -48,7 +48,7 @@ pub(crate) fn open_modal(
     cx: &mut App,
     build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
 ) -> DialogId {
-    let opened = std::cell::OnceCell::new();
+    let opened = OnceCell::new();
     let closing = Cell::new(None);
     window.open_dialog(cx, move |dialog, window, cx| {
         let dialog = build(dialog, window, cx);
@@ -234,13 +234,9 @@ impl Render for PinPromptContent {
                     .child(
                         response_area()
                             .child(response_button("cancel").label("Cancel").disabled(true))
-                            .child(
-                                response_button("confirm")
-                                    .primary()
-                                    .label("Loading...")
-                                    .icon(IconName::Loader)
-                                    .loading(true),
-                            ),
+                            .child(busy_button(
+                                response_button("confirm").primary().label("Loading..."),
+                            )),
                     )
                     .into_any_element()
             }
@@ -511,13 +507,11 @@ impl Render for ConfirmContent {
                 .child(
                     response_area()
                         .child(response_button("cancel").label("Cancel").disabled(true))
-                        .child(
+                        .child(busy_button(
                             response_button("ok")
                                 .with_variant(self.ok_variant)
-                                .label("Loading...")
-                                .icon(IconName::Loader)
-                                .loading(true),
-                        ),
+                                .label("Loading..."),
+                        )),
                 )
                 .into_any_element(),
 
@@ -722,7 +716,6 @@ impl Render for ChangePinContent {
                 .child("Enter your current PIN and choose a new one.")
                 .child(
                     v_flex()
-                        .gap_4()
                         .gap_2()
                         .child(
                             Entry::new(&self.current_pin)
@@ -746,13 +739,11 @@ impl Render for ChangePinContent {
                 .child(
                     response_area()
                         .child(response_button("cancel").label("Cancel").disabled(true))
-                        .child(
+                        .child(busy_button(
                             response_button("confirm")
                                 .primary()
-                                .label("Changing PIN...")
-                                .icon(IconName::Loader)
-                                .loading(true),
-                        ),
+                                .label("Changing PIN..."),
+                        )),
                 )
                 .into_any_element(),
 
@@ -778,7 +769,6 @@ impl Render for ChangePinContent {
                     )
                     .child(
                         v_flex()
-                            .gap_4()
                             .gap_2()
                             .child(
                                 Entry::new(&current_pin_entity)
@@ -867,7 +857,6 @@ impl Render for ChangePinContent {
                     .child("Enter your current PIN and choose a new one.")
                     .child(
                         v_flex()
-                            .gap_4()
                             .gap_2()
                             .child(
                                 Entry::new(&current_pin_entity)
@@ -1077,7 +1066,6 @@ impl Render for SetPinContent {
                 .child("Choose a PIN for your pico-key.")
                 .child(
                     v_flex()
-                        .gap_4()
                         .gap_2()
                         .child(
                             Entry::new(&self.new_pin)
@@ -1095,13 +1083,9 @@ impl Render for SetPinContent {
                 .child(
                     response_area()
                         .child(response_button("cancel").label("Cancel").disabled(true))
-                        .child(
-                            response_button("confirm")
-                                .primary()
-                                .label("Setting PIN...")
-                                .icon(IconName::Loader)
-                                .loading(true),
-                        ),
+                        .child(busy_button(
+                            response_button("confirm").primary().label("Setting PIN..."),
+                        )),
                 )
                 .into_any_element(),
 
@@ -1126,7 +1110,6 @@ impl Render for SetPinContent {
                     )
                     .child(
                         v_flex()
-                            .gap_4()
                             .gap_2()
                             .child(Entry::new(&new_pin_entity).password().label("New PIN"))
                             .child(
@@ -1198,7 +1181,6 @@ impl Render for SetPinContent {
                     .child("Choose a PIN for your pico-key.")
                     .child(
                         v_flex()
-                            .gap_4()
                             .gap_2()
                             .child(Entry::new(&new_pin_entity).password().label("New PIN"))
                             .child(
@@ -1393,26 +1375,18 @@ impl Render for StatusContent {
                 .gap_4()
                 .items_center()
                 .child(msg.clone())
-                .child(
-                    action_button("loading")
-                        .primary()
-                        .label("Applying...")
-                        .icon(IconName::Loader)
-                        .loading(true),
-                )
+                .child(busy_button(
+                    action_button("loading").primary().label("Applying..."),
+                ))
                 .into_any_element(),
 
             _ => v_flex()
                 .gap_4()
                 .items_center()
                 .child("Applying configuration...")
-                .child(
-                    action_button("loading")
-                        .primary()
-                        .label("Applying...")
-                        .icon(IconName::Loader)
-                        .loading(true),
-                )
+                .child(busy_button(
+                    action_button("loading").primary().label("Applying..."),
+                ))
                 .into_any_element(),
         }
     }

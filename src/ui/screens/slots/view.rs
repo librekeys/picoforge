@@ -1,6 +1,6 @@
 //! Slots (OTP) screen rendering.
 
-use crate::ui::components::button::{PFButton, action_button, icon_button, refresh_button};
+use crate::ui::components::button::{action_button, icon_button, labeled_button, refresh_button};
 use crate::ui::components::card::{Card, setting_row, setting_rows};
 use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::models::device::otp;
@@ -25,12 +25,14 @@ impl SlotsViewModel {
             "Empty".to_string()
         };
 
-        let program_btn = PFButton::new(if configured { "Reprogram" } else { "Program" })
-            .id(format!("prog-{slot}"))
-            .disabled(self.loading)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_program_dialog(slot, window, cx);
-            }));
+        let program_btn = labeled_button(
+            format!("prog-{slot}"),
+            if configured { "Reprogram" } else { "Program" },
+        )
+        .disabled(self.loading)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_program_dialog(slot, window, cx);
+        }));
         let test_btn = (info.kind == otp::SlotType::ChallengeResponse).then(|| {
             action_button(SharedString::from(format!("test-{slot}")))
                 .label("Test")
@@ -97,8 +99,7 @@ impl Render for SlotsViewModel {
         }
 
         let theme = cx.theme();
-        let swap_btn = PFButton::new("Swap 1 ↔ 2")
-            .id("swap-slots")
+        let swap_btn = labeled_button("swap-slots", "Swap 1 ↔ 2")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_swap_dialog(window, cx)));
         let refresh_btn = refresh_button("refresh-slots")

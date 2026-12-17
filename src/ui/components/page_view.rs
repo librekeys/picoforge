@@ -39,8 +39,6 @@ impl PageView {
             div()
                 .w_full()
                 .max_w(width)
-                .px_10()
-                .py_5()
                 .px_6()
                 .py_3()
                 .when(
@@ -59,7 +57,6 @@ impl PageView {
                 )
                 .child(
                     v_flex()
-                        .gap_8()
                         .gap_6()
                         .child(
                             v_flex()

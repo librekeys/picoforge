@@ -7,6 +7,6 @@ pub mod dialog;
 pub mod form;
 pub mod page_view;
 pub mod sidebar;
+mod spinner;
 pub mod tag;
-
 pub mod window_header;

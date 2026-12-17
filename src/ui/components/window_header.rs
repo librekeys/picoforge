@@ -118,6 +118,7 @@ fn window_buttons(
                             .group_active(button.id(), |s| s.bg(theme.button_active))
                             .child(svg().path(icon).size(px(16.)).text_color(theme.foreground)),
                     )
+                    .accessibility_label(label)
                     .tooltip(label)
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();

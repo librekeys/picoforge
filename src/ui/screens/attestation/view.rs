@@ -1,6 +1,6 @@
 //! Attestation screen rendering.
 
-use crate::ui::components::button::{PFButton, action_button, refresh_button};
+use crate::ui::components::button::{action_button, labeled_button, refresh_button};
 use crate::ui::components::card::{Card, action_row, setting_rows};
 use crate::ui::components::page_view::{PageView, empty_state};
 use crate::ui::screens::attestation::view_model::AttestationViewModel;
@@ -26,8 +26,7 @@ impl Render for AttestationViewModel {
         let refresh_btn = refresh_button("att-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let import_btn = PFButton::new(if installed { "Replace" } else { "Import" })
-            .id("att-import")
+        let import_btn = labeled_button("att-import", if installed { "Replace" } else { "Import" })
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_import(window, cx)));
         let clear_btn = action_button("att-clear")

@@ -1,7 +1,7 @@
 //! Application sidebar with navigation items and collapse support.
 
 use crate::ui::app::Destination;
-use crate::ui::components::button::{PFIconButton, refresh_button};
+use crate::ui::components::button::{busy_button, labeled_button, refresh_button, square_button};
 use crate::ui::models::device::{DeviceMethod, DeviceRepo};
 use gpui_kit::component::{
     ActiveTheme, Icon, IconName, Side, button::ButtonVariants, h_flex, sidebar::*, v_flex,
@@ -257,13 +257,19 @@ impl Render for AppSidebar {
                     .justify_center()
                     .gap_2()
                     .child(
-                        refresh_button("refresh-btn-collapsed")
-                            .primary()
-                            .loading(refreshing)
-                            .tooltip("Refresh device data")
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(SidebarEvent::RefreshDevice);
-                            })),
+                        (if refreshing {
+                            busy_button(
+                                square_button("refresh-btn-collapsed")
+                                    .accessibility_label("Refreshing"),
+                            )
+                        } else {
+                            refresh_button("refresh-btn-collapsed")
+                        })
+                        .primary()
+                        .tooltip("Refresh device data")
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(SidebarEvent::RefreshDevice);
+                        })),
                     )
                     .child(div().w(px(8.)).h(px(8.)).rounded_full().bg(status_fg))
             } else {
@@ -298,10 +304,10 @@ impl Render for AppSidebar {
                             ),
                     )
                     .child(
-                        PFIconButton::new(Icon::default().path("icons/refresh-cw.svg"), "Refresh")
+                        labeled_button("refresh-device", "Refresh")
                             .primary()
                             .w_full()
-                            .loading(refreshing)
+                            .when(refreshing, busy_button)
                             .on_click(
                                 cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::RefreshDevice)),
                             ),
