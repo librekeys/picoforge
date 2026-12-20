@@ -159,7 +159,7 @@ impl SlotsViewModel {
                     return;
                 };
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Swap Slots", window, cx);
+                let status = dialog::open_status_dialog(tr!("slots.swap_slots"), window, cx);
                 let _ = view.update(cx, |this, cx| this.execute_swap(acc, status, cx));
             })
         };
@@ -233,7 +233,7 @@ impl SlotsViewModel {
                     return;
                 };
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Delete Slot", window, cx);
+                let status = dialog::open_status_dialog(tr!("slots.delete_slot"), window, cx);
                 let _ = view.update(cx, |this, cx| this.execute_delete(slot, acc, status, cx));
             })
         };
@@ -356,7 +356,8 @@ impl SlotsViewModel {
                     }
                 };
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Challenge-Response", window, cx);
+                let status =
+                    dialog::open_status_dialog(tr!("slots.challenge_response"), window, cx);
                 let _ = view.update(cx, |this, cx| this.execute_test(slot, chal, status, cx));
             })
         };

@@ -274,7 +274,7 @@ impl PivViewModel {
                 let pin_pol = selected_key(&pin_sel, OPT_PIN_POLICY, cx);
                 let touch_pol = selected_key(&touch_sel, OPT_TOUCH_POLICY, cx);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Generating Key", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.generate_key"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || {
@@ -548,7 +548,7 @@ impl PivViewModel {
                     return;
                 };
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Deleting Certificate", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.delete_cert"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_delete_cert_blocking(slot, auth),
@@ -623,7 +623,7 @@ impl PivViewModel {
                 let pt = selected_key(&pin_tries, OPT_TRIES, cx);
                 let ut = selected_key(&puk_tries, OPT_TRIES, cx);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Setting Retries", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.retries"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_set_retries_blocking(auth, pin_v, pt, ut),
@@ -737,7 +737,7 @@ impl PivViewModel {
                 };
                 let touch = selected_key(&touch_sel, OPT_MGM_TOUCH, cx) == 1;
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Changing Management Key", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.management_key"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_set_mgm_blocking(current, new_algo, new_key, touch),
@@ -1066,7 +1066,7 @@ impl PivViewModel {
                     return;
                 };
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Deleting Key", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.delete_key"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_delete_key_blocking(slot, auth),
@@ -1140,7 +1140,7 @@ impl PivViewModel {
                     return;
                 }
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Moving Key", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.move_key"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_move_key_blocking(src, dst, auth),
@@ -1206,7 +1206,7 @@ impl PivViewModel {
             cx,
             move |_dh, window, cx| {
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Resetting PIV", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.reset_piv"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         DeviceRepo::piv_reset_blocking,

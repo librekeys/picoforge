@@ -1036,8 +1036,7 @@ impl ConfigViewModel {
             if Self::status_supports_legacy_fido_config(status) || is_rskey {
                 self.open_pin_dialog(phy, led, apps, window, cx);
             } else {
-                let handle =
-                    dialog::open_status_dialog("Configuration Requires Rescue Mode", window, cx);
+                let handle = dialog::open_status_dialog(tr!("progress.rescue_mode"), window, cx);
                 self.write_config_to_device(
                     phy,
                     led,
@@ -1049,7 +1048,8 @@ impl ConfigViewModel {
                 );
             }
         } else {
-            let handle = dialog::open_status_dialog("Applying Configuration", window, cx);
+            let handle =
+                dialog::open_status_dialog(tr!("shell.applying_configuration"), window, cx);
             self.write_config_to_device(
                 phy,
                 led,

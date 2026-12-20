@@ -152,7 +152,7 @@ impl ProgramSlotForm {
         msg: String,
     ) {
         window.close_dialog(cx);
-        let status = dialog::open_status_dialog("Programming Slot", window, cx);
+        let status = dialog::open_status_dialog(tr!("progress.program_slot"), window, cx);
         let _ = self
             .view
             .update(cx, |vm, cx| vm.execute_program(op, msg, status, cx));

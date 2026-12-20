@@ -152,8 +152,11 @@ impl AttestationViewModel {
                             (tr!("attestation.import"), ButtonVariant::Primary)
                         },
                         move |pin, this, window, cx| {
-                            let status =
-                                dialog::open_status_dialog("Importing Attestation", window, cx);
+                            let status = dialog::open_status_dialog(
+                                tr!("progress.import_attestation"),
+                                window,
+                                cx,
+                            );
                             let (kb, cb) = (key_bytes.clone(), chain_bytes.clone());
                             this.run_unit(
                                 move || DeviceRepo::att_import_blocking(pin, kb, cb),
@@ -178,7 +181,8 @@ impl AttestationViewModel {
             tr!("attestation.removes_the_org_attestation_and_reverts"),
             (tr!("accounts.remove"), ButtonVariant::Danger),
             |pin, this, window, cx| {
-                let status = dialog::open_status_dialog("Removing Attestation", window, cx);
+                let status =
+                    dialog::open_status_dialog(tr!("progress.remove_attestation"), window, cx);
                 this.run_unit(
                     move || DeviceRepo::att_clear_blocking(pin),
                     tr!("attestation.org_attestation_removed"),

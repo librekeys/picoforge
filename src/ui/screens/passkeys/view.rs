@@ -37,7 +37,8 @@ impl PasskeysViewModel {
         let pem_for_copy = pem.clone();
 
         let request_listener = cx.listener(|this, _, window, cx| {
-            let status_handle = dialog::open_status_dialog("Certificate Request", window, cx);
+            let status_handle =
+                dialog::open_status_dialog(tr!("passkeys.certificate_signing_request"), window, cx);
             this.request_csr(status_handle, cx);
         });
 

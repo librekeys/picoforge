@@ -615,8 +615,11 @@ impl AccountsViewModel {
                             && !this.loading
                             && this.accounts.iter().any(|acc| acc.id == id)
                         {
-                            let status =
-                                dialog::open_status_dialog("Replacing Account", window, cx);
+                            let status = dialog::open_status_dialog(
+                                tr!("progress.replace_account"),
+                                window,
+                                cx,
+                            );
                             this.execute_add(cred.clone(), status, cx);
                         } else {
                             cx.emit(AccountsEvent::Notification(
@@ -627,7 +630,7 @@ impl AccountsViewModel {
                 },
             );
         } else {
-            let status = dialog::open_status_dialog("Adding Account", window, cx);
+            let status = dialog::open_status_dialog(tr!("progress.add_account"), window, cx);
             self.execute_add(cred, status, cx);
         }
     }
@@ -713,7 +716,7 @@ impl AccountsViewModel {
                 if new_id == old_id {
                     return;
                 }
-                let status = dialog::open_status_dialog("Renaming Account", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.rename_account"), window, cx);
                 let old = old_id.clone();
                 let _ = view.update(cx, |this, cx| this.execute_rename(old, new_id, status, cx));
             })
@@ -871,7 +874,7 @@ impl AccountsViewModel {
         }
         self.loading = true;
         cx.notify();
-        let status = dialog::open_status_dialog("Resetting OATH Applet", window, cx);
+        let status = dialog::open_status_dialog(tr!("progress.reset_oath"), window, cx);
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
             let res = blocking::unblock(DeviceRepo::oath_reset_blocking).await;

@@ -196,7 +196,7 @@ impl AuditViewModel {
                 let p = pin.read(cx).text().to_string();
                 let p = (!p.is_empty()).then_some(p);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Reading Journal", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.read_journal"), window, cx);
                 let _ = view.update(cx, |this, cx| this.run_read(p, status, cx));
             })
         };
@@ -272,7 +272,8 @@ impl AuditViewModel {
                 let e = expect.read(cx).text().to_string();
                 let e = (!e.trim().is_empty()).then_some(e);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Verifying Checkpoint", window, cx);
+                let status =
+                    dialog::open_status_dialog(tr!("progress.verify_checkpoint"), window, cx);
                 let _ = view.update(cx, |this, cx| this.run_verify(p, e, status, cx));
             })
         };

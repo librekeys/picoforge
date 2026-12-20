@@ -344,8 +344,11 @@ impl PasskeysViewModel {
                     }
                 }
                 window.close_dialog(cx);
-                let status_handle =
-                    dialog::open_status_dialog("Update Minimum PIN Length", window, cx);
+                let status_handle = dialog::open_status_dialog(
+                    tr!("passkeys.update_minimum_pin_length"),
+                    window,
+                    cx,
+                );
                 let _ = view2.update(cx, |this, cx| {
                     this.update_min_length(current_val, min_len, new_val, status_handle, cx);
                 });
@@ -796,7 +799,7 @@ impl PasskeysViewModel {
         }
         self.loading = true;
 
-        let status_handle = dialog::open_status_dialog("Resetting Device...", window, cx);
+        let status_handle = dialog::open_status_dialog(tr!("progress.reset_fido"), window, cx);
         let weak_self = cx.entity().downgrade();
 
         let _ = status_handle.update(cx, |d, cx| {

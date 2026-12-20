@@ -110,7 +110,7 @@ impl LockViewModel {
                     return;
                 }
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Engaging Lock", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.engage_lock"), window, cx);
                 let _ = view.update(cx, |this, cx| this.run_enable(p, status, cx));
             })
         };
@@ -216,7 +216,7 @@ impl LockViewModel {
                     return;
                 }
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Disabling Lock", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.disable_lock"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run_unit(
                         move || DeviceRepo::lock_disable_blocking(p, m),

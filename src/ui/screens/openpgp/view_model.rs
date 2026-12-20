@@ -314,7 +314,7 @@ impl OpenPgpViewModel {
                 }
                 let choice = selected_key(&algo_sel, algos, cx);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Generating Key", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.generate_key"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::openpgp_generate_blocking(admin_pin, slot, choice),
@@ -414,7 +414,7 @@ impl OpenPgpViewModel {
                 }
                 let on = selected_key(&touch_sel, OPT_TOUCH, cx) == 1;
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Updating Touch Policy", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.touch_policy"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::openpgp_set_touch_blocking(admin_pin, slot, on),
@@ -527,7 +527,7 @@ impl OpenPgpViewModel {
                 let lang_v = lang.read(cx).text().to_string();
                 let sex_v = selected_key(&sex, OPT_SEX, cx);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Saving Cardholder", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.cardholder"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || {
@@ -602,7 +602,7 @@ impl OpenPgpViewModel {
             cx,
             move |_dh, window, cx| {
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Resetting OpenPGP", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.reset_openpgp"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         DeviceRepo::openpgp_reset_blocking,

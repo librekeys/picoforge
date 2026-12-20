@@ -297,14 +297,14 @@ fn adwaita_modes_and_pin_dialogs() {
                             };
                             let options = [("Never", 1), ("Always", 3)];
                             let selection = select_state(window, cx, &options, 1);
-                            for (locale, title) in [
-                                ("en", "Stored Passkeys"),
-                                ("mr", "साठवलेल्या पासकी"),
-                                ("hi", "सहेजी गई पासकी"),
-                                ("en", "Stored Passkeys"),
-                            ] {
+                            let locales = crate::language::LANGUAGES.iter().map(|&(code, _)| code);
+                            for locale in locales.chain(["en"]) {
                                 crate::language::apply(locale, cx);
+                                let title = rust_i18n::t!("passkeys.stored_passkeys", locale = locale);
                                 assert_eq!(tr!("passkeys.stored_passkeys"), title);
+                                if locale != "en" {
+                                    assert_ne!(title, "Stored Passkeys", "{locale}");
+                                }
                                 assert_eq!(selected_key(&selection, &options, cx), 3);
                                 let (_, message) = AppletGate::Disabled("OTP").message().unwrap();
                                 assert!(message.contains(tr!("config.usb_applications")));

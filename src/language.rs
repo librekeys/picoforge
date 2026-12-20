@@ -12,11 +12,30 @@ use rust_i18n::t;
 pub(crate) struct Preference(&'static str);
 impl Global for Preference {}
 
-pub(crate) const LANGUAGES: [(&str, &str); 3] =
-    [("en", "English"), ("mr", "मराठी"), ("hi", "हिन्दी")];
+pub(crate) const LANGUAGES: &[(&str, &str)] = &[
+    ("en", "English"),
+    ("de", "Deutsch"),
+    ("es", "Español"),
+    ("ru", "Русский"),
+    ("mr", "मराठी"),
+    ("hi", "हिन्दी"),
+    ("zh-Hans", "简体中文"),
+    ("zh-Hant", "繁體中文"),
+    ("ja", "日本語"),
+];
 
 fn resolve(tag: &str) -> Option<&'static str> {
-    let base = tag.split(['-', '_', '.', '@']).next()?;
+    // Ignore POSIX codesets and modifiers before interpreting BCP 47 subtags.
+    let mut parts = tag.split(['.', '@']).next()?.split(['-', '_']);
+    let base = parts.next()?;
+    if base.eq_ignore_ascii_case("zh") {
+        // An explicit script takes precedence over the regional default.
+        let script_or_region = parts.next().unwrap_or_default();
+        let traditional = ["Hant", "TW", "HK", "MO"]
+            .iter()
+            .any(|part| part.eq_ignore_ascii_case(script_or_region));
+        return Some(if traditional { "zh-Hant" } else { "zh-Hans" });
+    }
     LANGUAGES
         .iter()
         .find(|(code, _)| code.eq_ignore_ascii_case(base))
@@ -59,7 +78,7 @@ pub(crate) fn picker() -> impl IntoElement {
             let current = cx.global::<Preference>().0;
             let system = t!("language.system");
             std::iter::once(("system", system.as_ref()))
-                .chain(LANGUAGES)
+                .chain(LANGUAGES.iter().copied())
                 .fold(menu, |menu, (code, name)| {
                     menu.item(
                         PopupMenuItem::new(name.to_owned())
@@ -232,25 +251,83 @@ pub(crate) fn diagnostic(message: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve, t};
+    use super::{LANGUAGES, resolve, t};
     #[test]
     fn locale_matching() {
         assert_eq!(resolve("MR_in.UTF-8"), Some("mr"));
         assert_eq!(resolve("hi-IN"), Some("hi"));
         assert_eq!(resolve("en-GB"), Some("en"));
-        assert_eq!(resolve("fr"), None);
+        assert_eq!(resolve("zz"), None);
+        for &(code, _) in LANGUAGES {
+            assert_eq!(resolve(code), Some(code));
+        }
+        for tag in ["zh", "zh-CN", "zh_SG.UTF-8", "zh-Hans-TW", "ZH_hans"] {
+            assert_eq!(resolve(tag), Some("zh-Hans"), "{tag}");
+        }
+        for tag in ["zh-TW", "zh_HK.UTF-8", "zh-MO", "zh-Hant-CN", "ZH_hant"] {
+            assert_eq!(resolve(tag), Some("zh-Hant"), "{tag}");
+        }
+        for (tag, code) in [
+            ("es-MX", "es"),
+            ("de_AT", "de"),
+            ("ru-RU", "ru"),
+            ("ja_JP.UTF-8", "ja"),
+        ] {
+            assert_eq!(resolve(tag), Some(code));
+        }
     }
 
     #[test]
     fn embedded_translations() {
         assert_eq!(t!("nav.home", locale = "mr"), "मुख्यपृष्ठ");
         assert_eq!(t!("nav.home", locale = "hi"), "होम");
-        assert_eq!(t!("nav.home", locale = "fr"), "Home");
+        assert_eq!(t!("nav.home", locale = "zz"), "Home");
         assert_eq!(t!("nav.count", locale = "hi", count = 3), "सुरक्षा कुंजियाँ: 3");
         assert_eq!(
             t!("gpui_component.Input.Select All", locale = "mr"),
             "सर्व निवडा"
         );
+    }
+
+    #[test]
+    fn destructive_actions_keep_their_scope_and_identifiers() {
+        for &(code, _) in LANGUAGES {
+            for (key, required) in [
+                (
+                    "passkeys.are_you_sure_you_want_to_detail",
+                    &["FIDO", "PIN"][..],
+                ),
+                ("piv.this_blocks_the_pin_and_puk", &["PIV", "PIN", "PUK"]),
+                (
+                    "openpgp.this_blocks_both_pins_then_factory",
+                    &["OpenPGP", "123456 / 12345678"],
+                ),
+                (
+                    "accounts.this_permanently_deletes_all_accounts_and",
+                    &["OATH"],
+                ),
+                (
+                    "backup.permanently_refuses_further_seed_exports_until",
+                    &["FIDO"],
+                ),
+                ("piv.moves_the_key_certificate_to_another", &["RS-Key"]),
+                (
+                    "offboard.warning",
+                    &["OTP", "OATH", "PIV", "OpenPGP", "FIDO", "PIN"],
+                ),
+            ] {
+                let message = t!(key, locale = code);
+                for term in required {
+                    assert!(message.contains(term), "{code}: {key} missing {term}");
+                }
+            }
+            let warning = t!("offboard.warning", locale = code, serial = "TEST-0123");
+            assert!(warning.contains("TEST-0123"), "{code}");
+            assert!(
+                t!("offboard.confirm", locale = code, token = "OFFBOARD").contains("OFFBOARD"),
+                "{code}"
+            );
+        }
     }
 
     #[test]
@@ -278,15 +355,22 @@ mod tests {
             entries
         }
         let reference = catalog(include_str!("../locales/en.toml"));
-        for source in [
-            include_str!("../locales/mr.toml"),
-            include_str!("../locales/hi.toml"),
-        ] {
-            let translated = catalog(source);
+        for &(code, _) in LANGUAGES {
+            let path = format!("{}/locales/{code}.toml", env!("CARGO_MANIFEST_DIR"));
+            let source =
+                std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{path}: {err}"));
+            let translated = catalog(&source);
             for (key, args) in &reference {
-                assert_eq!(translated.get(key), Some(args), "{key}");
+                assert_eq!(translated.get(key), Some(args), "{code}: {key}");
             }
-            assert_eq!(translated.len(), reference.len());
+            assert_eq!(translated.len(), reference.len(), "{code}");
+            // Detect silent English fallback even when a file exists on disk.
+            let label = t!("language.label", locale = code);
+            let expected = format!("language.label = \"{label}\"");
+            assert!(
+                source.lines().any(|line| line == expected),
+                "{code}: {label}"
+            );
         }
     }
 }

@@ -101,7 +101,7 @@ impl BackupViewModel {
                 let p = pin.read(cx).text().to_string();
                 let p = (!p.is_empty()).then_some(p);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Exporting Seed", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.export_seed"), window, cx);
                 let _ = view.update(cx, |this, cx| this.run_export(p, status, cx));
             })
         };
@@ -169,7 +169,7 @@ impl BackupViewModel {
             cx,
             move |_dh, window, cx| {
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Sealing Window", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.seal"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run_unit(
                         DeviceRepo::backup_finalize_blocking,
@@ -201,7 +201,7 @@ impl BackupViewModel {
                 let p = pin.read(cx).text().to_string();
                 let p = (!p.is_empty()).then_some(p);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Restoring Seed", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.restore_seed"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run_unit(
                         move || DeviceRepo::backup_restore_blocking(p, m),
