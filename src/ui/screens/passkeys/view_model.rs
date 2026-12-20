@@ -3,7 +3,7 @@
 use crate::ui::app::AppModels;
 use crate::ui::components::dialog;
 use crate::ui::components::dialog::{
-    ChangePinContent, ConfirmContent, PinPromptContent, SetPinContent, StatusContent,
+    ChangePinContent, ConfirmContent, PinPromptContent, StatusContent,
 };
 use crate::ui::components::dialog::{open_modal, response_button, response_footer};
 use crate::ui::components::form::{Entry, pin_field};
@@ -197,6 +197,9 @@ impl PasskeysViewModel {
     }
 
     pub(super) fn open_unlock_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::ui::screens::prompt_if_pin_unset(&self.device, window, cx) {
+            return;
+        }
         let view_handle = cx.entity().downgrade();
 
         dialog::open_pin_prompt(
@@ -253,52 +256,7 @@ impl PasskeysViewModel {
     }
 
     pub(super) fn open_setup_pin_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let view_handle = cx.entity().downgrade();
-
-        dialog::open_setup_pin(window, cx, move |new_pin, dialog_handle, cx| {
-            let _ = view_handle.update(cx, |this, cx| {
-                this.setup_pin(new_pin, dialog_handle, cx);
-            });
-        });
-    }
-
-    fn setup_pin(
-        &mut self,
-        new: String,
-        dialog_handle: WeakEntity<SetPinContent>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.loading {
-            return;
-        }
-        self.loading = true;
-        cx.notify();
-
-        log::info!("Setting up FIDO PIN...");
-        let weak_self = cx.entity().downgrade();
-
-        self._task = Some(cx.spawn(async move |_, cx| {
-            let result =
-                blocking::unblock(move || DeviceRepo::change_fido_pin_blocking(None, new)).await;
-
-            let _ = weak_self.update(cx, |this, cx| match result {
-                Ok(msg) => {
-                    log::info!("PIN configured: {}", msg);
-                    let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_success("PIN configured successfully.".to_string(), cx);
-                    });
-                    this.sync_fido_state(None, cx);
-                }
-                Err(e) => {
-                    log::error!("PIN setup failed: {}", e);
-                    this.loading = false;
-                    let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_error(format!("Error: {}", e), cx);
-                    });
-                    cx.notify();
-                }
-            });
-        }));
+        crate::ui::screens::open_pin_setup(&self.device, false, window, cx);
     }
 
     pub(super) fn open_min_pin_length_dialog(
@@ -629,6 +587,9 @@ impl PasskeysViewModel {
     }
 
     pub(super) fn open_enable_ea_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::ui::screens::prompt_if_pin_unset(&self.device, window, cx) {
+            return;
+        }
         let view_handle = cx.entity().downgrade();
 
         dialog::open_pin_prompt(
@@ -688,6 +649,9 @@ impl PasskeysViewModel {
     }
 
     pub(super) fn open_upload_cert_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::ui::screens::prompt_if_pin_unset(&self.device, window, cx) {
+            return;
+        }
         let window_handle = window.window_handle();
         let weak_self = cx.entity().downgrade();
 

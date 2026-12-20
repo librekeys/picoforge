@@ -97,6 +97,9 @@ impl LockViewModel {
     // ── Enable ──────────────────────────────────────────────────────────────
 
     pub(super) fn open_enable(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::ui::screens::prompt_if_pin_unset(&self.device, window, cx) {
+            return;
+        }
         let pin = Self::pin_input(window, cx);
         let view = cx.entity().downgrade();
         let submit = {
@@ -200,6 +203,9 @@ impl LockViewModel {
     // ── Disable ─────────────────────────────────────────────────────────────
 
     pub(super) fn open_disable(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::ui::screens::prompt_if_pin_unset(&self.device, window, cx) {
+            return;
+        }
         let pin = Self::pin_input(window, cx);
         let phrase = Self::phrase_input(window, cx);
         let view = cx.entity().downgrade();

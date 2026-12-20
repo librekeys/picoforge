@@ -760,6 +760,9 @@ impl ConfigViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if crate::ui::screens::prompt_if_pin_unset(&self.device, window, cx) {
+            return;
+        }
         let view_handle = cx.entity().downgrade();
 
         dialog::open_pin_prompt(

@@ -896,6 +896,7 @@ pub fn open_change_pin(
 
 /// Dialog content for setting an initial FIDO PIN.
 pub struct SetPinContent {
+    description: &'static str,
     phase: DialogPhase,
     new_pin: Entity<InputState>,
     confirm_pin: Entity<InputState>,
@@ -954,7 +955,7 @@ impl Render for SetPinContent {
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
-                .child("Choose a PIN for your pico-key.")
+                .child(self.description)
                 .child(
                     v_flex()
                         .gap_2()
@@ -980,25 +981,28 @@ impl Render for SetPinContent {
                 )
                 .into_any_element(),
 
-            DialogPhase::Error(err_msg) => {
+            DialogPhase::Error(_) | DialogPhase::Input => {
                 let new_pin_entity = self.new_pin.clone();
                 let confirm_pin_entity = self.confirm_pin.clone();
-                let on_confirm = self.on_confirm.clone();
                 let handle = cx.entity().downgrade();
 
                 v_flex()
                     .gap_4()
-                    .child("Choose a PIN for your pico-key.")
-                    .child(
-                        div()
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .bg(cx.theme().danger)
-                            .text_color(cx.theme().danger_foreground)
-                            .text_sm()
-                            .child(render_error_message(err_msg.clone(), cx.theme().link)),
-                    )
+                    .child(self.description)
+                    .children(if let DialogPhase::Error(err_msg) = &phase {
+                        Some(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .rounded_md()
+                                .bg(cx.theme().danger)
+                                .text_color(cx.theme().danger_foreground)
+                                .text_sm()
+                                .child(render_error_message(err_msg.clone(), cx.theme().link)),
+                        )
+                    } else {
+                        None
+                    })
                     .child(
                         v_flex()
                             .gap_2()
@@ -1019,113 +1023,10 @@ impl Render for SetPinContent {
                             .child(
                                 response_button("confirm")
                                     .primary()
-                                    .label("Confirm")
+                                    .label("Set Up PIN")
                                     .on_click(move |_, _, cx| {
-                                        let new_pin_text =
-                                            new_pin_entity.read(cx).text().to_string();
-                                        let confirm_pin_text =
-                                            confirm_pin_entity.read(cx).text().to_string();
-
-                                        if new_pin_text != confirm_pin_text {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| {
-                                                    this.set_error(
-                                                        "PINs do not match".to_string(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                            return;
-                                        }
-
-                                        if new_pin_text.len() < 4 {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| {
-                                                    this.set_error(
-                                                        "PIN must be at least 4 characters"
-                                                            .to_string(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                            return;
-                                        }
-
-                                        if let Some(h) = handle.upgrade() {
-                                            h.update(cx, |this, cx| this.set_loading(cx));
-                                        }
-                                        on_confirm(new_pin_text, handle.clone(), cx);
-                                    }),
-                            ),
-                    )
-                    .into_any_element()
-            }
-
-            DialogPhase::Input => {
-                let new_pin_entity = self.new_pin.clone();
-                let confirm_pin_entity = self.confirm_pin.clone();
-                let on_confirm = self.on_confirm.clone();
-                let handle = cx.entity().downgrade();
-
-                v_flex()
-                    .gap_4()
-                    .child("Choose a PIN for your pico-key.")
-                    .child(
-                        v_flex()
-                            .gap_2()
-                            .child(Entry::new(&new_pin_entity).password().label("New PIN"))
-                            .child(
-                                Entry::new(&confirm_pin_entity)
-                                    .password()
-                                    .label("Confirm New PIN"),
-                            ),
-                    )
-                    .child(
-                        response_area()
-                            .child(
-                                response_button("cancel")
-                                    .label("Cancel")
-                                    .on_click(|_, window, cx| window.close_dialog(cx)),
-                            )
-                            .child(
-                                response_button("confirm")
-                                    .primary()
-                                    .label("Confirm")
-                                    .on_click(move |_, _, cx| {
-                                        let new_pin_text =
-                                            new_pin_entity.read(cx).text().to_string();
-                                        let confirm_pin_text =
-                                            confirm_pin_entity.read(cx).text().to_string();
-
-                                        if new_pin_text != confirm_pin_text {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| {
-                                                    this.set_error(
-                                                        "PINs do not match".to_string(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                            return;
-                                        }
-
-                                        if new_pin_text.len() < 4 {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| {
-                                                    this.set_error(
-                                                        "PIN must be at least 4 characters"
-                                                            .to_string(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                            return;
-                                        }
-
-                                        if let Some(h) = handle.upgrade() {
-                                            h.update(cx, |this, cx| this.set_loading(cx));
-                                        }
-                                        on_confirm(new_pin_text, handle.clone(), cx);
+                                        let _ =
+                                            handle.update(cx, |this, cx| this.trigger_confirm(cx));
                                     }),
                             ),
                     )
@@ -1137,6 +1038,7 @@ impl Render for SetPinContent {
 
 /// Open a dialog to set an initial FIDO PIN.
 pub fn open_setup_pin(
+    description: &'static str,
     window: &mut Window,
     cx: &mut App,
     on_confirm: impl Fn(String, WeakEntity<SetPinContent>, &mut App) + 'static,
@@ -1157,6 +1059,7 @@ pub fn open_setup_pin(
         );
 
         SetPinContent {
+            description,
             phase: DialogPhase::Input,
             new_pin,
             confirm_pin: confirm_for_sub,
