@@ -1,6 +1,6 @@
 %global debug_package %{nil}
 Name:           picoforge
-Version:        0.10.2
+Version:        0.11.0
 Release:        1%{?dist}
 Summary:        An open source commissioning tool for Pico FIDO security keys. Developed with Rust and GPUI.
 License:        AGPL-3.0
@@ -72,6 +72,35 @@ install -m 644 static/appIcons/in.suyogtandel.picoforge.svg %{buildroot}%{_datad
 %{_datadir}/icons/hicolor/scalable/apps/in.suyogtandel.picoforge.svg
 
 %changelog
+* Sun Dec 20 2026 Suyog Tandel <git@suyogtandel.in> 0.11.0-1
+- chore: sync spec to 0.11.0-1 [skip ci] (git@suyogtandel.in)
+- chore(appstream): update metainfo and screenshots for v0.11.0
+  (git@suyogtandel.in)
+- fix(ui): prompt for missing FIDO PIN and improve dark-mode passkey contrast
+  (git@suyogtandel.in)
+- fix(ui): unify on shared Adwaita theme (git@suyogtandel.in)
+- fix(ui,hal): offload blocking HAL I/O and add Adwaita toast overlay
+  (git@suyogtandel.in)
+- fix(ui): refine overlay scrollbars, dialog results, and about pill
+  (git@suyogtandel.in)
+- fix(ui): safeguard destructive dialogs and fix modal zoom reflow
+  (git@suyogtandel.in)
+- fix(ui): polish GNOME HIG layout and controls (git@suyogtandel.in)
+- feat(ui): redesign the UI to match GNOME HIG (git@suyogtandel.in)
+- feat(ui): migrate to gpui v1 (git@suyogtandel.in)
+- chore(rustc): bump rust compiler version to 1.100 (git@suyogtandel.in)
+- chore(docs): edit lockedmutex's work in CREDITS (git@suyogtandel.in)
+- chore(docs): remove about session from project readme (git@suyogtandel.in)
+- chore(docs): remove dev docs release workflow and simply code docs
+  (git@suyogtandel.in)
+- fix(ci/cd): filename bug in edge builds (git@suyogtandel.in)
+- fix(ci/cd): mirror job failure (git@suyogtandel.in)
+- feat(ci/cd): workflow to build and publish edge builds (git@suyogtandel.in)
+- fix(rs-key): retry failed CCID journal reads over HID (git@suyogtandel.in)
+- feat(ci/cd): automate flathub manifest updates (git@suyogtandel.in)
+- fix(about.view): source appver from CARGO_PKG_VERSION env var
+  (git@suyogtandel.in)
+
 * Tue Dec 15 2026 Suyog Tandel <git@suyogtandel.in> 0.10.2-1
 - chore: sync spec to 0.10.2-1 [skip ci] (git@suyogtandel.in)
 - fix(containers): container push failure to ghcr (git@suyogtandel.in)
