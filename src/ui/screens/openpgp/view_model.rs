@@ -273,11 +273,11 @@ impl OpenPgpViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .primary()
-                            .label("Save")
+                            .label(rust_i18n::t!("common.save").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -357,7 +357,7 @@ impl OpenPgpViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("gen")
                             .primary().when(replacing, |b| b.danger()).label(if replacing { "Regenerate" } else { "Generate" })
@@ -430,11 +430,11 @@ impl OpenPgpViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .primary()
-                            .label("Save")
+                            .label(rust_i18n::t!("common.save").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -529,7 +529,7 @@ impl OpenPgpViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(Entry::new(&name).label("Name"))
+                        .child(Entry::new(&name).label(rust_i18n::t!("common.name").into_owned()))
                         .child(Entry::new(&login).label("Login"))
                         .child(Entry::new(&url).label("URL"))
                         .child(Entry::new(&lang).label("Language (ISO-639, e.g. en)"))
@@ -545,11 +545,11 @@ impl OpenPgpViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .primary()
-                            .label("Save")
+                            .label(rust_i18n::t!("common.save").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })

@@ -61,12 +61,12 @@ impl ConfigViewModel {
                     .child(
                         Entry::new(&self.product_name_input)
                             .disabled(is_fido)
-                            .label("Product Name"),
+                            .label(rust_i18n::t!("home.product").into_owned()),
                     )
                     .child(
                         Entry::new(&self.manufacturer_input)
                             .disabled(is_fido)
-                            .label("Manufacturer"),
+                            .label(rust_i18n::t!("home.manufacturer").into_owned()),
                     ),
             );
 
@@ -93,7 +93,7 @@ impl ConfigViewModel {
                 .child(
                     Entry::new(&self.led_gpio_input)
                         .disabled(hardware_config_disabled)
-                        .label("LED GPIO Pin"),
+                        .label(rust_i18n::t!("home.gpio").into_owned()),
                 )
                 .child(
                     v_flex()
@@ -523,8 +523,8 @@ impl Render for ConfigViewModel {
         if !has_device {
             let theme = cx.theme();
             return PageView::preferences(
-                "Configuration",
-                "Customize device settings and behavior.",
+                rust_i18n::t!("nav.configuration").into_owned(),
+                rust_i18n::t!("pages.config").into_owned(),
                 no_device(theme),
                 theme,
             );
@@ -596,8 +596,8 @@ impl Render for ConfigViewModel {
 
         let theme = cx.theme();
         PageView::preferences(
-            "Configuration",
-            "Customize device settings and behavior.",
+            rust_i18n::t!("nav.configuration").into_owned(),
+            rust_i18n::t!("pages.config").into_owned(),
             inner,
             theme,
         )

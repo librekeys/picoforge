@@ -14,7 +14,7 @@ impl BackupViewModel {
         let copy = {
             let p = phrase.to_string();
             action_button("bk-copy")
-                .label("Copy")
+                .label(rust_i18n::t!("common.copy").into_owned())
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(p.clone()));
                 }))
@@ -57,12 +57,12 @@ impl BackupViewModel {
 
 impl Render for BackupViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "Backup";
-        const SUBTITLE: &str = "Wallet-style FIDO seed backup and restore.";
+        let title = rust_i18n::t!("nav.backup").into_owned();
+        let subtitle = rust_i18n::t!("pages.backup").into_owned();
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
@@ -169,6 +169,6 @@ impl Render for BackupViewModel {
             .child(export_card)
             .child(restore_card);
 
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

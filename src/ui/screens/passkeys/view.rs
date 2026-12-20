@@ -275,7 +275,11 @@ impl PasskeysViewModel {
 
         let status = labeled_button(
             "change-pin-btn",
-            if pin_set { "Change PIN" } else { "Set up PIN" },
+            if pin_set {
+                rust_i18n::t!("pin.change").into_owned()
+            } else {
+                rust_i18n::t!("pin.setup").into_owned()
+            },
         )
         .on_click(cx.listener(move |this, _, window, cx| {
             if pin_set {
@@ -666,7 +670,7 @@ pub(in crate::ui) fn open_credential_details(
             .footer(
                 response_footer().child(
                     response_button("close-passkey-details")
-                        .label("Close")
+                        .label(rust_i18n::t!("common.close").into_owned())
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),
             )
@@ -681,8 +685,8 @@ impl Render for PasskeysViewModel {
         if !device_connected {
             let theme = cx.theme();
             return PageView::build(
-                "Passkeys",
-                "Manage your security PIN and the FIDO credentials (passkeys) stored on your device.",
+                rust_i18n::t!("nav.passkeys").into_owned(),
+                rust_i18n::t!("pages.passkeys").into_owned(),
                 if device.loading {
                     div().child("Reading device…").into_any_element()
                 } else {
@@ -703,8 +707,8 @@ impl Render for PasskeysViewModel {
         if !has_fido {
             let theme = cx.theme();
             return PageView::build(
-                "Passkeys",
-                "Manage your security PIN and the FIDO credentials (passkeys) stored on your device.",
+                rust_i18n::t!("nav.passkeys").into_owned(),
+                rust_i18n::t!("pages.passkeys").into_owned(),
                 self.render_not_supported(theme).into_any_element(),
                 theme,
             )
@@ -724,8 +728,8 @@ impl Render for PasskeysViewModel {
             .size_full()
             .relative()
             .child(PageView::build(
-                "Passkeys",
-                "Manage your security PIN and the FIDO credentials (passkeys) stored on your device.",
+                rust_i18n::t!("nav.passkeys").into_owned(),
+                rust_i18n::t!("pages.passkeys").into_owned(),
                 content.into_any_element(),
                 theme,
             ))

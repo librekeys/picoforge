@@ -13,14 +13,19 @@ use ui::app::ApplicationRoot;
 
 pub mod error;
 mod hal;
+mod language;
+
 pub mod logging;
 mod ui;
+
+rust_i18n::i18n!("locales", fallback = "en");
 
 fn main() {
     logging::logger_init();
     let app = gpui_kit::application().with_assets(ui::assets::Assets);
 
     app.run(move |cx| {
+        language::init(cx);
         gpui_kit::init(cx);
         ui::theme::init(cx);
 

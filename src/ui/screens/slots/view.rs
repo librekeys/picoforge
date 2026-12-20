@@ -37,7 +37,7 @@ impl SlotsViewModel {
         }));
         let test_btn = (info.kind == otp::SlotType::ChallengeResponse).then(|| {
             action_button(SharedString::from(format!("test-{slot}")))
-                .label("Test")
+                .label(rust_i18n::t!("common.test").into_owned())
                 .disabled(self.loading)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_test_dialog(slot, window, cx);
@@ -85,12 +85,12 @@ impl SlotsViewModel {
 
 impl Render for SlotsViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "Slots";
-        const SUBTITLE: &str = "Configurable OTP slots (Yubico OTP protocol).";
+        let title = rust_i18n::t!("nav.slots").into_owned();
+        let subtitle = rust_i18n::t!("pages.slots").into_owned();
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
@@ -110,13 +110,13 @@ impl Render for SlotsViewModel {
         let toolbar = h_flex().gap_2().child(swap_btn).child(refresh_btn);
 
         let slots_card = Card::new()
-            .title("Slots")
+            .title(rust_i18n::t!("nav.slots").into_owned())
             .description(format!("{count} configurable slots"))
             .icon(Icon::default().path("icons/touch-app.svg"))
             .header_right(toolbar)
             .child(setting_rows(cards, theme));
 
         let content = v_flex().gap_6().child(slots_card);
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

@@ -50,7 +50,7 @@ impl AppSidebar {
     fn menu_item(
         &self,
         cx: &mut Context<Self>,
-        label: &'static str,
+        label: impl Into<SharedString>,
         icon_path: &'static str,
         dest: Destination,
     ) -> SidebarMenuItem {
@@ -66,7 +66,7 @@ impl AppSidebar {
     fn menu_item_icon_name(
         &self,
         cx: &mut Context<Self>,
-        label: &'static str,
+        label: impl Into<SharedString>,
         icon: IconName,
         dest: Destination,
     ) -> SidebarMenuItem {
@@ -146,31 +146,33 @@ impl Render for AppSidebar {
             // features, then device-wide system actions (Offboard sits just
             // above About as a bottom-of-list decommission action).
             .child(
-                SidebarGroup::new("Device").child(menu().child(self.menu_item(
-                    cx,
-                    "Home",
-                    "icons/house.svg",
-                    Destination::Home,
-                ))),
+                SidebarGroup::new(rust_i18n::t!("nav.device").into_owned()).child(menu().child(
+                    self.menu_item(
+                        cx,
+                        rust_i18n::t!("nav.home").into_owned(),
+                        "icons/house.svg",
+                        Destination::Home,
+                    ),
+                )),
             )
             .child(
-                SidebarGroup::new("Credentials").child(
+                SidebarGroup::new(rust_i18n::t!("nav.credentials").into_owned()).child(
                     menu()
                         .child(self.menu_item(
                             cx,
-                            "Passkeys",
+                            rust_i18n::t!("nav.passkeys").into_owned(),
                             "icons/key-round.svg",
                             Destination::Passkeys,
                         ))
                         .child(self.menu_item(
                             cx,
-                            "Accounts",
+                            rust_i18n::t!("nav.accounts").into_owned(),
                             "icons/users-round.svg",
                             Destination::Accounts,
                         ))
                         .child(self.menu_item(
                             cx,
-                            "Slots",
+                            rust_i18n::t!("nav.slots").into_owned(),
                             "icons/touch-app.svg",
                             Destination::Slots,
                         ))
@@ -184,48 +186,58 @@ impl Render for AppSidebar {
                 ),
             )
             .child(
-                SidebarGroup::new("Protection").child(
+                SidebarGroup::new(rust_i18n::t!("nav.protection").into_owned()).child(
                     menu()
                         .child(self.menu_item(
                             cx,
-                            "Audit",
+                            rust_i18n::t!("nav.audit").into_owned(),
                             "icons/book-open.svg",
                             Destination::Audit,
                         ))
-                        .child(self.menu_item(cx, "Backup", "icons/save.svg", Destination::Backup))
-                        .child(self.menu_item(cx, "Lock", "icons/lock.svg", Destination::Lock))
                         .child(self.menu_item(
                             cx,
-                            "Attestation",
+                            rust_i18n::t!("nav.backup").into_owned(),
+                            "icons/save.svg",
+                            Destination::Backup,
+                        ))
+                        .child(self.menu_item(
+                            cx,
+                            rust_i18n::t!("nav.lock").into_owned(),
+                            "icons/lock.svg",
+                            Destination::Lock,
+                        ))
+                        .child(self.menu_item(
+                            cx,
+                            rust_i18n::t!("nav.attestation").into_owned(),
                             "icons/building-2.svg",
                             Destination::Attestation,
                         )),
                 ),
             )
             .child(
-                SidebarGroup::new("System").child(
+                SidebarGroup::new(rust_i18n::t!("nav.system").into_owned()).child(
                     menu()
                         .child(self.menu_item(
                             cx,
-                            "Configuration",
+                            rust_i18n::t!("nav.configuration").into_owned(),
                             "icons/settings.svg",
                             Destination::Configuration,
                         ))
                         .child(self.menu_item(
                             cx,
-                            "Security",
+                            rust_i18n::t!("nav.security").into_owned(),
                             "icons/shield-check.svg",
                             Destination::Security,
                         ))
                         .child(self.menu_item(
                             cx,
-                            "Offboard",
+                            rust_i18n::t!("nav.offboard").into_owned(),
                             "icons/trash-2.svg",
                             Destination::Offboard,
                         ))
                         .child(self.menu_item_icon_name(
                             cx,
-                            "About",
+                            rust_i18n::t!("nav.about").into_owned(),
                             IconName::Info,
                             Destination::About,
                         )),
@@ -235,12 +247,26 @@ impl Render for AppSidebar {
         // ── Footer (device status + refresh) ─────────────────────────
         let theme = cx.theme();
         let (status_label, status_bg, status_fg) = match &status_owned {
-            Some(status) if status.method == DeviceMethod::Fido => {
-                ("Online - FIDO", theme.warning, theme.warning_foreground)
-            }
-            Some(_) => ("Online", theme.success, theme.success_foreground),
-            None if error_owned.is_some() => ("Error", theme.danger, theme.danger_foreground),
-            None => ("Offline", theme.muted, theme.muted_foreground),
+            Some(status) if status.method == DeviceMethod::Fido => (
+                rust_i18n::t!("nav.online_fido").into_owned(),
+                theme.warning,
+                theme.warning_foreground,
+            ),
+            Some(_) => (
+                rust_i18n::t!("nav.online").into_owned(),
+                theme.success,
+                theme.success_foreground,
+            ),
+            None if error_owned.is_some() => (
+                rust_i18n::t!("nav.error").into_owned(),
+                theme.danger,
+                theme.danger_foreground,
+            ),
+            None => (
+                rust_i18n::t!("nav.offline").into_owned(),
+                theme.muted,
+                theme.muted_foreground,
+            ),
         };
         let footer = v_flex()
             .w_full()
@@ -259,14 +285,15 @@ impl Render for AppSidebar {
                     .child(
                         (if refreshing {
                             busy_button(
-                                square_button("refresh-btn-collapsed")
-                                    .accessibility_label("Refreshing"),
+                                square_button("refresh-btn-collapsed").accessibility_label(
+                                    rust_i18n::t!("nav.refreshing").into_owned(),
+                                ),
                             )
                         } else {
                             refresh_button("refresh-btn-collapsed")
                         })
                         .primary()
-                        .tooltip("Refresh device data")
+                        .tooltip(rust_i18n::t!("nav.refresh_data").into_owned())
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(SidebarEvent::RefreshDevice);
                         })),
@@ -284,7 +311,7 @@ impl Render for AppSidebar {
                                     .text_size(px(12.))
                                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(muted_foreground)
-                                    .child("Device Status"),
+                                    .child(rust_i18n::t!("nav.status").into_owned()),
                             )
                             .child(
                                 div()
@@ -304,13 +331,14 @@ impl Render for AppSidebar {
                             ),
                     )
                     .child(
-                        labeled_button("refresh-device", "Refresh")
-                            .primary()
-                            .w_full()
-                            .when(refreshing, busy_button)
-                            .on_click(
-                                cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::RefreshDevice)),
-                            ),
+                        labeled_button(
+                            "refresh-device",
+                            rust_i18n::t!("common.refresh").into_owned(),
+                        )
+                        .primary()
+                        .w_full()
+                        .when(refreshing, busy_button)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::RefreshDevice))),
                     )
             });
 

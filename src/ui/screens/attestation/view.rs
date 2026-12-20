@@ -11,12 +11,12 @@ use gpui_kit::*;
 
 impl Render for AttestationViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "Attestation";
-        const SUBTITLE: &str = "Organisation (enterprise) attestation key and chain.";
+        let title = rust_i18n::t!("nav.attestation").into_owned();
+        let subtitle = rust_i18n::t!("pages.attestation").into_owned();
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
@@ -116,6 +116,6 @@ impl Render for AttestationViewModel {
             ));
 
         let content = v_flex().gap_6().child(status_card).child(actions_card);
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

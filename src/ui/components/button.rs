@@ -25,16 +25,21 @@ pub(crate) fn square_button(id: impl Into<ElementId>) -> Button {
 pub(crate) fn icon_button(
     id: impl Into<ElementId>,
     path: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
 ) -> Button {
+    let label = label.into();
     square_button(id)
         .icon(Icon::default().path(path))
-        .accessibility_label(label)
+        .accessibility_label(label.clone())
         .tooltip(label)
 }
 
 pub(crate) fn refresh_button(id: impl Into<ElementId>) -> Button {
-    icon_button(id, "icons/refresh-cw.svg", "Refresh")
+    icon_button(
+        id,
+        "icons/refresh-cw.svg",
+        rust_i18n::t!("common.refresh").into_owned(),
+    )
 }
 
 pub(crate) fn labeled_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {

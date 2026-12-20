@@ -65,17 +65,20 @@ impl OffboardViewModel {
 
     pub(super) fn open_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let serial = self.serial(cx);
-        let confirm =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Type OFFBOARD to confirm"));
+        const TOKEN: &str = "OFFBOARD";
+        let confirm = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("offboard.confirm", token = TOKEN).into_owned())
+        });
         let view = cx.entity().downgrade();
         let submit = {
             let confirm = confirm.clone();
             let serial = serial.clone();
             std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-                if confirm.read(cx).text().to_string().trim() != "OFFBOARD" {
+                if confirm.read(cx).text().to_string().trim() != TOKEN {
                     let _ = view.update(cx, |_, cx| {
                         cx.emit(OffboardEvent::Notification(
-                            "Type OFFBOARD exactly to confirm".into(),
+                            rust_i18n::t!("offboard.confirm", token = TOKEN).into_owned(),
                         ))
                     });
                     return;
@@ -92,26 +95,21 @@ impl OffboardViewModel {
             let btn = submit.clone();
             let serial = serial.clone();
             dialog
-                .title("Offboard Device")
-                .child(format!(
-                    "This ERASES everything on device {serial}: OTP slots, OATH, PIV, OpenPGP, the FIDO seed, passkeys, PINs, and org attestation — then writes a signed wipe receipt. It cannot be undone and needs several touches."
+                .title(rust_i18n::t!("offboard.action").into_owned())
+                .child(rust_i18n::t!("offboard.warning", serial = serial).into_owned())
+                .child(gpui_kit::component::v_flex().gap_2().pb_2().child(
+                    Entry::new(&confirm).label(rust_i18n::t!("common.confirmation").into_owned()),
                 ))
-                .child(
-                    gpui_kit::component::v_flex()
-                        .gap_2()
-                        .pb_2()
-                        .child(Entry::new(&confirm).label("Confirmation")),
-                )
                 .on_ok(|_, _, _| false)
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("go")
                             .danger()
-                            .label("Offboard")
+                            .label(rust_i18n::t!("nav.offboard").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })

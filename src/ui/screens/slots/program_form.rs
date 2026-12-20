@@ -120,7 +120,7 @@ pub(super) fn open(
                 let f = footer_form.clone();
                 response_footer().children(vec![
                     response_button("cancel")
-                        .label("Cancel")
+                        .label(rust_i18n::t!("common.cancel").into_owned())
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                     response_button("program")
                         .primary()
@@ -291,7 +291,7 @@ impl ProgramSlotForm {
                     .child(v_flex().flex_1().child(Entry::new(input)))
                     .child(
                         outlined_button(gen_id)
-                            .label("Generate")
+                            .label(rust_i18n::t!("common.generate").into_owned())
                             .on_click(cx.listener(move |_, _, window, cx| on_gen(window, cx))),
                     ),
             )

@@ -337,7 +337,7 @@ impl PivViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("gen")
                             .primary().when(replacing, |b| b.danger()).label(if replacing { "Regenerate" } else { "Generate" })
@@ -479,11 +479,11 @@ impl PivViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .primary()
-                            .label("Save")
+                            .label(rust_i18n::t!("common.save").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -543,11 +543,11 @@ impl PivViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("del")
                             .danger()
-                            .label("Delete")
+                            .label(rust_i18n::t!("common.delete").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -620,7 +620,11 @@ impl PivViewModel {
                                 .child(field("PIN retries", &pin_tries))
                                 .child(field("PUK retries", &puk_tries)),
                         )
-                        .child(Entry::new(&pin).password().label("Current PIN"))
+                        .child(
+                            Entry::new(&pin)
+                                .password()
+                                .label(rust_i18n::t!("common.current_pin").into_owned()),
+                        )
                         .child(
                             Entry::new(&mgm)
                                 .when(protected, Entry::password)
@@ -632,11 +636,11 @@ impl PivViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .danger()
-                            .label("Apply")
+                            .label(rust_i18n::t!("common.apply").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -747,7 +751,7 @@ impl PivViewModel {
                                 )
                                 .child(
                                     outlined_button("gen-mgm")
-                                        .label("Generate")
+                                        .label(rust_i18n::t!("common.generate").into_owned())
                                         .on_click(move |_, window, cx| gen_key(window, cx)),
                                 ),
                         ),
@@ -757,10 +761,10 @@ impl PivViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
-                            .danger().label("Change")
+                            .danger().label(rust_i18n::t!("common.change").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -928,7 +932,7 @@ impl PivViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .primary().when(replacing, |b| b.danger()).label(if replacing { "Replace" } else { "Import" })
@@ -1017,11 +1021,11 @@ impl PivViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("del")
                             .danger()
-                            .label("Delete")
+                            .label(rust_i18n::t!("common.delete").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -1091,11 +1095,11 @@ impl PivViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("mv")
                             .danger()
-                            .label("Move")
+                            .label(rust_i18n::t!("common.move").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })

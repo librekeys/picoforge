@@ -355,24 +355,24 @@ impl PasskeysViewModel {
                                 .child(label_view.clone())
                                 .child(gpui_kit::component::slider::Slider::new(&slider_handle))
                         )
-                        .child(Entry::new(&current).password().label("Current PIN"))
+                        .child(Entry::new(&current).password().label(rust_i18n::t!("common.current_pin").into_owned()))
                         .child(
                              gpui_kit::component::v_flex()
                                 .gap_2()
                                 .child(Entry::new(&new_pin_value).password().label(format!("New PIN (min {} chars)", current_min)))
                         )
-                        .child(Entry::new(&confirm).password().label("Confirm New PIN")),
+                        .child(Entry::new(&confirm).password().label(rust_i18n::t!("common.confirm_pin").into_owned())),
                 )
                 .on_ok(|_, _, _| false)
                 .footer({
                     let submit_clone = submit_for_btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("update")
                             .danger()
-                            .label("Update")
+                            .label(rust_i18n::t!("common.update").into_owned())
                             .on_click(move |_, window, cx| {
                                 submit_clone(window, cx);
                             }),

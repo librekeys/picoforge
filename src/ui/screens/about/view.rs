@@ -32,114 +32,111 @@ impl Render for AboutViewModel {
             .py(px(3.))
             .font_bold()
             .accessibility_label(format!("Copy version {label}"))
-            .tooltip("Copy Version")
+            .tooltip(rust_i18n::t!("about.copy").into_owned())
             .label(label)
             .on_click(move |_, window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(version.to_owned()));
-                crate::ui::components::toast::show(window, cx, "Version copied");
+                crate::ui::components::toast::show(
+                    window,
+                    cx,
+                    rust_i18n::t!("about.copied").into_owned(),
+                );
             });
         let resource_button = |id: &'static str, label: &'static str| {
             let button = outlined_button(id);
             button.label(label).min_w_24()
         };
         PageView::build(
-            "About",
-            "Information about the application and its development.",
-            div()
-                .w_full()
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(1200.0))
-                        .child(
-                            Card::new().child(
-                                v_flex()
-                                    .items_center()
-                                    .gap_4()
-                                    .py_8()
-                                    .text_center()
+            rust_i18n::t!("nav.about").into_owned(),
+            rust_i18n::t!("about.subtitle").into_owned(),
+            div().w_full().flex().justify_center().child(
+                div().w_full().max_w(px(1200.0)).child(
+                    Card::new().child(
+                        v_flex()
+                            .items_center()
+                            .gap_4()
+                            .py_8()
+                            .text_center()
+                            .child(
+                                img("appIcons/in.suyogtandel.picoforge.svg")
+                                    .w(px(256.0))
+                                    .h(px(256.0)),
+                            )
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_bold()
+                                    .text_color(theme.foreground)
+                                    .child("PicoForge"),
+                            )
+                            .child(version_button)
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .max_w(px(450.0))
+                                    .child(rust_i18n::t!("about.description").into_owned()),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.muted_foreground)
+                                    .gap_1()
+                                    .pt_4()
+                                    .border_t_1()
+                                    .border_color(theme.border)
+                                    .border_t_1()
+                                    .border_color(theme.border)
+                                    .w(px(320.0))
                                     .child(
-                                        img("appIcons/in.suyogtandel.picoforge.svg")
-                                            .w(px(256.0))
-                                            .h(px(256.0)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_2xl()
-                                            .font_bold()
-                                            .text_color(theme.foreground)
-                                            .child("PicoForge"),
-                                    )
-                                    .child(version_button)
-                                    .child(
-                                        div()
-                                            .text_color(theme.muted_foreground)
-                                            .max_w(px(450.0))
+                                        h_flex()
+                                            .justify_between()
+                                            .items_start()
+                                            .child(rust_i18n::t!("about.authors").into_owned())
                                             .child(
-                                                "An open source commissioning tool for RS-Key and pico-fido security keys. Developed with Rust and GPUI.",
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(theme.muted_foreground)
-                                            .gap_1()
-                                            .pt_4()
-                                            .border_t_1()
-                                            .border_color(theme.border)
-                                            .border_t_1()
-                                            .border_color(theme.border)
-                                            .w(px(320.0))
-                                            .child(
-                                                h_flex()
-                                                    .justify_between()
-                                                    .items_start()
-                                                    .child("Code By:")
-                                                    .child(
-                                                        v_flex()
-                                                            .font_medium()
-                                                            .text_color(theme.foreground)
-                                                            .items_end()
-                                                            .child("PicoForge Contributers"),
-                                                    ),
-                                            )
-                                            .child(
-                                                h_flex()
-                                                    .justify_between()
-                                                    .items_center()
-                                                    .pt_2()
-                                                    .mt_2()
-                                                    .child(h_flex().items_center().gap_1().child("Copyright:"))
-                                                    .child(
-                                                        div()
-                                                            .font_medium()
-                                                            .text_color(theme.foreground)
-                                                            .child("©2026 Suyog Tandel"),
-                                                    ),
+                                                v_flex()
+                                                    .font_medium()
+                                                    .text_color(theme.foreground)
+                                                    .items_end()
+                                                    .child("PicoForge Contributers"),
                                             ),
                                     )
                                     .child(
                                         h_flex()
-                                            .gap_4()
-                                            .pt_6()
+                                            .justify_between()
+                                            .items_center()
+                                            .pt_2()
+                                            .mt_2()
+                                            .child(h_flex().items_center().gap_1().child(
+                                                rust_i18n::t!("about.copyright").into_owned(),
+                                            ))
                                             .child(
-                                                resource_button("github_btn", "GitHub").on_click(|_, _, cx| {
-                                                        cx.open_url("https://github.com/librekeys/picoforge")
-                                                    }),
-                                            )
-                                            .child(
-                                                resource_button("wiki_btn", "Wiki").on_click(|_, _, cx| {
-                                                        cx.open_url(
-                                                            "https://github.com/librekeys/picoforge/wiki",
-                                                        )
-                                                    }),
+                                                div()
+                                                    .font_medium()
+                                                    .text_color(theme.foreground)
+                                                    .child("©2026 Suyog Tandel"),
                                             ),
                                     ),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_4()
+                                    .pt_6()
+                                    .child(resource_button("github_btn", "GitHub").on_click(
+                                        |_, _, cx| {
+                                            cx.open_url("https://github.com/librekeys/picoforge")
+                                        },
+                                    ))
+                                    .child(resource_button("wiki_btn", "Wiki").on_click(
+                                        |_, _, cx| {
+                                            cx.open_url(
+                                                "https://github.com/librekeys/picoforge/wiki",
+                                            )
+                                        },
+                                    )),
                             ),
-                        ),
+                    ),
                 ),
+            ),
             theme,
         )
     }

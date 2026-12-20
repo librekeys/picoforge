@@ -54,12 +54,12 @@ impl LockViewModel {
 
 impl Render for LockViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "Lock";
-        const SUBTITLE: &str = "At-rest soft-lock of the FIDO seed.";
+        let title = rust_i18n::t!("nav.lock").into_owned();
+        let subtitle = rust_i18n::t!("pages.lock").into_owned();
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
@@ -167,6 +167,6 @@ impl Render for LockViewModel {
             .children(lock_key_card)
             .child(actions_card);
 
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

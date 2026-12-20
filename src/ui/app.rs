@@ -211,7 +211,11 @@ impl ApplicationRoot {
                     };
                     let current = selected_serial == Some(key.serial.as_str());
                     let label = if current {
-                        format!("{firmware_name} · {} (current)", key.serial)
+                        rust_i18n::t!(
+                            "nav.current",
+                            key = format!("{firmware_name} · {}", key.serial)
+                        )
+                        .into_owned()
                     } else {
                         format!("{firmware_name} · {}", key.serial)
                     };
@@ -238,23 +242,23 @@ impl ApplicationRoot {
             .max_h(px(360.));
             let body = v_flex()
                 .gap_2()
-                .child("PicoForge found more than one supported key. Choose which key to use.")
+                .child(rust_i18n::t!("nav.multiple").into_owned())
                 .child(choices);
 
             let dialog = dialog
-                .title("Choose a security key")
+                .title(rust_i18n::t!("nav.choose").into_owned())
                 .child(body)
                 .overlay_closable(false)
                 .keyboard(false);
             if can_cancel {
                 let app = app.clone();
                 dialog.footer(response_footer().children(vec![
-                        response_button("keep-current-key").label("Cancel").on_click(
-                            move |_, window, cx| {
+                        response_button("keep-current-key")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
+                            .on_click(move |_, window, cx| {
                                 app.update(cx, |this, _| this.device_picker_open = false);
                                 window.close_dialog(cx);
-                            },
-                        ),
+                            }),
                     ]))
             } else {
                 dialog
@@ -273,7 +277,7 @@ impl Render for ApplicationRoot {
         let device_switcher = if connected_key_count > 1 {
             action_button("switch-security-key")
                 .disabled(self.models.device.read(cx).loading)
-                .label(format!("{connected_key_count} security keys"))
+                .label(rust_i18n::t!("nav.count", count = connected_key_count).into_owned())
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_device_picker(window, cx);
                 }))
@@ -286,18 +290,26 @@ impl Render for ApplicationRoot {
             let collapsed = self.sidebar.read(cx).collapsed();
             let toggle = div().when(window.bounds().size.width > px(800.), |slot| {
                 let (path, label) = if collapsed {
-                    ("icons/panel-left-open.svg", "Show Sidebar")
+                    (
+                        "icons/panel-left-open.svg",
+                        rust_i18n::t!("nav.show").into_owned(),
+                    )
                 } else {
-                    ("icons/panel-left-close.svg", "Hide Sidebar")
+                    (
+                        "icons/panel-left-close.svg",
+                        rust_i18n::t!("nav.hide").into_owned(),
+                    )
                 };
                 use gpui_kit::component::button::ButtonVariants;
                 slot.child(
-                    crate::ui::components::button::icon_button("sidebar-toggle-btn", path, label)
-                        .ghost()
-                        .tooltip_with_action(label, &ToggleSidebar, None)
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(ToggleSidebar), cx)
-                        }),
+                    crate::ui::components::button::icon_button(
+                        "sidebar-toggle-btn",
+                        path,
+                        label.clone(),
+                    )
+                    .ghost()
+                    .tooltip_with_action(label, &ToggleSidebar, None)
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSidebar), cx)),
                 )
             });
             window_header(toggle, device_switcher, window, cx)

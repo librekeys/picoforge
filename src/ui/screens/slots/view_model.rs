@@ -175,11 +175,11 @@ impl SlotsViewModel {
                     let submit = submit_btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("swap")
                             .primary()
-                            .label("Swap")
+                            .label(rust_i18n::t!("common.swap").into_owned())
                             .on_click(move |_, window, cx| submit(window, cx)),
                     ])
                 })
@@ -248,11 +248,11 @@ impl SlotsViewModel {
                     let submit = submit_btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("delete")
                             .danger()
-                            .label("Delete")
+                            .label(rust_i18n::t!("common.delete").into_owned())
                             .on_click(move |_, window, cx| submit(window, cx)),
                     ])
                 })
@@ -373,11 +373,11 @@ impl SlotsViewModel {
                     let submit = submit_btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("run")
                             .primary()
-                            .label("Run")
+                            .label(rust_i18n::t!("common.run").into_owned())
                             .on_click(move |_, window, cx| submit(window, cx)),
                     ])
                 })

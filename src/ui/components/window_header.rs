@@ -62,6 +62,7 @@ pub(crate) fn window_header(
                 .child(toggle)
                 .child(div().flex_1())
                 .child(switcher)
+                .child(crate::language::picker())
                 .when(
                     show_controls && layout.right.iter().any(Option::is_some),
                     |row| row.child(window_buttons(layout.right, window, cx)),

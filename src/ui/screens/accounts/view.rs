@@ -120,7 +120,7 @@ impl AccountsViewModel {
                 .items_center()
                 .child(
                     outlined_button(SharedString::from(format!("calc-{id}")))
-                        .label("Generate")
+                        .label(rust_i18n::t!("common.generate").into_owned())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.calculate(id.clone(), period, cx);
                         })),
@@ -155,20 +155,20 @@ impl AccountsViewModel {
 
 impl Render for AccountsViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "Accounts";
-        const SUBTITLE: &str = "One-time password accounts (OATH).";
+        let title = rust_i18n::t!("nav.accounts").into_owned();
+        let subtitle = rust_i18n::t!("pages.accounts").into_owned();
 
         let device = self.device.read(cx);
         if (device.loading && device.status.is_none())
             || (self.loading && !self.loaded && !self.needs_password)
         {
-            return PageView::build(TITLE, SUBTITLE, "Reading accounts…", cx.theme())
+            return PageView::build(title, subtitle, "Reading accounts…", cx.theme())
                 .into_any_element();
         }
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
@@ -178,7 +178,7 @@ impl Render for AccountsViewModel {
                 .on_click(cx.listener(|this, _, window, cx| this.open_unlock_dialog(window, cx)));
             let theme = cx.theme();
             let card = Card::new()
-                .title("Accounts")
+                .title(rust_i18n::t!("nav.accounts").into_owned())
                 .description("Password-protected")
                 .icon(Icon::default().path("icons/key.svg"))
                 .child(
@@ -200,7 +200,7 @@ impl Render for AccountsViewModel {
                         )
                         .child(unlock),
                 );
-            return PageView::build(TITLE, SUBTITLE, card, theme).into_any_element();
+            return PageView::build(title, subtitle, card, theme).into_any_element();
         }
 
         // Build rows first (mutable cx), then the chrome.
@@ -265,7 +265,7 @@ impl Render for AccountsViewModel {
         };
 
         let accounts_card = Card::new()
-            .title("Accounts")
+            .title(rust_i18n::t!("nav.accounts").into_owned())
             .description(format!("{} stored", accounts.len()))
             .icon(Icon::default().path("icons/users-round.svg"))
             .header_right(toolbar)
@@ -290,6 +290,6 @@ impl Render for AccountsViewModel {
             );
 
         let content = v_flex().gap_6().child(accounts_card).child(reset_card);
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

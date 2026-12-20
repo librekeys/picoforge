@@ -15,21 +15,20 @@ pub enum AppletGate {
 
 impl AppletGate {
     /// Heading + body copy for the empty state, or `None` when [`Self::Ready`].
-    pub fn message(&self) -> Option<(&'static str, String)> {
+    pub fn message(&self) -> Option<(String, String)> {
         match self {
             Self::Ready => None,
             Self::CcidOff => Some((
-                "Smart-card interface off",
-                "Enable the CCID interface in Configuration → Hardware Endpoints, then reconnect the device."
-                    .into(),
+                rust_i18n::t!("gate.ccid").into_owned(),
+                rust_i18n::t!("gate.enable").into_owned(),
             )),
             Self::Disabled(name) => Some((
-                "Applet disabled",
-                format!("{name} is turned off. Enable it in Configuration → USB Applications."),
+                rust_i18n::t!("gate.disabled").into_owned(),
+                rust_i18n::t!("gate.app", name = name).into_owned(),
             )),
             Self::Unsupported => Some((
-                "Not available",
-                "This firmware does not expose this applet.".into(),
+                rust_i18n::t!("gate.unavailable").into_owned(),
+                rust_i18n::t!("gate.unsupported").into_owned(),
             )),
         }
     }

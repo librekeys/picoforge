@@ -83,8 +83,8 @@ impl Render for SecurityViewModel {
                 ),
             );
         PageView::preferences(
-            "Secure Boot",
-            "Permanently lock this device to the current firmware vendor.",
+            rust_i18n::t!("home.secure").into_owned(),
+            rust_i18n::t!("pages.security").into_owned(),
             content,
             theme,
         )

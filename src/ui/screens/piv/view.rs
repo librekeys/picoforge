@@ -121,12 +121,12 @@ impl PivViewModel {
 
 impl Render for PivViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "PIV";
-        const SUBTITLE: &str = "Smart-card certificates and keys (PIV).";
+        let title = "PIV";
+        let subtitle = rust_i18n::t!("pages.piv").into_owned();
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
@@ -144,8 +144,10 @@ impl Render for PivViewModel {
         let refresh_btn = refresh_button("piv-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let change_pin_btn = labeled_button("piv-change-pin", "Change PIN")
-            .on_click(cx.listener(|this, _, window, cx| this.open_change_pin(false, window, cx)));
+        let change_pin_btn =
+            labeled_button("piv-change-pin", rust_i18n::t!("pin.change").into_owned()).on_click(
+                cx.listener(|this, _, window, cx| this.open_change_pin(false, window, cx)),
+            );
         let change_puk_btn = labeled_button("piv-change-puk", "Change PUK")
             .on_click(cx.listener(|this, _, window, cx| this.open_change_pin(true, window, cx)));
         let unblock_btn = labeled_button("piv-unblock", "Unblock PIN")
@@ -282,6 +284,6 @@ impl Render for PivViewModel {
             .child(mgm_card)
             .child(reset_card);
 
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

@@ -246,6 +246,7 @@ fn adwaita_modes_and_pin_dialogs() {
     gpui_kit::platform::headless()
         .with_assets(super::assets::Assets)
         .run(|cx| {
+            crate::language::init(cx);
             gpui_kit::init(cx);
             super::theme::init(cx);
             let opening = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {

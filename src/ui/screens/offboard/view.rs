@@ -49,7 +49,7 @@ impl OffboardViewModel {
         };
 
         let save_btn = outlined_button("off-save")
-            .label("Save receipt (JSON)")
+            .label(rust_i18n::t!("offboard.save").into_owned())
             .on_click(cx.listener(|this, _, window, cx| this.save_receipt(window, cx)));
 
         let mut col = v_flex()
@@ -93,12 +93,12 @@ impl OffboardViewModel {
 
 impl Render for OffboardViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "Offboard";
-        const SUBTITLE: &str = "Guided full-device wipe with a signed receipt.";
+        let title = rust_i18n::t!("nav.offboard").into_owned();
+        let subtitle = rust_i18n::t!("pages.offboard").into_owned();
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
@@ -106,7 +106,7 @@ impl Render for OffboardViewModel {
         let report_card = self.report.as_ref().map(|_| self.report_card(cx));
 
         let offboard_btn = action_button("off-run")
-            .label("Offboard device")
+            .label(rust_i18n::t!("offboard.action").into_owned())
             .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_confirm(window, cx)));
@@ -114,8 +114,8 @@ impl Render for OffboardViewModel {
         let theme = cx.theme();
 
         let warn_card = Card::new()
-            .title("Decommission")
-            .description("Wipe every applet and finish with a cryptographic receipt")
+            .title(rust_i18n::t!("offboard.title").into_owned())
+            .description(rust_i18n::t!("offboard.subtitle").into_owned())
             .icon(Icon::default().path("icons/trash-2.svg"))
             .child(
                 v_flex()
@@ -127,21 +127,31 @@ impl Render for OffboardViewModel {
                             .bg(theme.warning)
                             .text_color(theme.warning_foreground)
                             .text_sm()
-                            .child("Erases OTP, OATH, PIV, OpenPGP, the FIDO seed, passkeys, PINs, and org attestation. Irreversible. Needs the CCID interface and several touches."),
+                            .child(rust_i18n::t!("offboard.summary").into_owned()),
                     )
                     .child(
                         setting_row(theme)
                             .child(
                                 v_flex()
                                     .gap_0p5()
-                                    .child(div().font_medium().child(format!("Offboard {serial}")))
-                                    .child(div().text_sm().text_color(theme.muted_foreground).child("Wipe all applets, then sign a receipt")),
+                                    .child(
+                                        div().font_medium().child(
+                                            rust_i18n::t!("offboard.device", serial = serial)
+                                                .into_owned(),
+                                        ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(theme.muted_foreground)
+                                            .child(rust_i18n::t!("offboard.sign").into_owned()),
+                                    ),
                             )
                             .child(offboard_btn),
                     ),
             );
 
         let content = v_flex().gap_6().child(warn_card).children(report_card);
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

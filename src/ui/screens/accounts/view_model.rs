@@ -514,8 +514,13 @@ impl AccountsViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(Entry::new(&issuer).label("Issuer"))
-                        .child(Entry::new(&account).label("Account"))
+                        .child(
+                            Entry::new(&issuer).label(rust_i18n::t!("common.issuer").into_owned()),
+                        )
+                        .child(
+                            Entry::new(&account)
+                                .label(rust_i18n::t!("common.account").into_owned()),
+                        )
                         .child(Entry::new(&secret).label("Secret"))
                         .child(
                             gpui_kit::component::h_flex()
@@ -539,11 +544,11 @@ impl AccountsViewModel {
                     let submit = submit_btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("add")
                             .primary()
-                            .label("Add")
+                            .label(rust_i18n::t!("common.add").into_owned())
                             .on_click(move |_, window, cx| submit(window, cx)),
                     ])
                 })
@@ -702,8 +707,13 @@ impl AccountsViewModel {
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(Entry::new(&issuer).label("Issuer"))
-                        .child(Entry::new(&account).label("Account")),
+                        .child(
+                            Entry::new(&issuer).label(rust_i18n::t!("common.issuer").into_owned()),
+                        )
+                        .child(
+                            Entry::new(&account)
+                                .label(rust_i18n::t!("common.account").into_owned()),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
@@ -713,11 +723,11 @@ impl AccountsViewModel {
                     let submit = submit_btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("rename")
                             .primary()
-                            .label("Rename")
+                            .label(rust_i18n::t!("common.rename").into_owned())
                             .on_click(move |_, window, cx| submit(window, cx)),
                     ])
                 })
