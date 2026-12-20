@@ -7,8 +7,7 @@
   <name>PicoForge</name>
   <summary>Security keys configuration tool</summary>
   <description>
-    <p
-    >PicoForge is a desktop application for configuring and managing pico-fido and LibreKeys security keys. Built with Rust and GPUI, it provides an intuitive interface for reading device information, configuring USB identifiers, adjusting LED settings, managing security features, and monitoring stored credentials.</p>
+    <p>A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware.</p>
   </description>
 
   <developer id="in.suyogtandel">
@@ -43,22 +42,36 @@
   <screenshots>
     <screenshot type="default">
       <image
-      >https://raw.githubusercontent.com/librekeys/picoforge/refs/tags/v0.7.1/data/screenshots/screenshot-1.webp</image>
+      >https://raw.githubusercontent.com/librekeys/picoforge/refs/tags/v0.11.0/data/screenshots/screenshot-1.webp</image>
       <caption>Main Interface</caption>
     </screenshot>
     <screenshot>
       <image
-      >https://raw.githubusercontent.com/librekeys/picoforge/refs/tags/v0.7.1/data/screenshots/screenshot-2.webp</image>
+      >https://raw.githubusercontent.com/librekeys/picoforge/refs/tags/v0.11.0/data/screenshots/screenshot-2.webp</image>
       <caption>PassKeys Management</caption>
     </screenshot>
     <screenshot>
       <image
-      >https://raw.githubusercontent.com/librekeys/picoforge/refs/tags/v0.7.1/data/screenshots/screenshot-3.webp</image>
+      >https://raw.githubusercontent.com/librekeys/picoforge/refs/tags/v0.11.0/data/screenshots/screenshot-3.webp</image>
       <caption>Configuration Interface</caption>
     </screenshot>
   </screenshots>
 
   <releases>
+    <release version="0.11.0" date="2026-12-20">
+        <url type="details">https://github.com/librekeys/picoforge/releases/tag/v0.11.0</url>
+        <description translate="no">
+        <p>Release 0.11.0</p>
+        <ul>
+            <li>Redesign the interface with Adwaita styling, overlay scrollbars and clearer notifications.</li>
+            <li>Keep the interface responsive while communicating with security keys.</li>
+            <li>Prompt users to set up a FIDO PIN when a protected action requires one.</li>
+            <li>Improve the contrast of stored passkeys and their details in dark mode.</li>
+            <li>Improve confirmations for destructive actions and keep dialogs usable when zoomed in.</li>
+            <li>Retry failed RS-Key audit log reads over HID when CCID communication fails.</li>
+        </ul>
+        </description>
+    </release>
     <release version="0.10.2" date="2026-12-15">
         <url type="details">https://github.com/librekeys/picoforge/releases/tag/v0.10.2</url>
         <description translate="no">
