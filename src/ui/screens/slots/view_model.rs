@@ -38,7 +38,7 @@ fn current_acc(
         None => {
             let _ = view.update(cx, |_, cx| {
                 cx.emit(SlotsEvent::Notification(
-                    "Access code must be empty or up to 12 hex chars (6 bytes)".into(),
+                    tr!("slots.access_code_must_be_empty_or").into(),
                 ));
             });
             None
@@ -129,7 +129,13 @@ impl SlotsViewModel {
             }
             Err(e) => {
                 log::warn!("OTP status read failed: {e}");
-                cx.emit(SlotsEvent::Notification(format!("Slots: {e}")));
+                cx.emit(SlotsEvent::Notification(
+                    rust_i18n::t!(
+                        "slots.slots_e",
+                        e = crate::language::diagnostic(&e.to_string())
+                    )
+                    .into_owned(),
+                ));
             }
         }
         cx.notify();
@@ -142,7 +148,7 @@ impl SlotsViewModel {
     pub(super) fn open_swap_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let acc_input = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Access code (hex, if a slot is protected)")
+                .placeholder(tr!("slots.access_code_hex_if_a_slot"))
         });
         let view = cx.entity().downgrade();
         let submit = {
@@ -162,10 +168,10 @@ impl SlotsViewModel {
             let submit_ok = submit.clone();
             let submit_btn = submit.clone();
             dialog
-                .title("Swap Slots")
-                .child("Swap the contents of slot 1 and slot 2?")
+                .title(tr!("slots.swap_slots"))
+                .child(tr!("slots.swap_the_contents_of_slot_1"))
                 .child(gpui_kit::component::v_flex().gap_2().pb_2().child(
-                    Entry::new(&acc_input).label("Access code (hex, leave empty if unprotected)"),
+                    Entry::new(&acc_input).label(tr!("slots.access_code_hex_leave_empty_if")),
                 ))
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
@@ -195,7 +201,7 @@ impl SlotsViewModel {
         self.run_op(
             cx,
             move |_| DeviceRepo::otp_swap_blocking(acc),
-            "Slots swapped.",
+            tr!("slots.slots_swapped"),
             move |cx, msg, ok| {
                 let _ = status.update(cx, |d, cx| {
                     if ok {
@@ -216,7 +222,7 @@ impl SlotsViewModel {
     ) {
         let acc_input = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Access code (hex, if the slot is protected)")
+                .placeholder(tr!("slots.access_code_hex_if_the_slot"))
         });
         let view = cx.entity().downgrade();
         let submit = {
@@ -236,12 +242,13 @@ impl SlotsViewModel {
 
             let submit_btn = submit.clone();
             dialog
-                .title(format!("Delete Slot {slot}"))
-                .child(format!(
-                    "Erase the configuration in slot {slot}? This cannot be undone."
-                ))
+                .title(rust_i18n::t!("slots.delete_slot_slot", slot = slot).into_owned())
+                .child(
+                    rust_i18n::t!("slots.erase_the_configuration_in_slot_slot", slot = slot)
+                        .into_owned(),
+                )
                 .child(gpui_kit::component::v_flex().gap_2().pb_2().child(
-                    Entry::new(&acc_input).label("Access code (hex, leave empty if unprotected)"),
+                    Entry::new(&acc_input).label(tr!("slots.access_code_hex_leave_empty_if")),
                 ))
                 .on_ok(|_, _, _| false)
                 .footer({
@@ -269,7 +276,7 @@ impl SlotsViewModel {
         self.run_op(
             cx,
             move |_| DeviceRepo::otp_delete_blocking(slot, acc),
-            "Slot deleted.",
+            tr!("slots.slot_deleted"),
             move |cx, msg, ok| {
                 let _ = status.update(cx, |d, cx| {
                     if ok {
@@ -329,7 +336,8 @@ impl SlotsViewModel {
         cx: &mut Context<Self>,
     ) {
         let challenge = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx).placeholder("Challenge (hex)")
+            gpui_kit::component::input::InputState::new(window, cx)
+                .placeholder(tr!("slots.challenge_hex"))
         });
         let view = cx.entity().downgrade();
         let submit = {
@@ -341,7 +349,7 @@ impl SlotsViewModel {
                     _ => {
                         let _ = view.update(cx, |_, cx| {
                             cx.emit(SlotsEvent::Notification(
-                                "Enter a valid hex challenge".into(),
+                                tr!("slots.enter_a_valid_hex_challenge").into(),
                             ));
                         });
                         return;
@@ -357,13 +365,13 @@ impl SlotsViewModel {
             let submit_ok = submit.clone();
             let submit_btn = submit.clone();
             dialog
-                .title(format!("Test Slot {slot}"))
-                .child("Send a challenge; the slot answers with its HMAC-SHA1 response.")
+                .title(rust_i18n::t!("slots.test_slot_slot", slot = slot).into_owned())
+                .child(tr!("slots.send_a_challenge_the_slot_answers"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_2()
                         .pb_2()
-                        .child(Entry::new(&challenge).label("Challenge (hex)")),
+                        .child(Entry::new(&challenge).label(tr!("slots.challenge_hex"))),
                 )
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
@@ -406,7 +414,11 @@ impl SlotsViewModel {
                 match res {
                     Ok(resp) => {
                         let _ = status.update(cx, |d, cx| {
-                            d.set_success(format!("Response: {}", hex::encode(resp)), cx)
+                            d.set_success(
+                                rust_i18n::t!("slots.response", value = hex::encode(resp))
+                                    .into_owned(),
+                                cx,
+                            )
                         });
                     }
                     Err(e) => {

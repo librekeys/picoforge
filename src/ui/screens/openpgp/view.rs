@@ -39,14 +39,27 @@ impl OpenPgpViewModel {
         let d = self.loading;
         let has_fp = k.fingerprint.chars().any(|c| c != '0');
         let status = if k.present {
-            format!("{} · touch {}", k.algo, if k.touch { "on" } else { "off" })
+            rust_i18n::t!(
+                "labels.touch_detail",
+                algorithm = crate::language::device_label(&k.algo),
+                touch = if k.touch {
+                    tr!("labels.on")
+                } else {
+                    tr!("labels.off")
+                }
+            )
+            .into_owned()
         } else {
-            "Empty".to_string()
+            tr!("openpgp.empty").to_string()
         };
 
         let mut col = v_flex()
             .gap_0p5()
-            .child(div().font_medium().child(slot.label()))
+            .child(
+                div()
+                    .font_medium()
+                    .child(crate::language::device_label(slot.label())),
+            )
             .child(
                 div()
                     .text_sm()
@@ -78,7 +91,11 @@ impl OpenPgpViewModel {
                     .child(
                         labeled_button(
                             format!("gen-{}", slot.label()),
-                            if k.present { "Regenerate" } else { "Generate" },
+                            if k.present {
+                                tr!("openpgp.regenerate")
+                            } else {
+                                tr!("common.generate")
+                            },
                         )
                         .when(k.present, |b| b.danger())
                         .disabled(d)
@@ -89,11 +106,16 @@ impl OpenPgpViewModel {
                         )),
                     )
                     .child(
-                        labeled_button(format!("touch-{}", slot.label()), "Touch policy")
-                            .disabled(d)
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        labeled_button(
+                            format!("touch-{}", slot.label()),
+                            tr!("openpgp.touch_policy"),
+                        )
+                        .disabled(d)
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
                                 this.open_touch(slot, window, cx);
-                            })),
+                            },
+                        )),
                     ),
             )
             .into_any_element()
@@ -123,20 +145,20 @@ impl Render for OpenPgpViewModel {
         let refresh_btn = refresh_button("pgp-refresh")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let change_user_btn = labeled_button("pgp-change-user", "Change User PIN")
+        let change_user_btn = labeled_button("pgp-change-user", tr!("openpgp.change_user_pin"))
             .on_click(cx.listener(|this, _, window, cx| this.open_change_user_pin(window, cx)));
-        let change_admin_btn = labeled_button("pgp-change-admin", "Change Admin PIN")
+        let change_admin_btn = labeled_button("pgp-change-admin", tr!("openpgp.change_admin_pin"))
             .on_click(cx.listener(|this, _, window, cx| this.open_change_admin_pin(window, cx)));
-        let unblock_code_btn = labeled_button("pgp-unblock-code", "Reset code")
+        let unblock_code_btn = labeled_button("pgp-unblock-code", tr!("openpgp.reset_code"))
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_with_code(window, cx)));
-        let unblock_admin_btn = labeled_button("pgp-unblock-admin", "Admin PIN")
+        let unblock_admin_btn = labeled_button("pgp-unblock-admin", tr!("openpgp.admin_pin"))
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_with_admin(window, cx)));
-        let reset_code_btn = labeled_button("pgp-set-rc", "Set reset code")
+        let reset_code_btn = labeled_button("pgp-set-rc", tr!("openpgp.set_reset_code"))
             .on_click(cx.listener(|this, _, window, cx| this.open_set_reset_code(window, cx)));
-        let cardholder_btn = labeled_button("pgp-cardholder", "Edit")
+        let cardholder_btn = labeled_button("pgp-cardholder", tr!("openpgp.edit"))
             .on_click(cx.listener(|this, _, window, cx| this.open_cardholder(window, cx)));
         let reset_btn = action_button("pgp-reset")
-            .label("Reset OpenPGP applet")
+            .label(tr!("openpgp.reset_openpgp_applet"))
             .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_reset_dialog(window, cx)));
@@ -161,16 +183,16 @@ impl Render for OpenPgpViewModel {
                         .grid_cols(2)
                         .gap_4()
                         .child(kv(
-                            "Version",
+                            tr!("openpgp.version"),
                             format!("{}.{}.{}", i.version[0], i.version[1], i.version[2]),
                             theme,
                         ))
-                        .child(kv("Serial", serial, theme))
-                        .child(kv("Name", field(&i.name), theme))
-                        .child(kv("Login", field(&i.login), theme))
+                        .child(kv(tr!("openpgp.serial"), serial, theme))
+                        .child(kv(tr!("common.name"), field(&i.name), theme))
+                        .child(kv(tr!("openpgp.login"), field(&i.login), theme))
                         .child(kv("URL", field(&i.url), theme))
                         .child(kv(
-                            "PIN tries (user / reset / admin)",
+                            tr!("openpgp.pin_tries_user_reset_admin"),
                             format!("{} / {} / {}", i.pw1_retries, i.rc_retries, i.pw3_retries),
                             theme,
                         ))
@@ -179,56 +201,56 @@ impl Render for OpenPgpViewModel {
                 None => div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("Reading card…")
+                    .child(tr!("openpgp.reading_card"))
                     .into_any_element(),
             };
             Card::new()
-                .title("Card information")
-                .description("OpenPGP card status")
+                .title(tr!("openpgp.card_information"))
+                .description(tr!("openpgp.openpgp_card_status"))
                 .icon(Icon::default().path("icons/cpu.svg"))
                 .header_right(refresh_btn)
                 .child(body)
         };
 
         let keys_card = Card::new()
-            .title("Keys")
-            .description("Signature / Encryption / Authentication slots")
+            .title(tr!("openpgp.keys"))
+            .description(tr!("openpgp.signature_encryption_authentication_slots"))
             .icon(Icon::default().path("icons/key.svg"))
             .child(setting_rows(key_rows, theme));
 
         let pin_card = Card::new()
-            .title("PINs")
-            .description("User PIN (PW1) and admin PIN (PW3)")
+            .title(tr!("openpgp.pins"))
+            .description(tr!("openpgp.user_pin_pw1_and_admin_pin"))
             .icon(Icon::default().path("icons/lock.svg"))
             .child(setting_rows(
                 [
                     action_row(
-                        "User PIN",
-                        "Change the user PIN (PW1)",
+                        tr!("openpgp.user_pin"),
+                        tr!("openpgp.change_the_user_pin_pw1"),
                         change_user_btn,
                         theme,
                     ),
                     action_row(
-                        "Admin PIN",
-                        "Change the admin PIN (PW3)",
+                        tr!("openpgp.admin_pin"),
+                        tr!("openpgp.change_the_admin_pin_pw3"),
                         change_admin_btn,
                         theme,
                     ),
                     action_row(
-                        "Unblock user PIN",
-                        "Reset a blocked user PIN with the reset code",
+                        tr!("openpgp.unblock_user_pin"),
+                        tr!("openpgp.reset_a_blocked_user_pin_with"),
                         unblock_code_btn,
                         theme,
                     ),
                     action_row(
-                        "Unblock via admin",
-                        "Reset a blocked user PIN with the admin PIN",
+                        tr!("openpgp.unblock_via_admin"),
+                        tr!("openpgp.reset_a_blocked_user_pin_with_detail"),
                         unblock_admin_btn,
                         theme,
                     ),
                     action_row(
-                        "Reset code",
-                        "Set or clear the reset code (needs the admin PIN)",
+                        tr!("openpgp.reset_code"),
+                        tr!("openpgp.set_or_clear_the_reset_code"),
                         reset_code_btn,
                         theme,
                     ),
@@ -237,23 +259,23 @@ impl Render for OpenPgpViewModel {
             ));
 
         let cardholder_card = Card::new()
-            .title("Cardholder")
-            .description("Name, login, and URL stored on the card")
+            .title(tr!("openpgp.cardholder"))
+            .description(tr!("openpgp.name_login_and_url_stored_on"))
             .icon(Icon::default().path("icons/user.svg"))
             .child(action_row(
-                "Cardholder details",
-                "Edit the cardholder name, login, and URL",
+                tr!("openpgp.cardholder_details"),
+                tr!("openpgp.edit_the_cardholder_name_login_and"),
                 cardholder_btn,
                 theme,
             ));
 
         let reset_card = Card::new()
-            .title("Reset")
-            .description("Erase all OpenPGP keys and data")
+            .title(tr!("accounts.reset"))
+            .description(tr!("openpgp.erase_all_openpgp_keys_and_data"))
             .icon(Icon::default().path("icons/trash.svg"))
             .child(action_row(
-                "Factory reset OpenPGP",
-                "Blocks both PINs then wipes everything. Cannot be undone.",
+                tr!("openpgp.factory_reset_openpgp"),
+                tr!("openpgp.blocks_both_pins_then_wipes_everything"),
                 reset_btn,
                 theme,
             ));

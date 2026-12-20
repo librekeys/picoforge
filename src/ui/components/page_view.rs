@@ -112,7 +112,7 @@ pub(crate) fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElem
 pub(crate) fn no_device(theme: &Theme) -> Div {
     status_page(
         "icons/key-round.svg",
-        &rust_i18n::t!("common.empty").into_owned(),
+        tr!("common.empty"),
         rust_i18n::t!("common.connect").into_owned(),
         theme,
     )

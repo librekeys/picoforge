@@ -1166,16 +1166,20 @@ impl Render for StatusContent {
                 .items_center()
                 .child(msg.clone())
                 .child(busy_button(
-                    action_button("loading").primary().label("Applying..."),
+                    action_button("loading")
+                        .primary()
+                        .label(tr!("shell.applying")),
                 ))
                 .into_any_element(),
 
             _ => v_flex()
                 .gap_4()
                 .items_center()
-                .child("Applying configuration...")
+                .child(tr!("shell.applying_configuration"))
                 .child(busy_button(
-                    action_button("loading").primary().label("Applying..."),
+                    action_button("loading")
+                        .primary()
+                        .label(tr!("shell.applying")),
                 ))
                 .into_any_element(),
         }
@@ -1208,30 +1212,24 @@ pub fn open_status_dialog(
 }
 
 fn render_error_message(msg: String, link_color: Hsla) -> impl IntoElement {
-    let troubleshooting_phrase = "troubleshooting guide";
     let url = "https://github.com/librekeys/picoforge/wiki/Troubleshooting#1-my-key-is-not-detected-by-picoforge-or-picoforge-displays-a-device-status-of-online---fido-and-there-are-some-settings-that-i-cannot-configure";
 
-    if msg.contains(troubleshooting_phrase) {
+    if msg == tr!("shell.the_device_firmware_does_not_support") {
         v_flex()
-            .child("The device firmware does not support being configured in fido only communication mode.")
+            .child(tr!("shell.the_device_firmware_does_not_support"))
             .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .child("Have a look at the")
-                    .child(
-                        div()
-                            .text_color(link_color)
-                            .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                cx.open_url(url);
-                            })
-                            .child(troubleshooting_phrase.to_string()),
-                    )
-                    .child("to fix this"),
+                h_flex().flex_wrap().gap_1().child(
+                    div()
+                        .text_color(link_color)
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            cx.open_url(url);
+                        })
+                        .child(tr!("shell.troubleshooting_guide")),
+                ),
             )
     } else {
-        div().child(msg)
+        div().child(crate::language::diagnostic(&msg))
     }
 }
 

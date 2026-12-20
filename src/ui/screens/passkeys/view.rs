@@ -65,27 +65,26 @@ impl PasskeysViewModel {
                 Ok(Ok(Some(path))) => match std::fs::write(&path, pem.as_bytes()) {
                     Ok(_) => {
                         let _ = entity.update(cx, |_, cx| {
-                            cx.emit(PasskeysEvent::Notification(format!(
-                                "CSR saved to {}",
-                                path.display()
-                            )));
+                            cx.emit(PasskeysEvent::Notification(
+                                rust_i18n::t!("passkeys.csr_saved_to", value = path.display())
+                                    .into_owned(),
+                            ));
                         });
                     }
                     Err(e) => {
                         let _ = entity.update(cx, |_, cx| {
-                            cx.emit(PasskeysEvent::Notification(format!(
-                                "Failed to save CSR: {}",
-                                e
-                            )));
+                            cx.emit(PasskeysEvent::Notification(
+                                rust_i18n::t!("passkeys.failed_to_save_csr", value = e)
+                                    .into_owned(),
+                            ));
                         });
                     }
                 },
                 Ok(Err(e)) => {
                     let _ = entity.update(cx, |_, cx| {
-                        cx.emit(PasskeysEvent::Notification(format!(
-                            "Save dialog error: {}",
-                            e
-                        )));
+                        cx.emit(PasskeysEvent::Notification(
+                            rust_i18n::t!("passkeys.save_dialog_error", value = e).into_owned(),
+                        ));
                     });
                 }
                 _ => {}
@@ -109,105 +108,127 @@ impl PasskeysViewModel {
         });
 
         let enable_row = setting_row(theme)
-            .child(div().font_medium().child("Enable enterprise attestation"))
             .child(
-                setting_switch("enable-ea-switch", "Enable Enterprise Attestation")
-                    .checked(enterprise_attestation_set)
-                    .disabled(enterprise_attestation_set)
-                    .on_click(enable_ea_listener),
+                div()
+                    .font_medium()
+                    .child(tr!("passkeys.enable_enterprise_attestation")),
+            )
+            .child(
+                setting_switch(
+                    "enable-ea-switch",
+                    tr!("passkeys.enable_enterprise_attestation_detail"),
+                )
+                .checked(enterprise_attestation_set)
+                .disabled(enterprise_attestation_set)
+                .on_click(enable_ea_listener),
             );
 
-        let csr_row = div()
-            .child(
-                setting_row(theme)
-                    .border_0()
-                    .child(
-                        v_flex()
-                            .child(div().font_medium().child("Certificate Signing Request"))
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                                if csr_ready {
-                                    "CSR retrieved"
-                                } else {
-                                    "Get a CSR for enterprise attestation enrollment"
-                                },
-                            )),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .when(csr_ready, |el| {
-                                el.child(
+        let csr_row =
+            div()
+                .child(
+                    setting_row(theme)
+                        .border_0()
+                        .child(
+                            v_flex()
+                                .child(
+                                    div()
+                                        .font_medium()
+                                        .child(tr!("passkeys.certificate_signing_request")),
+                                )
+                                .child(div().text_sm().text_color(theme.muted_foreground).child(
+                                    if csr_ready {
+                                        tr!("passkeys.csr_retrieved")
+                                    } else {
+                                        tr!("passkeys.get_a_csr_for_enterprise_attestation")
+                                    },
+                                )),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .when(csr_ready, |el| {
+                                    el.child(
+                                        labeled_button(
+                                            "view-csr-btn",
+                                            if show_csr {
+                                                tr!("passkeys.hide_csr")
+                                            } else {
+                                                tr!("passkeys.view_csr")
+                                            },
+                                        )
+                                        .on_click(view_listener),
+                                    )
+                                })
+                                .child(
                                     labeled_button(
-                                        "view-csr-btn",
-                                        if show_csr { "Hide CSR" } else { "View CSR" },
+                                        "request-csr-btn",
+                                        if csr_ready {
+                                            tr!("common.refresh")
+                                        } else {
+                                            tr!("passkeys.request_csr")
+                                        },
                                     )
-                                    .on_click(view_listener),
-                                )
-                            })
-                            .child(
-                                labeled_button(
-                                    "request-csr-btn",
-                                    if csr_ready { "Refresh" } else { "Request CSR" },
-                                )
-                                .when(is_loading, busy_button)
-                                .on_click(request_listener),
-                            ),
-                    ),
-            )
-            .when(show_csr, |el| {
-                el.child(
-                    div().border_t_1().border_color(theme.border).p_4().child(
-                        v_flex()
-                            .gap_3()
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                                "Certificate Signing Request from the device's attestation key.",
-                            ))
-                            .child(
-                                div()
-                                    .font_family(theme.mono_font_family.clone())
-                                    .text_xs()
-                                    .bg(theme.muted)
-                                    .p_3()
-                                    .rounded_lg()
-                                    .overflow_hidden()
-                                    .child(pem.clone()),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .flex_wrap()
-                                    .child(
-                                        action_button("copy-csr")
-                                            .label("Copy to Clipboard")
-                                            .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    pem_for_copy.clone(),
-                                                ));
-                                            }),
-                                    )
-                                    .child(
-                                        action_button("save-csr")
-                                            .primary()
-                                            .label("Save to File")
-                                            .on_click(save_listener),
-                                    ),
-                            ),
-                    ),
+                                    .when(is_loading, busy_button)
+                                    .on_click(request_listener),
+                                ),
+                        ),
                 )
-            });
+                .when(show_csr, |el| {
+                    el.child(
+                        div().border_t_1().border_color(theme.border).p_4().child(
+                            v_flex()
+                                .gap_3()
+                                .child(div().text_sm().text_color(theme.muted_foreground).child(
+                                    tr!("passkeys.certificate_signing_request_from_the_device"),
+                                ))
+                                .child(
+                                    div()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .text_xs()
+                                        .bg(theme.muted)
+                                        .p_3()
+                                        .rounded_lg()
+                                        .overflow_hidden()
+                                        .child(pem.clone()),
+                                )
+                                .child(
+                                    h_flex()
+                                        .gap_2()
+                                        .flex_wrap()
+                                        .child(
+                                            action_button("copy-csr")
+                                                .label(tr!("passkeys.copy_to_clipboard"))
+                                                .on_click(move |_, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(
+                                                            pem_for_copy.clone(),
+                                                        ),
+                                                    );
+                                                }),
+                                        )
+                                        .child(
+                                            action_button("save-csr")
+                                                .primary()
+                                                .label(tr!("passkeys.save_to_file"))
+                                                .on_click(save_listener),
+                                        ),
+                                ),
+                        ),
+                    )
+                });
 
         let upload_row = action_row(
-            "Upload Certificate",
-            "Upload the signed certificate to the device",
-            labeled_button("upload-cert-btn", "Upload Certificate")
+            tr!("passkeys.upload_certificate"),
+            tr!("passkeys.upload_the_signed_certificate_to_the"),
+            labeled_button("upload-cert-btn", tr!("passkeys.upload_certificate"))
                 .danger()
                 .on_click(upload_listener),
             theme,
         );
 
         Card::new()
-            .title("Enterprise Attestation")
-            .description("Configure enterprise-specific features")
+            .title(tr!("passkeys.enterprise_attestation"))
+            .description(tr!("passkeys.configure_enterprise_specific_features"))
             .icon(Icon::default().path("icons/shield-check.svg"))
             .child(setting_rows([enable_row, csr_row, upload_row], theme))
     }
@@ -229,17 +250,17 @@ impl PasskeysViewModel {
                             .text_base()
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(theme.foreground)
-                            .child("Factory Reset"),
+                            .child(tr!("passkeys.factory_reset")),
                     )
                     .child(
                         div()
                             .text_sm()
                             .text_color(theme.muted_foreground)
-                            .child("Erase all passkeys, credentials, and PIN. Cannot be undone."),
+                            .child(tr!("passkeys.erase_all_passkeys_credentials_and_pin")),
                     ),
             )
             .child(
-                labeled_button("reset-device", "Reset Device")
+                labeled_button("reset-device", tr!("passkeys.reset_device"))
                     .danger()
                     .disabled(self.loading || self.device.read(cx).loading)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -248,8 +269,8 @@ impl PasskeysViewModel {
             );
 
         Card::new()
-            .title("Reset")
-            .description("Perform a destructive factory reset")
+            .title(tr!("accounts.reset"))
+            .description(tr!("passkeys.perform_a_destructive_factory_reset"))
             .icon(Icon::default().path("icons/trash.svg"))
             .child(header)
     }
@@ -260,8 +281,8 @@ impl PasskeysViewModel {
 
     fn render_not_supported(&self, theme: &Theme) -> impl IntoElement {
         empty_state(
-            "Passkeys Unavailable",
-            "This device does not support FIDO passkeys.".into(),
+            tr!("passkeys.passkeys_unavailable"),
+            tr!("passkeys.this_device_does_not_support_fido").into(),
             theme,
         )
     }
@@ -288,7 +309,7 @@ impl PasskeysViewModel {
                 this.open_setup_pin_dialog(window, cx);
             }
         }));
-        let minimum = labeled_button("update-min-len-btn", "Update Minimum Length")
+        let minimum = labeled_button("update-min-len-btn", tr!("passkeys.update_minimum_length"))
             .danger()
             .disabled(!pin_set)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -299,18 +320,19 @@ impl PasskeysViewModel {
         let rows = setting_rows(
             [
                 action_row(
-                    "Current PIN Status",
+                    tr!("passkeys.current_pin_status"),
                     if pin_set {
-                        "PIN is set"
+                        tr!("passkeys.pin_is_set")
                     } else {
-                        "No PIN configured"
+                        tr!("passkeys.no_pin_configured")
                     },
                     status,
                     theme,
                 ),
                 action_row(
-                    "Minimum PIN Length",
-                    format!("Current: {min_len} characters"),
+                    tr!("passkeys.minimum_pin_length"),
+                    rust_i18n::t!("passkeys.current_min_len_characters", min_len = min_len)
+                        .into_owned(),
                     minimum,
                     theme,
                 ),
@@ -318,9 +340,9 @@ impl PasskeysViewModel {
             theme,
         );
         Card::new()
-            .title("PIN Management")
+            .title(tr!("passkeys.pin_management"))
             .icon(Icon::default().path("icons/key.svg"))
-            .description("Configure FIDO2 PIN security")
+            .description(tr!("passkeys.configure_fido2_pin_security"))
             .child(rows)
     }
 
@@ -339,9 +361,9 @@ impl PasskeysViewModel {
         let theme = cx.theme();
 
         Card::new()
-            .title("Stored Passkeys")
+            .title(tr!("passkeys.stored_passkeys"))
             .icon(Icon::default().path("icons/key-round.svg"))
-            .description("View and manage your resident credentials")
+            .description(tr!("passkeys.view_and_manage_your_resident_credentials"))
             .child(
                 v_flex()
                     .items_center()
@@ -360,16 +382,16 @@ impl PasskeysViewModel {
                         div()
                             .text_lg()
                             .font_semibold()
-                            .child("Authentication Required"),
+                            .child(tr!("config.authentication_required")),
                     )
                     .child(
                         div()
                             .text_color(theme.muted_foreground)
                             .text_sm()
-                            .child("Unlock your device to view and manage passkeys."),
+                            .child(tr!("passkeys.unlock_your_device_to_view_and")),
                     )
                     .child(
-                        labeled_button("unlock-storage", "Unlock Storage")
+                        labeled_button("unlock-storage", tr!("passkeys.unlock_storage"))
                             .on_click(listener)
                             .primary(),
                     ),
@@ -390,9 +412,9 @@ impl PasskeysViewModel {
         let theme = cx.theme();
 
         Card::new()
-            .title("Stored Passkeys")
+            .title(tr!("passkeys.stored_passkeys"))
             .icon(Icon::default().path("icons/key-round.svg"))
-            .description("View and manage your resident credentials")
+            .description(tr!("passkeys.view_and_manage_your_resident_credentials"))
             .child(
                 v_flex()
                     .gap_6()
@@ -417,20 +439,23 @@ impl PasskeysViewModel {
                                                             .path("icons/lock-open.svg")
                                                             .size_3p5(),
                                                     )
-                                                    .child("Unlocked"),
+                                                    .child(tr!("passkeys.unlocked")),
                                             )
                                             .color(theme.success_foreground),
                                     )
                                     .child(div().w_px().h_4().bg(theme.border))
                                     .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(theme.muted_foreground)
-                                            .child(format!("{} credentials stored", creds_len)),
+                                        div().text_sm().text_color(theme.muted_foreground).child(
+                                            rust_i18n::t!(
+                                                "passkeys.credentials_stored",
+                                                value = creds_len
+                                            )
+                                            .into_owned(),
+                                        ),
                                     ),
                             )
                             .child(
-                                labeled_button("lock-storage", "Lock Storage")
+                                labeled_button("lock-storage", tr!("passkeys.lock_storage"))
                                     .small()
                                     .on_click(lock_listener),
                             ),
@@ -459,25 +484,26 @@ impl PasskeysViewModel {
             .rounded_xl()
             .gap_4()
             .child(
-                div()
-                    .rounded_full()
-                    .bg(theme.muted)
-                    .p_4()
-                    .child(
-                        Icon::default()
-                            .path("icons/key-round.svg")
-                            .size_8()
-                            .text_color(theme.muted_foreground),
-                    ),
+                div().rounded_full().bg(theme.muted).p_4().child(
+                    Icon::default()
+                        .path("icons/key-round.svg")
+                        .size_8()
+                        .text_color(theme.muted_foreground),
+                ),
             )
-            .child(div().text_lg().font_semibold().child("No Passkeys Found"))
+            .child(
+                div()
+                    .text_lg()
+                    .font_semibold()
+                    .child(tr!("passkeys.no_passkeys_found")),
+            )
             .child(
                 div()
                     .text_color(theme.muted_foreground)
                     .text_sm()
                     .text_center()
                     .max_w(px(384.0))
-                    .child("This device doesn't have any resident credentials stored yet. Create passkeys on websites to see them here."),
+                    .child(tr!("passkeys.this_device_doesn_t_have_any")),
             )
     }
 
@@ -564,7 +590,7 @@ impl PasskeysViewModel {
                                             } else if !cred.rp_id.is_empty() {
                                                 cred.rp_id.clone()
                                             } else {
-                                                "Unknown Service".to_string()
+                                                tr!("passkeys.unknown_service").to_string()
                                             }),
                                     )
                                     .child(
@@ -587,7 +613,7 @@ impl PasskeysViewModel {
                                 icon_button(
                                     format!("delete-cred-{}", cred.credential_id),
                                     "icons/trash-2.svg",
-                                    "Delete Passkey",
+                                    tr!("passkeys.delete_passkey"),
                                 )
                                 .danger()
                                 .small()
@@ -608,12 +634,12 @@ pub(in crate::ui) fn open_credential_details(
     } else if !cred.rp_id.is_empty() {
         cred.rp_id.clone()
     } else {
-        "Passkey Details".to_string()
+        tr!("passkeys.passkey_details").to_string()
     };
     let rp_id = cred.rp_id.clone();
     let user_name = cred.user_name.clone();
     let display_name = if cred.user_display_name.is_empty() {
-        "N/A".to_string()
+        tr!("home.n_a").to_string()
     } else {
         cred.user_display_name.clone()
     };
@@ -655,11 +681,11 @@ pub(in crate::ui) fn open_credential_details(
             .child(
                 setting_rows(
                     [
-                        field("Relying Party", &rp_id, false),
-                        field("User Name", &user_name, false),
-                        field("Display Name", &display_name, false),
-                        field("User ID (Hex)", &user_id, true),
-                        field("Credential ID (Hex)", &credential_id, true),
+                        field(tr!("passkeys.relying_party"), &rp_id, false),
+                        field(tr!("passkeys.user_name"), &user_name, false),
+                        field(tr!("passkeys.display_name"), &display_name, false),
+                        field(tr!("passkeys.user_id_hex"), &user_id, true),
+                        field(tr!("passkeys.credential_id_hex"), &credential_id, true),
                     ],
                     theme,
                 )
@@ -688,7 +714,7 @@ impl Render for PasskeysViewModel {
                 rust_i18n::t!("nav.passkeys").into_owned(),
                 rust_i18n::t!("pages.passkeys").into_owned(),
                 if device.loading {
-                    div().child("Reading device…").into_any_element()
+                    div().child(tr!("home.reading")).into_any_element()
                 } else {
                     self.render_no_device(theme).into_any_element()
                 },

@@ -86,13 +86,20 @@ impl PasskeysViewModel {
                         this.cached_pin = Some(pin);
                         this.credentials = creds;
                         let _ = dialog_handle.update(cx, |d, cx| {
-                            d.finish_unlock("Storage unlocked", cx);
+                            d.finish_unlock(tr!("shell.storage_unlocked"), cx);
                         });
                     }
                     Err(e) => {
                         log::error!("Failed to unlock storage: {}", e);
                         let _ = dialog_handle.update(cx, |d, cx| {
-                            d.set_error(format!("Failed to unlock: {}", e), cx);
+                            d.set_error(
+                                rust_i18n::t!(
+                                    "passkeys.failed_to_unlock",
+                                    value = crate::language::diagnostic(&e.to_string())
+                                )
+                                .into_owned(),
+                                cx,
+                            );
                         });
                     }
                 }
@@ -134,7 +141,10 @@ impl PasskeysViewModel {
                 Ok(_) => {
                     log::info!("Credential deleted successfully.");
                     let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_success("Credential deleted successfully.".to_string(), cx);
+                        d.set_success(
+                            tr!("passkeys.credential_deleted_successfully").to_string(),
+                            cx,
+                        );
                     });
                     this.sync_fido_state(None, cx);
                 }
@@ -142,7 +152,14 @@ impl PasskeysViewModel {
                     log::error!("Error deleting credential: {}", e);
                     this.loading = false;
                     let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_error(format!("Error deleting: {}", e), cx);
+                        d.set_error(
+                            rust_i18n::t!(
+                                "passkeys.error_deleting",
+                                value = crate::language::diagnostic(&e.to_string())
+                            )
+                            .into_owned(),
+                            cx,
+                        );
                     });
                     cx.notify();
                 }
@@ -203,11 +220,11 @@ impl PasskeysViewModel {
         let view_handle = cx.entity().downgrade();
 
         dialog::open_pin_prompt(
-            "Unlock Storage",
-            "Enter your device PIN to view saved passkeys",
-            "Enter FIDO PIN",
+            tr!("passkeys.unlock_storage"),
+            tr!("passkeys.enter_your_device_pin_to_view"),
+            tr!("config.enter_fido_pin"),
             None,
-            "Unlock",
+            tr!("accounts.unlock"),
             window,
             cx,
             move |pin, dialog_handle, cx| {
@@ -231,9 +248,9 @@ impl PasskeysViewModel {
         let view_handle = cx.entity().downgrade();
 
         dialog::open_confirm(
-            "Delete Passkey",
-            format!("Are you sure you want to delete the passkey for {}?", name),
-            "Delete",
+            tr!("passkeys.delete_passkey"),
+            rust_i18n::t!("passkeys.are_you_sure_you_want_to", value = name).into_owned(),
+            tr!("common.delete"),
             gpui_kit::component::button::ButtonVariant::Danger,
             window,
             cx,
@@ -309,16 +326,19 @@ impl PasskeysViewModel {
                 if !new_val.is_empty() {
                     if new_val != confirm_val {
                         let _ = view2.update(cx, |_, cx| {
-                            cx.emit(PasskeysEvent::Notification("PINs do not match".to_string()));
+                            cx.emit(PasskeysEvent::Notification(tr!("pin.mismatch").to_string()));
                         });
                         return;
                     }
                     if new_val.len() < min_len as usize {
                         let _ = view2.update(cx, |_, cx| {
-                            cx.emit(PasskeysEvent::Notification(format!(
-                                "PIN must be at least {} characters",
-                                min_len
-                            )));
+                            cx.emit(PasskeysEvent::Notification(
+                                rust_i18n::t!(
+                                    "passkeys.pin_must_be_at_least_characters",
+                                    value = min_len
+                                )
+                                .into_owned(),
+                            ));
                         });
                         return;
                     }
@@ -341,27 +361,39 @@ impl PasskeysViewModel {
             let _ = window;
 
             dialog
-                .title("Update Minimum PIN Length")
-                .child(
-                    "Raising the minimum may require a PIN change. The new limit takes effect even if changing the PIN fails.",
-                )
+                .title(tr!("passkeys.update_minimum_pin_length"))
+                .child(tr!("passkeys.raising_the_minimum_may_require_a"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_4()
                         .pb_4()
                         .child(
-                             gpui_kit::component::v_flex()
+                            gpui_kit::component::v_flex()
                                 .gap_2()
                                 .child(label_view.clone())
-                                .child(gpui_kit::component::slider::Slider::new(&slider_handle))
+                                .child(gpui_kit::component::slider::Slider::new(&slider_handle)),
                         )
-                        .child(Entry::new(&current).password().label(rust_i18n::t!("common.current_pin").into_owned()))
                         .child(
-                             gpui_kit::component::v_flex()
-                                .gap_2()
-                                .child(Entry::new(&new_pin_value).password().label(format!("New PIN (min {} chars)", current_min)))
+                            Entry::new(&current)
+                                .password()
+                                .label(rust_i18n::t!("common.current_pin").into_owned()),
                         )
-                        .child(Entry::new(&confirm).password().label(rust_i18n::t!("common.confirm_pin").into_owned())),
+                        .child(
+                            gpui_kit::component::v_flex().gap_2().child(
+                                Entry::new(&new_pin_value).password().label(
+                                    rust_i18n::t!(
+                                        "passkeys.new_pin_min_chars",
+                                        value = current_min
+                                    )
+                                    .into_owned(),
+                                ),
+                            ),
+                        )
+                        .child(
+                            Entry::new(&confirm)
+                                .password()
+                                .label(rust_i18n::t!("common.confirm_pin").into_owned()),
+                        ),
                 )
                 .on_ok(|_, _, _| false)
                 .footer({
@@ -407,7 +439,7 @@ impl PasskeysViewModel {
                 Ok(msg) => {
                     log::info!("PIN changed: {}", msg);
                     let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_success("PIN changed successfully.".to_string(), cx);
+                        d.set_success(tr!("passkeys.pin_changed_successfully").to_string(), cx);
                     });
                     this.sync_fido_state(Some(new_for_sync), cx);
                 }
@@ -415,7 +447,14 @@ impl PasskeysViewModel {
                     log::error!("PIN change failed: {}", e);
                     this.loading = false;
                     let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_error(format!("Error: {}", e), cx);
+                        d.set_error(
+                            rust_i18n::t!(
+                                "passkeys.error",
+                                value = crate::language::diagnostic(&e.to_string())
+                            )
+                            .into_owned(),
+                            cx,
+                        );
                     });
                     cx.notify();
                 }
@@ -451,7 +490,14 @@ impl PasskeysViewModel {
                 let _ = weak_self.update(cx, |this, cx| {
                     this.loading = false;
                     let _ = status_handle.update(cx, |status_content, cx| {
-                        status_content.set_error(format!("Failed to set length: {}", e), cx);
+                        status_content.set_error(
+                            rust_i18n::t!(
+                                "passkeys.failed_to_set_length",
+                                value = crate::language::diagnostic(&e.to_string())
+                            )
+                            .into_owned(),
+                            cx,
+                        );
                     });
                     cx.notify();
                 });
@@ -468,8 +514,10 @@ impl PasskeysViewModel {
                     Ok(_) => {
                         log::info!("Minimum length and PIN updated successfully.");
                         let _ = status_handle.update(cx, |status_content, cx| {
-                            status_content
-                                .set_success("Minimum length and PIN updated.".to_string(), cx);
+                            status_content.set_success(
+                                tr!("passkeys.minimum_length_and_pin_updated").to_string(),
+                                cx,
+                            );
                         });
                         this.sync_fido_state(Some(new_pin_for_sync), cx);
                     }
@@ -477,8 +525,14 @@ impl PasskeysViewModel {
                         log::error!("Length set, but PIN change failed: {}", e);
                         this.loading = false;
                         let _ = status_handle.update(cx, |status_content, cx| {
-                            status_content
-                                .set_error(format!("Length set, but PIN change failed: {}", e), cx);
+                            status_content.set_error(
+                                rust_i18n::t!(
+                                    "passkeys.length_set_but_pin_change_failed",
+                                    value = crate::language::diagnostic(&e.to_string())
+                                )
+                                .into_owned(),
+                                cx,
+                            );
                         });
                         cx.notify();
                     }
@@ -487,8 +541,11 @@ impl PasskeysViewModel {
                 let _ = weak_self.update(cx, |this, cx| {
                     log::info!("Minimum PIN length updated to {}.", min_len);
                     let _ = status_handle.update(cx, |status_content, cx| {
-                        status_content
-                            .set_success(format!("Minimum length updated to {}.", min_len), cx);
+                        status_content.set_success(
+                            rust_i18n::t!("passkeys.minimum_length_updated_to", value = min_len)
+                                .into_owned(),
+                            cx,
+                        );
                     });
                     this.sync_fido_state(None, cx);
                 });
@@ -512,7 +569,8 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = blocking::unblock(DeviceRepo::get_enterprise_attestation_csr_blocking).await;
+            let result =
+                blocking::unblock(DeviceRepo::get_enterprise_attestation_csr_blocking).await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -523,7 +581,7 @@ impl PasskeysViewModel {
                         this.csr_pem = Some(pem);
                         let _ = status_handle.update(cx, |status_content, cx| {
                             status_content.set_success(
-                                "CSR retrieved from device. Click \"View CSR\" to inspect or save it.".to_string(),
+                                tr!("passkeys.csr_retrieved_from_device_click_view").to_string(),
                                 cx,
                             );
                         });
@@ -531,7 +589,14 @@ impl PasskeysViewModel {
                     Err(e) => {
                         log::error!("Failed to retrieve CSR: {}", e);
                         let _ = status_handle.update(cx, |status_content, cx| {
-                            status_content.set_error(format!("Failed to retrieve CSR: {}", e), cx);
+                            status_content.set_error(
+                                rust_i18n::t!(
+                                    "passkeys.failed_to_retrieve_csr",
+                                    value = crate::language::diagnostic(&e.to_string())
+                                )
+                                .into_owned(),
+                                cx,
+                            );
                         });
                     }
                 }
@@ -571,13 +636,20 @@ impl PasskeysViewModel {
                     Ok(msg) => {
                         log::info!("{}", msg);
                         let _ = dialog_handle.update(cx, |d, cx| {
-                            d.set_success(msg, cx);
+                            d.set_success(tr!("passkeys.uploaded").into(), cx);
                         });
                     }
                     Err(e) => {
                         log::error!("Certificate upload failed: {}", e);
                         let _ = dialog_handle.update(cx, |d, cx| {
-                            d.set_error(format!("Upload failed: {}", e), cx);
+                            d.set_error(
+                                rust_i18n::t!(
+                                    "passkeys.upload_failed",
+                                    value = crate::language::diagnostic(&e.to_string())
+                                )
+                                .into_owned(),
+                                cx,
+                            );
                         });
                     }
                 }
@@ -593,11 +665,11 @@ impl PasskeysViewModel {
         let view_handle = cx.entity().downgrade();
 
         dialog::open_pin_prompt(
-            "Enable Enterprise Attestation",
-            "Enter your device PIN to enable enterprise attestation",
-            "Enter FIDO PIN",
-            Some("You cannot turn enterprise attestation off after enabling it."),
-            "Enable",
+            tr!("passkeys.enable_enterprise_attestation_detail"),
+            tr!("passkeys.enter_your_device_pin_to_enable"),
+            tr!("config.enter_fido_pin"),
+            Some(tr!("passkeys.you_cannot_turn_enterprise_attestation_off")),
+            tr!("audit.enable"),
             window,
             cx,
             move |pin, dialog_handle, cx| {
@@ -632,7 +704,7 @@ impl PasskeysViewModel {
                 Ok(msg) => {
                     log::info!("{}", msg);
                     let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_success(msg, cx);
+                        d.set_success(tr!("passkeys.enabled").into(), cx);
                     });
                     this.sync_fido_state(None, cx);
                 }
@@ -640,7 +712,14 @@ impl PasskeysViewModel {
                     log::error!("Failed to enable EA: {}", e);
                     this.loading = false;
                     let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_error(format!("Error: {}", e), cx);
+                        d.set_error(
+                            rust_i18n::t!(
+                                "passkeys.error",
+                                value = crate::language::diagnostic(&e.to_string())
+                            )
+                            .into_owned(),
+                            cx,
+                        );
                     });
                     cx.notify();
                 }
@@ -659,7 +738,7 @@ impl PasskeysViewModel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Select Certificate File (PEM or DER)".into()),
+            prompt: Some(tr!("passkeys.select_certificate_file_pem_or_der").into()),
         });
 
         self._task = Some(cx.spawn(async move |_, cx| {
@@ -673,11 +752,13 @@ impl PasskeysViewModel {
 
             let _ = cx.update_window(window_handle, |_, window, cx| {
                 dialog::open_pin_prompt(
-                    "Upload Certificate",
-                    "Enter your device PIN to upload the certificate to the device",
-                    "Enter FIDO PIN",
-                    Some("Uploading replaces any existing enterprise attestation certificate."),
-                    "Upload",
+                    tr!("passkeys.upload_certificate"),
+                    tr!("passkeys.enter_your_device_pin_to_upload"),
+                    tr!("config.enter_fido_pin"),
+                    Some(tr!(
+                        "passkeys.uploading_replaces_any_existing_enterprise_attestation"
+                    )),
+                    tr!("passkeys.upload"),
                     window,
                     cx,
                     move |pin, dialog_handle, cx| {
@@ -694,9 +775,9 @@ impl PasskeysViewModel {
         let view_handle = cx.entity().downgrade();
 
         dialog::open_confirm(
-            "Factory Reset Device",
-            "Are you sure you want to completely erase your device? This will permanently delete ALL passkeys, credentials, and your PIN. This action cannot be undone.".to_string(),
-            "Reset Device",
+            tr!("passkeys.factory_reset_device"),
+            tr!("passkeys.are_you_sure_you_want_to_detail").to_string(),
+            tr!("passkeys.reset_device"),
             gpui_kit::component::button::ButtonVariant::Danger,
             window,
             cx,
@@ -719,10 +800,7 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         let _ = status_handle.update(cx, |d, cx| {
-            d.set_loading(
-                "Unplug your security key, then plug it back in within 10 seconds.",
-                cx,
-            );
+            d.set_loading(tr!("passkeys.unplug_your_security_key_then_plug"), cx);
         });
 
         let guard = self.device.read(cx).pause_hotplug();
@@ -752,7 +830,8 @@ impl PasskeysViewModel {
                     this.loading = false;
                     let _ = status_handle.update(cx, |d, cx| {
                         d.set_error(
-                            "Timeout waiting for device reconnection. Reset canceled.".to_string(),
+                            tr!("passkeys.timeout_waiting_for_device_reconnection_reset")
+                                .to_string(),
                             cx,
                         );
                     });
@@ -762,7 +841,7 @@ impl PasskeysViewModel {
             }
 
             let _ = status_handle.update(cx, |d, cx| {
-                d.set_loading("Touch your security key now to confirm the reset...", cx);
+                d.set_loading(tr!("passkeys.touch_your_security_key_now_to"), cx);
             });
 
             let result = blocking::unblock(DeviceRepo::reset_device_blocking).await;
@@ -772,7 +851,7 @@ impl PasskeysViewModel {
                     log::info!("Device Reset: {}", msg);
                     this.lock_storage(cx);
                     let _ = status_handle.update(cx, |d, cx| {
-                        d.set_success(msg, cx);
+                        d.set_success(tr!("passkeys.reset_complete").into(), cx);
                     });
                     this.sync_fido_state(None, cx);
                 }
@@ -780,7 +859,14 @@ impl PasskeysViewModel {
                     log::error!("Error resetting device: {}", e);
                     this.loading = false;
                     let _ = status_handle.update(cx, |d, cx| {
-                        d.set_error(format!("Reset failed: {}", e), cx);
+                        d.set_error(
+                            rust_i18n::t!(
+                                "passkeys.reset_failed",
+                                value = crate::language::diagnostic(&e.to_string())
+                            )
+                            .into_owned(),
+                            cx,
+                        );
                     });
                     cx.notify();
                 }
@@ -797,7 +883,11 @@ impl PasskeysViewModel {
         if let Some(pin) = &self.cached_pin {
             self.open_delete_dialog(&cred, pin.clone(), window, cx);
         } else {
-            crate::ui::components::toast::show(window, cx, "Session expired. Please unlock again.");
+            crate::ui::components::toast::show(
+                window,
+                cx,
+                tr!("passkeys.session_expired_please_unlock_again"),
+            );
             self.lock_storage(cx);
         }
     }
@@ -810,6 +900,6 @@ struct SliderLabel {
 impl Render for SliderLabel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let val = self.slider.read(cx).value().start() as u8;
-        format!("Minimum PIN Length ({})", val)
+        rust_i18n::t!("passkeys.minimum_pin_length_detail", value = val).into_owned()
     }
 }

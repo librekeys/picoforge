@@ -225,8 +225,8 @@ impl ToastOverlay {
                 .child(
                     Button::new("dismiss-toast")
                         .track_focus(&self.focus)
-                        .accessibility_label("Dismiss notification")
-                        .tooltip("Dismiss")
+                        .accessibility_label(tr!("shell.dismiss_notification"))
+                        .tooltip(tr!("shell.dismiss"))
                         .custom(
                             ButtonCustomVariant::new(cx)
                                 .foreground(fg)

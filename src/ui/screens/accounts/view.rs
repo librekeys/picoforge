@@ -61,7 +61,7 @@ impl AccountsViewModel {
             icon_button(
                 SharedString::from(format!("ren-{id}")),
                 "icons/tag.svg",
-                "Rename Account",
+                tr!("accounts.rename_account"),
             )
             .ghost()
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -72,7 +72,7 @@ impl AccountsViewModel {
         let delete_btn = icon_button(
             SharedString::from(format!("del-{id}")),
             "icons/trash-2.svg",
-            "Delete Account",
+            tr!("accounts.delete_account"),
         )
         .danger()
         .on_click(cx.listener(move |this, _, window, cx| {
@@ -99,13 +99,15 @@ impl AccountsViewModel {
                             .w_8()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child(format!("{rem}s")),
+                            .child(
+                                rust_i18n::t!("common.seconds_short", seconds = rem).into_owned(),
+                            ),
                     )
                     .child(
                         icon_button(
                             SharedString::from(format!("copy-{id}")),
                             "icons/copy.svg",
-                            "Copy Code",
+                            tr!("accounts.copy_code"),
                         )
                         .ghost()
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -132,7 +134,7 @@ impl AccountsViewModel {
                 .items_center()
                 .child(
                     outlined_button(SharedString::from(format!("touch-{id}")))
-                        .label("Touch to reveal")
+                        .label(tr!("accounts.touch_to_reveal"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.calculate(id.clone(), period, cx);
                         })),
@@ -162,8 +164,13 @@ impl Render for AccountsViewModel {
         if (device.loading && device.status.is_none())
             || (self.loading && !self.loaded && !self.needs_password)
         {
-            return PageView::build(title, subtitle, "Reading accounts…", cx.theme())
-                .into_any_element();
+            return PageView::build(
+                title,
+                subtitle,
+                tr!("accounts.reading_accounts"),
+                cx.theme(),
+            )
+            .into_any_element();
         }
 
         if let Some((heading, body)) = self.gate(cx).message() {
@@ -173,13 +180,13 @@ impl Render for AccountsViewModel {
         }
 
         if self.needs_password && !self.loaded {
-            let unlock = labeled_button("unlock-oath", "Unlock")
+            let unlock = labeled_button("unlock-oath", tr!("accounts.unlock"))
                 .primary()
                 .on_click(cx.listener(|this, _, window, cx| this.open_unlock_dialog(window, cx)));
             let theme = cx.theme();
             let card = Card::new()
                 .title(rust_i18n::t!("nav.accounts").into_owned())
-                .description("Password-protected")
+                .description(tr!("accounts.password_protected"))
                 .icon(Icon::default().path("icons/key.svg"))
                 .child(
                     v_flex()
@@ -190,13 +197,13 @@ impl Render for AccountsViewModel {
                         .child(
                             div()
                                 .font_semibold()
-                                .child("Accounts are password-protected"),
+                                .child(tr!("accounts.accounts_are_password_protected")),
                         )
                         .child(
                             div()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child("Enter the OATH password to view your codes."),
+                                .child(tr!("accounts.enter_the_oath_password_to_view")),
                         )
                         .child(unlock),
                 );
@@ -218,9 +225,9 @@ impl Render for AccountsViewModel {
         }
 
         let password_label = if self.password_is_set() {
-            "Change password"
+            tr!("accounts.change_password")
         } else {
-            "Set password"
+            tr!("accounts.set_password")
         };
         let theme = cx.theme();
         let password_btn = labeled_button("oath-password", password_label)
@@ -230,18 +237,18 @@ impl Render for AccountsViewModel {
         let refresh_btn = refresh_button("refresh-oath")
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let add_btn = labeled_button("add-account", "Add account")
+        let add_btn = labeled_button("add-account", tr!("accounts.add_account"))
             .primary()
             .disabled(self.loading || !self.loaded)
             .on_click(cx.listener(|this, _, window, cx| this.open_add_dialog(window, cx)));
         let reset_btn = action_button("reset-oath")
-            .label("Reset OATH applet")
+            .label(tr!("accounts.reset_oath_applet"))
             .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_reset_dialog(window, cx)));
 
         let remove_password = self.password_is_set().then(|| {
-            labeled_button("remove-oath-password", "Remove password")
+            labeled_button("remove-oath-password", tr!("accounts.remove_password"))
                 .danger()
                 .disabled(self.loading || !self.loaded)
                 .on_click(cx.listener(|this, _, window, cx| this.open_remove_password(window, cx)))
@@ -256,8 +263,8 @@ impl Render for AccountsViewModel {
             .child(add_btn);
         let list = if rows.is_empty() {
             empty_state(
-                "No accounts yet",
-                "Add an account from an otpauth:// URI or a base32 secret.".into(),
+                tr!("accounts.no_accounts_yet"),
+                tr!("accounts.add_an_account_from_an_otpauth").into(),
                 theme,
             )
         } else {
@@ -266,13 +273,13 @@ impl Render for AccountsViewModel {
 
         let accounts_card = Card::new()
             .title(rust_i18n::t!("nav.accounts").into_owned())
-            .description(format!("{} stored", accounts.len()))
+            .description(rust_i18n::t!("accounts.stored", count = accounts.len()).into_owned())
             .icon(Icon::default().path("icons/users-round.svg"))
             .header_right(toolbar)
             .child(list);
         let reset_card = Card::new()
-            .title("Reset")
-            .description("Erase all accounts and the OATH password")
+            .title(tr!("accounts.reset"))
+            .description(tr!("accounts.erase_all_accounts_and_the_oath"))
             .icon(Icon::default().path("icons/trash.svg"))
             .child(
                 h_flex()
@@ -281,10 +288,13 @@ impl Render for AccountsViewModel {
                     .child(
                         v_flex()
                             .gap_1()
-                            .child(div().font_medium().child("Reset OATH applet"))
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                                "Deletes every account and the password. Cannot be undone.",
-                            )),
+                            .child(div().font_medium().child(tr!("accounts.reset_oath_applet")))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.muted_foreground)
+                                    .child(tr!("accounts.deletes_every_account_and_the_password")),
+                            ),
                     )
                     .child(reset_btn),
             );

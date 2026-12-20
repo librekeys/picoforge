@@ -288,7 +288,9 @@ pub struct LabeledU8 {
 impl SelectItem for LabeledU8 {
     type Value = u8;
     fn title(&self) -> SharedString {
-        self.label.clone()
+        crate::language::device_label(self.label.as_ref())
+            .to_owned()
+            .into()
     }
     fn value(&self) -> &Self::Value {
         &self.key
@@ -305,7 +307,7 @@ pub fn select_state(
     let opts: Vec<LabeledU8> = options
         .iter()
         .map(|(label, key)| LabeledU8 {
-            label: (*label).to_string().into(),
+            label: (*label).to_owned().into(),
             key: *key,
         })
         .collect();

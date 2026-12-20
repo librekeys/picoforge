@@ -66,7 +66,7 @@ fn resolve_mgm_auth(
         if pin.is_empty() {
             let _ = view.update(cx, |_, cx| {
                 cx.emit(PivEvent::Notification(
-                    "Enter the PIN to unlock the management key".into(),
+                    tr!("piv.enter_the_pin_to_unlock_the").into(),
                 ));
             });
             return None;
@@ -78,7 +78,7 @@ fn resolve_mgm_auth(
         None => {
             let _ = view.update(cx, |_, cx| {
                 cx.emit(PivEvent::Notification(
-                    "Management key must be 16/24/32-byte hex".into(),
+                    tr!("piv.management_key_must_be_16_24").into(),
                 ));
             });
             None
@@ -172,9 +172,9 @@ impl PivViewModel {
     /// The dialog label for the management-auth field.
     fn mgm_label(&self) -> &'static str {
         if self.mgm_protected() {
-            "PIN (the management key is PIN-protected)"
+            tr!("piv.pin_the_management_key_is_pin")
         } else {
-            "Management key (hex)"
+            tr!("piv.management_key_hex")
         }
     }
 
@@ -196,7 +196,10 @@ impl PivViewModel {
                     }
                     Err(e) => {
                         log::warn!("PIV read failed: {e}");
-                        cx.emit(PivEvent::Notification(format!("PIV: {e}")));
+                        cx.emit(PivEvent::Notification(format!(
+                            "PIV: {}",
+                            crate::language::diagnostic(&e.to_string())
+                        )));
                     }
                 }
                 cx.notify();
@@ -278,7 +281,7 @@ impl PivViewModel {
                             DeviceRepo::piv_generate_blocking(slot, algo, pin_pol, touch_pol, auth)
                                 .map(|_| ())
                         },
-                        "Key generated.",
+                        tr!("piv.key_generated"),
                         status,
                         cx,
                     );
@@ -306,22 +309,28 @@ impl PivViewModel {
                     .child(Picker::new(sel))
             };
             dialog
-                .title(format!("Generate — {}", piv::slot_label(slot)))
+                .title(
+                    rust_i18n::t!(
+                        "openpgp.generate",
+                        value = crate::language::device_label(piv::slot_label(slot))
+                    )
+                    .into_owned(),
+                )
                 .child(if replacing {
-                    "Generating a key replaces the key and certificate in this slot. This cannot be undone."
+                    tr!("piv.generating_a_key_replaces_the_key")
                 } else {
-                    "Generates a new key pair and a self-signed certificate in this slot."
+                    tr!("piv.generates_a_new_key_pair_and")
                 })
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(field("Algorithm", &algo_sel))
+                        .child(field(tr!("accounts.algorithm"), &algo_sel))
                         .child(
                             gpui_kit::component::h_flex()
                                 .gap_3()
-                                .child(field("PIN policy", &pin_sel))
-                                .child(field("Touch policy", &touch_sel)),
+                                .child(field(tr!("piv.pin_policy"), &pin_sel))
+                                .child(field(tr!("openpgp.touch_policy"), &touch_sel)),
                         )
                         .child(
                             Entry::new(&mgm)
@@ -330,7 +339,9 @@ impl PivViewModel {
                         ),
                 )
                 .on_ok(move |_, window, cx| {
-                    if !replacing { ok(window, cx); }
+                    if !replacing {
+                        ok(window, cx);
+                    }
                     false
                 })
                 .footer({
@@ -340,7 +351,13 @@ impl PivViewModel {
                             .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("gen")
-                            .primary().when(replacing, |b| b.danger()).label(if replacing { "Regenerate" } else { "Generate" })
+                            .primary()
+                            .when(replacing, |b| b.danger())
+                            .label(if replacing {
+                                tr!("openpgp.regenerate")
+                            } else {
+                                tr!("common.generate")
+                            })
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -369,14 +386,22 @@ impl PivViewModel {
                 Ok(der) => {
                     let pem = der_to_pem(&der);
                     match std::fs::write(&path, pem) {
-                        Ok(_) => cx.emit(PivEvent::Notification(format!(
-                            "Certificate saved to {}",
-                            path.display()
-                        ))),
-                        Err(e) => cx.emit(PivEvent::Notification(format!("Save failed: {e}"))),
+                        Ok(_) => cx.emit(PivEvent::Notification(
+                            rust_i18n::t!("piv.certificate_saved_to", value = path.display())
+                                .into_owned(),
+                        )),
+                        Err(e) => cx.emit(PivEvent::Notification(
+                            rust_i18n::t!("offboard.save_failed_e", e = e).into_owned(),
+                        )),
                     }
                 }
-                Err(e) => cx.emit(PivEvent::Notification(format!("Export failed: {e}"))),
+                Err(e) => cx.emit(PivEvent::Notification(
+                    rust_i18n::t!(
+                        "piv.export_failed_e",
+                        e = crate::language::diagnostic(&e.to_string())
+                    )
+                    .into_owned(),
+                )),
             });
         }));
     }
@@ -389,11 +414,23 @@ impl PivViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let title = if is_puk { "Change PUK" } else { "Change PIN" };
+        let title = if is_puk {
+            tr!("piv.change_puk")
+        } else {
+            tr!("pin.change")
+        };
         self.two_secret_dialog(
             title,
-            if is_puk { "Current PUK" } else { "Current PIN" },
-            if is_puk { "New PUK" } else { "New PIN" },
+            if is_puk {
+                tr!("piv.current_puk")
+            } else {
+                tr!("common.current_pin")
+            },
+            if is_puk {
+                tr!("piv.new_puk")
+            } else {
+                tr!("common.new_pin")
+            },
             window,
             cx,
             move |cur, new| {
@@ -404,22 +441,22 @@ impl PivViewModel {
                 }
             },
             if is_puk {
-                "PUK changed."
+                tr!("piv.puk_changed")
             } else {
-                "PIN changed."
+                tr!("piv.pin_changed")
             },
         );
     }
 
     pub(super) fn open_unblock_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.two_secret_dialog(
-            "Unblock PIN",
+            tr!("piv.unblock_pin"),
             "PUK",
-            "New PIN",
+            tr!("common.new_pin"),
             window,
             cx,
             DeviceRepo::piv_unblock_pin_blocking,
-            "PIN unblocked.",
+            tr!("piv.pin_unblocked"),
         );
     }
 
@@ -515,7 +552,7 @@ impl PivViewModel {
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_delete_cert_blocking(slot, auth),
-                        "Certificate deleted.",
+                        tr!("piv.certificate_deleted"),
                         status,
                         cx,
                     );
@@ -527,10 +564,14 @@ impl PivViewModel {
 
             let btn = submit.clone();
             dialog
-                .title(format!("Delete certificate — {}", piv::slot_label(slot)))
-                .child(
-                    "Clears this slot's certificate (the key stays). Requires the management key.",
+                .title(
+                    rust_i18n::t!(
+                        "piv.delete_certificate",
+                        value = crate::language::device_label(piv::slot_label(slot))
+                    )
+                    .into_owned(),
                 )
+                .child(tr!("piv.clears_this_slot_s_certificate_the"))
                 .child(
                     gpui_kit::component::v_flex().gap_2().pb_2().child(
                         Entry::new(&mgm)
@@ -586,7 +627,7 @@ impl PivViewModel {
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_set_retries_blocking(auth, pin_v, pt, ut),
-                        "Retry counters updated (PIN/PUK reset to defaults).",
+                        tr!("piv.retry_counters_updated_pin_puk_reset"),
                         status,
                         cx,
                     );
@@ -608,8 +649,8 @@ impl PivViewModel {
                     .child(Picker::new(sel))
             };
             dialog
-                .title("Set PIN Retries")
-                .child("Resets the PIN and PUK to their defaults and sets new retry limits.")
+                .title(tr!("piv.set_pin_retries"))
+                .child(tr!("piv.resets_the_pin_and_puk_to"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
@@ -617,8 +658,8 @@ impl PivViewModel {
                         .child(
                             gpui_kit::component::h_flex()
                                 .gap_3()
-                                .child(field("PIN retries", &pin_tries))
-                                .child(field("PUK retries", &puk_tries)),
+                                .child(field(tr!("piv.pin_retries"), &pin_tries))
+                                .child(field(tr!("piv.puk_retries"), &puk_tries)),
                         )
                         .child(
                             Entry::new(&pin)
@@ -653,9 +694,9 @@ impl PivViewModel {
         let cur_algo = self.mgm_algo();
         let protected = self.mgm_protected();
         let cur_label = if protected {
-            "PIN (unlocks the current management key)"
+            tr!("piv.pin_unlocks_the_current_management_key")
         } else {
-            "Current management key (hex)"
+            tr!("piv.current_management_key_hex")
         };
         let cur = self.mgm_input(window, cx);
         let new = cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx));
@@ -691,10 +732,7 @@ impl PivViewModel {
                 let new_key = match hex::decode(new.read(cx).text().to_string().trim()) {
                     Ok(k) if piv_key_len_ok(new_algo, k.len()) => k,
                     _ => {
-                        return notify(
-                            cx,
-                            "New key length must match the algorithm (16/24/32 bytes)",
-                        );
+                        return notify(cx, tr!("piv.new_key_length_must_match_the"));
                     }
                 };
                 let touch = selected_key(&touch_sel, OPT_MGM_TOUCH, cx) == 1;
@@ -703,7 +741,7 @@ impl PivViewModel {
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_set_mgm_blocking(current, new_algo, new_key, touch),
-                        "Management key changed.",
+                        tr!("piv.management_key_changed"),
                         status,
                         cx,
                     );
@@ -726,20 +764,24 @@ impl PivViewModel {
                     .child(Picker::new(sel))
             };
             dialog
-                .title("Change Management Key")
-                .child("Sets a new PIV management key. Store it safely — it is required for all key/cert changes.")
+                .title(tr!("piv.change_management_key"))
+                .child(tr!("piv.sets_a_new_piv_management_key"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(Entry::new(&cur).when(protected, Entry::password).label(cur_label))
+                        .child(
+                            Entry::new(&cur)
+                                .when(protected, Entry::password)
+                                .label(cur_label),
+                        )
                         .child(
                             gpui_kit::component::h_flex()
                                 .gap_3()
-                                .child(field("New algorithm", &algo_sel))
-                                .child(field("Touch", &touch_sel)),
+                                .child(field(tr!("piv.new_algorithm"), &algo_sel))
+                                .child(field(tr!("accounts.touch"), &touch_sel)),
                         )
-                        .child("New key (hex)")
+                        .child(tr!("piv.new_key_hex"))
                         .child(
                             gpui_kit::component::h_flex()
                                 .gap_2()
@@ -764,7 +806,8 @@ impl PivViewModel {
                             .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
-                            .danger().label(rust_i18n::t!("common.change").into_owned())
+                            .danger()
+                            .label(rust_i18n::t!("common.change").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -784,7 +827,7 @@ impl PivViewModel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Select certificate (PEM or DER)".into()),
+            prompt: Some(tr!("piv.select_certificate_pem_or_der").into()),
         });
         let view = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
@@ -796,14 +839,16 @@ impl PivViewModel {
             };
             let Ok(bytes) = std::fs::read(&path) else {
                 let _ = view.update(cx, |_, cx| {
-                    cx.emit(PivEvent::Notification("Could not read file".into()))
+                    cx.emit(PivEvent::Notification(
+                        tr!("piv.could_not_read_file").into(),
+                    ))
                 });
                 return;
             };
             let Some(der) = cert_pem_to_der(&bytes) else {
                 let _ = view.update(cx, |_, cx| {
                     cx.emit(PivEvent::Notification(
-                        "Not a valid PEM/DER certificate".into(),
+                        tr!("piv.not_a_valid_pem_der_certificate").into(),
                     ))
                 });
                 return;
@@ -827,7 +872,7 @@ impl PivViewModel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Select private key (PEM or DER)".into()),
+            prompt: Some(tr!("piv.select_private_key_pem_or_der").into()),
         });
         let view = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
@@ -839,7 +884,9 @@ impl PivViewModel {
             };
             let Ok(bytes) = std::fs::read(&path) else {
                 let _ = view.update(cx, |_, cx| {
-                    cx.emit(PivEvent::Notification("Could not read file".into()))
+                    cx.emit(PivEvent::Notification(
+                        tr!("piv.could_not_read_file").into(),
+                    ))
                 });
                 return;
             };
@@ -875,9 +922,9 @@ impl PivViewModel {
                 window.close_dialog(cx);
                 let status = dialog::open_status_dialog(
                     if is_key {
-                        "Importing Key"
+                        tr!("piv.importing_key")
                     } else {
-                        "Importing Certificate"
+                        tr!("piv.importing_certificate")
                     },
                     window,
                     cx,
@@ -886,14 +933,14 @@ impl PivViewModel {
                     if is_key {
                         this.run(
                             move || DeviceRepo::piv_import_key_blocking(slot, file, auth),
-                            "Key imported.",
+                            tr!("piv.key_imported"),
                             status,
                             cx,
                         );
                     } else {
                         this.run(
                             move || DeviceRepo::piv_import_cert_blocking(slot, file, auth),
-                            "Certificate imported.",
+                            tr!("piv.certificate_imported"),
                             status,
                             cx,
                         );
@@ -911,11 +958,22 @@ impl PivViewModel {
             let ok = submit.clone();
             let btn = submit.clone();
             dialog
-                .title(format!("Import {} — {}", if is_key { "Key" } else { "Certificate" }, piv::slot_label(slot)))
+                .title(
+                    rust_i18n::t!(
+                        "piv.import",
+                        kind = if is_key {
+                            tr!("piv.key")
+                        } else {
+                            tr!("piv.certificate")
+                        },
+                        slot = crate::language::device_label(piv::slot_label(slot))
+                    )
+                    .into_owned(),
+                )
                 .child(match (replacing, is_key) {
-                    (true, true) => "Importing replaces any existing private key. The current certificate may no longer match. This cannot be undone.",
-                    (true, false) => "Importing replaces this slot's certificate. This cannot be undone.",
-                    _ => "Enter the management key to authorise the import.",
+                    (true, true) => tr!("piv.importing_replaces_any_existing_private_key"),
+                    (true, false) => tr!("piv.importing_replaces_this_slot_s_certificate"),
+                    _ => tr!("piv.enter_the_management_key_to_authorise"),
                 })
                 .child(
                     gpui_kit::component::v_flex().gap_2().pb_2().child(
@@ -925,7 +983,9 @@ impl PivViewModel {
                     ),
                 )
                 .on_ok(move |_, window, cx| {
-                    if !replacing { ok(window, cx); }
+                    if !replacing {
+                        ok(window, cx);
+                    }
                     false
                 })
                 .footer({
@@ -935,7 +995,13 @@ impl PivViewModel {
                             .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
-                            .primary().when(replacing, |b| b.danger()).label(if replacing { "Replace" } else { "Import" })
+                            .primary()
+                            .when(replacing, |b| b.danger())
+                            .label(if replacing {
+                                tr!("accounts.replace")
+                            } else {
+                                tr!("attestation.import")
+                            })
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -960,13 +1026,21 @@ impl PivViewModel {
             let der = blocking::unblock(move || DeviceRepo::piv_attest_blocking(slot)).await;
             let _ = view.update(cx, |_, cx| match der {
                 Ok(der) => match std::fs::write(&path, der_to_pem(&der)) {
-                    Ok(_) => cx.emit(PivEvent::Notification(format!(
-                        "Attestation saved to {}",
-                        path.display()
-                    ))),
-                    Err(e) => cx.emit(PivEvent::Notification(format!("Save failed: {e}"))),
+                    Ok(_) => cx.emit(PivEvent::Notification(
+                        rust_i18n::t!("piv.attestation_saved_to", value = path.display())
+                            .into_owned(),
+                    )),
+                    Err(e) => cx.emit(PivEvent::Notification(
+                        rust_i18n::t!("offboard.save_failed_e", e = e).into_owned(),
+                    )),
                 },
-                Err(e) => cx.emit(PivEvent::Notification(format!("Attestation failed: {e}"))),
+                Err(e) => cx.emit(PivEvent::Notification(
+                    rust_i18n::t!(
+                        "piv.attestation_failed_e",
+                        e = crate::language::diagnostic(&e.to_string())
+                    )
+                    .into_owned(),
+                )),
             });
         }));
     }
@@ -996,7 +1070,7 @@ impl PivViewModel {
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_delete_key_blocking(slot, auth),
-                        "Key deleted.",
+                        tr!("piv.key_deleted"),
                         status,
                         cx,
                     );
@@ -1008,13 +1082,20 @@ impl PivViewModel {
 
             let btn = submit.clone();
             dialog
-                .title(format!("Delete key — {}", piv::slot_label(slot)))
-                .child("Permanently deletes this slot's key and certificate. Requires the management key.")
+                .title(
+                    rust_i18n::t!(
+                        "piv.delete_key_detail",
+                        value = crate::language::device_label(piv::slot_label(slot))
+                    )
+                    .into_owned(),
+                )
+                .child(tr!("piv.permanently_deletes_this_slot_s_key"))
                 .child(
-                    gpui_kit::component::v_flex()
-                        .gap_2()
-                        .pb_2()
-                        .child(Entry::new(&mgm).when(protected, Entry::password).label(mgm_label)),
+                    gpui_kit::component::v_flex().gap_2().pb_2().child(
+                        Entry::new(&mgm)
+                            .when(protected, Entry::password)
+                            .label(mgm_label),
+                    ),
                 )
                 .on_ok(|_, _, _| false)
                 .footer({
@@ -1053,7 +1134,7 @@ impl PivViewModel {
                 if dst == src {
                     let _ = view.update(cx, |_, cx| {
                         cx.emit(PivEvent::Notification(
-                            "Choose a different destination slot".into(),
+                            tr!("piv.choose_a_different_destination_slot").into(),
                         ));
                     });
                     return;
@@ -1063,7 +1144,7 @@ impl PivViewModel {
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::piv_move_key_blocking(src, dst, auth),
-                        "Key moved.",
+                        tr!("piv.key_moved"),
                         status,
                         cx,
                     );
@@ -1076,13 +1157,19 @@ impl PivViewModel {
 
             let btn = submit.clone();
             dialog
-                .title(format!("Move key from {}", piv::slot_label(src)))
-                .child("Moves the key + certificate to another slot (overwrites the destination).")
+                .title(
+                    rust_i18n::t!(
+                        "piv.move_key_from",
+                        value = crate::language::device_label(piv::slot_label(src))
+                    )
+                    .into_owned(),
+                )
+                .child(tr!("piv.moves_the_key_certificate_to_another"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child("Destination slot")
+                        .child(tr!("piv.destination_slot"))
                         .child(Picker::new(&dst_sel))
                         .child(
                             Entry::new(&mgm)
@@ -1111,9 +1198,9 @@ impl PivViewModel {
     pub(super) fn open_reset_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         dialog::open_confirm(
-            "Reset PIV Applet",
-            "This blocks the PIN and PUK, then factory-resets PIV — deleting ALL keys and certificates and restoring the default PIN/PUK/management key. This cannot be undone.".to_string(),
-            "Reset",
+            tr!("piv.reset_piv_applet_detail"),
+            tr!("piv.this_blocks_the_pin_and_puk").to_string(),
+            tr!("accounts.reset"),
             gpui_kit::component::button::ButtonVariant::Danger,
             window,
             cx,
@@ -1121,7 +1208,12 @@ impl PivViewModel {
                 window.close_dialog(cx);
                 let status = dialog::open_status_dialog("Resetting PIV", window, cx);
                 let _ = view.update(cx, |this, cx| {
-                    this.run(DeviceRepo::piv_reset_blocking, "PIV applet reset.", status, cx);
+                    this.run(
+                        DeviceRepo::piv_reset_blocking,
+                        tr!("piv.piv_applet_reset"),
+                        status,
+                        cx,
+                    );
                 });
             },
         );

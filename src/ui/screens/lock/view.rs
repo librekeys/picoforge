@@ -13,16 +13,18 @@ impl LockViewModel {
         let theme = cx.theme();
         let copy = {
             let p = phrase.to_string();
-            labeled_button("lk-copy", "Copy").on_click(cx.listener(move |_, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(p.clone()));
-            }))
+            labeled_button("lk-copy", tr!("gpui_component.Input.Copy")).on_click(cx.listener(
+                move |_, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(p.clone()));
+                },
+            ))
         };
-        let clear = labeled_button("lk-clear", "Clear from screen")
+        let clear = labeled_button("lk-clear", tr!("backup.clear_from_screen"))
             .on_click(cx.listener(|this, _, _, cx| this.clear_lock_key(cx)));
 
         Card::new()
-            .title("Lock key")
-            .description("Shown once — you need it to unlock after every power-cycle")
+            .title(tr!("lock.lock_key"))
+            .description(tr!("lock.shown_once_you_need_it_to"))
             .icon(Icon::default().path("icons/key-round.svg"))
             .header_right(h_flex().gap_2().child(copy).child(clear))
             .child(
@@ -35,7 +37,7 @@ impl LockViewModel {
                             .bg(theme.warning)
                             .text_color(theme.warning_foreground)
                             .text_sm()
-                            .child("Lose this and the only recovery is a FIDO factory reset, which destroys this identity. Store it offline."),
+                            .child(tr!("lock.lose_this_and_the_only_recovery")),
                     )
                     .child(
                         div()
@@ -73,87 +75,98 @@ impl Render for LockViewModel {
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let enable_btn = action_button("lk-enable")
-            .label("Engage lock")
+            .label(tr!("lock.engage_lock"))
             .danger()
             .disabled(self.loading || locked)
             .on_click(cx.listener(|this, _, window, cx| this.open_enable(window, cx)));
-        let unlock_btn = labeled_button("lk-unlock", "Unlock")
+        let unlock_btn = labeled_button("lk-unlock", tr!("accounts.unlock"))
             .disabled(self.loading || !locked)
             .on_click(cx.listener(|this, _, window, cx| this.open_unlock(window, cx)));
-        let disable_btn = labeled_button("lk-disable", "Disable lock")
+        let disable_btn = labeled_button("lk-disable", tr!("lock.disable_lock"))
             .danger()
             .disabled(self.loading || !locked)
             .on_click(cx.listener(|this, _, window, cx| this.open_disable(window, cx)));
 
         let status_card = {
-            let body =
-                match status {
-                    Some(s) => {
-                        let state = if s.locked {
-                            if s.unlocked {
-                                "locked, unlocked for this power-cycle"
-                            } else {
-                                "locked — unlock before any FIDO login"
-                            }
+            let body = match status {
+                Some(s) => {
+                    let state = if s.locked {
+                        if s.unlocked {
+                            tr!("lock.locked_unlocked_for_this_power_cycle")
                         } else {
-                            "not locked (plaintext seed)"
-                        };
-                        let (dot, color) = if s.locked && !s.unlocked {
-                            ("●", theme.danger_foreground)
-                        } else if s.locked {
-                            ("●", theme.green)
-                        } else {
-                            ("●", theme.muted_foreground)
-                        };
-                        v_flex()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .child(div().text_color(color).child(dot))
-                                    .child(div().text_sm().child(format!("State: {state}"))),
-                            )
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                                format!("Seed present: {}", if s.has_seed { "yes" } else { "no" }),
-                            ))
-                            .into_any_element()
-                    }
-                    None => div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child("Reading lock state…")
-                        .into_any_element(),
-                };
+                            tr!("lock.locked_unlock_before_any_fido_login")
+                        }
+                    } else {
+                        tr!("lock.not_locked_plaintext_seed")
+                    };
+                    let (dot, color) = if s.locked && !s.unlocked {
+                        ("●", theme.danger_foreground)
+                    } else if s.locked {
+                        ("●", theme.green)
+                    } else {
+                        ("●", theme.muted_foreground)
+                    };
+                    v_flex()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(div().text_color(color).child(dot))
+                                .child(div().text_sm().child(
+                                    rust_i18n::t!("lock.state_state", state = state).into_owned(),
+                                )),
+                        )
+                        .child(
+                            div().text_sm().text_color(theme.muted_foreground).child(
+                                rust_i18n::t!(
+                                    "backup.seed_present",
+                                    value = if s.has_seed {
+                                        tr!("labels.yes")
+                                    } else {
+                                        tr!("labels.no")
+                                    }
+                                )
+                                .into_owned(),
+                            ),
+                        )
+                        .into_any_element()
+                }
+                None => div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("lock.reading_lock_state"))
+                    .into_any_element(),
+            };
             Card::new()
-                .title("Lock status")
-                .description("Whether the seed is wrapped at rest")
+                .title(tr!("lock.lock_status"))
+                .description(tr!("lock.whether_the_seed_is_wrapped_at"))
                 .icon(Icon::default().path("icons/lock.svg"))
                 .header_right(refresh_btn)
                 .child(body)
         };
 
         let actions_card = Card::new()
-            .title("Actions")
-            .description("Engage, unlock, or disable the at-rest lock")
+            .title(tr!("lock.actions"))
+            .description(tr!("lock.engage_unlock_or_disable_the_at"))
             .icon(Icon::default().path("icons/lock-open.svg"))
             .child(setting_rows(
                 [
                     action_row(
-                        "Engage lock",
-                        "Wrap the seed and reveal a new lock key (PIN + touch)",
+                        tr!("lock.engage_lock"),
+                        tr!("lock.wrap_the_seed_and_reveal_a"),
                         enable_btn,
                         theme,
                     ),
                     action_row(
-                        "Unlock",
-                        "Load the seed for this power-cycle (lock key)",
+                        tr!("accounts.unlock"),
+                        tr!("lock.load_the_seed_for_this_power"),
                         unlock_btn,
                         theme,
                     ),
                     action_row(
-                        "Disable lock",
-                        "Restore the plaintext seed (lock key + PIN)",
+                        tr!("lock.disable_lock"),
+                        tr!("lock.restore_the_plaintext_seed_lock_key"),
                         disable_btn,
                         theme,
                     ),

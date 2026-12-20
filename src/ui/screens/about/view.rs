@@ -31,7 +31,9 @@ impl Render for AboutViewModel {
             .px(px(18.))
             .py(px(3.))
             .font_bold()
-            .accessibility_label(format!("Copy version {label}"))
+            .accessibility_label(
+                rust_i18n::t!("shell.copy_version_label", label = label).into_owned(),
+            )
             .tooltip(rust_i18n::t!("about.copy").into_owned())
             .label(label)
             .on_click(move |_, window, cx| {
@@ -97,7 +99,7 @@ impl Render for AboutViewModel {
                                                     .font_medium()
                                                     .text_color(theme.foreground)
                                                     .items_end()
-                                                    .child("PicoForge Contributers"),
+                                                    .child(tr!("shell.picoforge_contributors")),
                                             ),
                                     )
                                     .child(
@@ -126,13 +128,15 @@ impl Render for AboutViewModel {
                                             cx.open_url("https://github.com/librekeys/picoforge")
                                         },
                                     ))
-                                    .child(resource_button("wiki_btn", "Wiki").on_click(
-                                        |_, _, cx| {
-                                            cx.open_url(
-                                                "https://github.com/librekeys/picoforge/wiki",
-                                            )
-                                        },
-                                    )),
+                                    .child(
+                                        resource_button("wiki_btn", tr!("shell.wiki")).on_click(
+                                            |_, _, cx| {
+                                                cx.open_url(
+                                                    "https://github.com/librekeys/picoforge/wiki",
+                                                )
+                                            },
+                                        ),
+                                    ),
                             ),
                     ),
                 ),

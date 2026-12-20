@@ -61,7 +61,7 @@ fn open_pin_setup(device: &Entity<DeviceRepo>, required: bool, window: &mut Wind
                     device.update(cx, |repo, cx| repo.update_fido_info(cx));
                 }
                 let _ = handle.update(cx, |d, cx| match result {
-                    Ok(_) => d.set_success("PIN set up successfully.".into(), cx),
+                    Ok(_) => d.set_success(tr!("lock.pin_set_up_successfully").into(), cx),
                     Err(error) => d.set_error(error, cx),
                 });
             });

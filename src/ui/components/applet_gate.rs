@@ -20,11 +20,22 @@ impl AppletGate {
             Self::Ready => None,
             Self::CcidOff => Some((
                 rust_i18n::t!("gate.ccid").into_owned(),
-                rust_i18n::t!("gate.enable").into_owned(),
+                rust_i18n::t!(
+                    "gate.enable",
+                    section = tr!("nav.configuration"),
+                    setting = tr!("config.hardware_endpoints")
+                )
+                .into_owned(),
             )),
             Self::Disabled(name) => Some((
                 rust_i18n::t!("gate.disabled").into_owned(),
-                rust_i18n::t!("gate.app", name = name).into_owned(),
+                rust_i18n::t!(
+                    "gate.app",
+                    name = name,
+                    section = tr!("nav.configuration"),
+                    setting = tr!("config.usb_applications")
+                )
+                .into_owned(),
             )),
             Self::Unsupported => Some((
                 rust_i18n::t!("gate.unavailable").into_owned(),

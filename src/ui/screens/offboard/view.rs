@@ -28,24 +28,39 @@ impl OffboardViewModel {
                     .py_1()
                     .items_center()
                     .child(div().w(px(16.)).text_color(color).child(mark))
-                    .child(div().w(px(120.)).font_medium().child(s.name.clone()))
+                    .child(
+                        div()
+                            .w(px(120.))
+                            .font_medium()
+                            .child(crate::language::device_label(&s.name).to_owned()),
+                    )
                     .child(
                         div()
                             .flex_1()
                             .text_sm()
                             .text_color(theme.muted_foreground)
-                            .child(s.detail.clone()),
+                            .child(match s.detail.as_str() {
+                                "ok" => tr!("audit.ok").to_owned(),
+                                "none" => tr!("offboard.no_attestation").to_owned(),
+                                other => crate::language::diagnostic(other),
+                            }),
                     )
                     .into_any_element(),
             );
         }
 
         let (verdict, vcolor) = if !r.all_ok() {
-            ("Finished with failures", theme.danger_foreground)
+            (
+                tr!("offboard.finished_with_failures"),
+                theme.danger_foreground,
+            )
         } else if r.signed {
-            ("All wiped · receipt signed", theme.green)
+            (tr!("offboard.all_wiped_receipt_signed"), theme.green)
         } else {
-            ("All wiped · receipt unsigned", theme.muted_foreground)
+            (
+                tr!("offboard.all_wiped_receipt_unsigned"),
+                theme.muted_foreground,
+            )
         };
 
         let save_btn = outlined_button("off-save")
@@ -70,7 +85,9 @@ impl OffboardViewModel {
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("Attestation fingerprint (match against inventory)"),
+                            .child(tr!(
+                                "offboard.attestation_fingerprint_match_against_inventory"
+                            )),
                     )
                     .child(
                         div()
@@ -82,8 +99,8 @@ impl OffboardViewModel {
         }
 
         Card::new()
-            .title("Offboard receipt")
-            .description("Per-applet wipe results and the signed checkpoint")
+            .title(tr!("offboard.offboard_receipt"))
+            .description(tr!("offboard.per_applet_wipe_results_and_the"))
             .icon(Icon::default().path("icons/scroll-text.svg"))
             .header_right(save_btn)
             .child(col)

@@ -51,9 +51,18 @@ impl HomeViewModel {
             && let Some(bcd) = status.info.bcd_device
         {
             if let Some(ver) = Self::rs_key_version_from_bcd(bcd) {
-                format!("RS-Key {} (build 0x{:04X})", ver, bcd)
+                rust_i18n::t!(
+                    "home.rs_key_build_0x_04x",
+                    version = ver,
+                    build = format!("{:04X}", bcd)
+                )
+                .into_owned()
             } else {
-                format!("RS-Key build 0x{:04X}", bcd)
+                rust_i18n::t!(
+                    "home.rs_key_build_0x_04x_detail",
+                    value = format!("{:04X}", bcd)
+                )
+                .into_owned()
             }
         } else {
             format!("v{}", status.info.firmware_version)
@@ -96,19 +105,19 @@ impl HomeViewModel {
                             .grid_cols(2)
                             .gap_4()
                             .child(Self::render_kv(
-                                &rust_i18n::t!("home.serial").into_owned(),
+                                tr!("home.serial"),
                                 info.serial.clone(),
                                 theme,
                                 true,
                             ))
                             .child(Self::render_kv(
-                                &rust_i18n::t!("home.version").into_owned(),
+                                tr!("home.version"),
                                 Self::firmware_version_label(status),
                                 theme,
                                 true,
                             ))
                             .child(Self::render_kv(
-                                &rust_i18n::t!("home.type").into_owned(),
+                                tr!("home.type"),
                                 status.firmware_type.to_string(),
                                 theme,
                                 false,
@@ -120,7 +129,7 @@ impl HomeViewModel {
                                 true,
                             ))
                             .child(Self::render_kv(
-                                &rust_i18n::t!("home.manufacturer").into_owned(),
+                                tr!("home.manufacturer"),
                                 info.manufacturer
                                     .clone()
                                     .unwrap_or_else(|| rust_i18n::t!("home.unknown").into_owned()),
@@ -128,7 +137,7 @@ impl HomeViewModel {
                                 false,
                             ))
                             .child(Self::render_kv(
-                                &rust_i18n::t!("home.product").into_owned(),
+                                tr!("home.product"),
                                 config.product_name.clone(),
                                 theme,
                                 false,
@@ -237,7 +246,7 @@ impl HomeViewModel {
                             )
                             .child(div().text_color(theme.foreground).child(
                                 if fido.versions.is_empty() {
-                                    "N/A".to_string()
+                                    tr!("home.n_a").to_string()
                                 } else {
                                     fido.versions.join(" · ")
                                 },
@@ -428,12 +437,18 @@ impl HomeViewModel {
                             .child(
                                 config
                                     .touch_timeout
-                                    .map(|t| format!("{}s", t))
+                                    .map(|t| {
+                                        rust_i18n::t!("common.seconds_short", seconds = t)
+                                            .into_owned()
+                                    })
                                     .or_else(|| {
                                         config.effective_touch_timeout.map(|t| {
                                             rust_i18n::t!(
                                                 "home.default_value",
-                                                value = format!("{t}s")
+                                                value = rust_i18n::t!(
+                                                    "common.seconds_short",
+                                                    seconds = t
+                                                )
                                             )
                                             .into_owned()
                                         })

@@ -27,11 +27,11 @@ impl Render for SecurityViewModel {
                 v_flex()
                     .flex_1()
                     .gap_1()
-                    .child(div().font_bold().child("Feature Unstable"))
+                    .child(div().font_bold().child(tr!("security.feature_unstable")))
                     .child(
                         div()
                             .text_sm()
-                            .child("This feature is under development and disabled for safety."),
+                            .child(tr!("security.this_feature_is_under_development_and")),
                     ),
             );
 
@@ -39,15 +39,16 @@ impl Render for SecurityViewModel {
         let rows = setting_rows(
             [
                 action_row(
-                    "Enable Secure Boot",
-                    "Verifies the firmware signature on startup",
-                    setting_switch("secure-boot-switch", "Enable Secure Boot").disabled(true),
+                    tr!("security.enable_secure_boot"),
+                    tr!("security.verifies_the_firmware_signature_on_startup"),
+                    setting_switch("secure-boot-switch", tr!("security.enable_secure_boot"))
+                        .disabled(true),
                     theme,
                 ),
                 action_row(
-                    "Secure Lock",
-                    "Prevents reading key material through debug ports",
-                    setting_switch("secure-lock-switch", "Secure Lock").disabled(true),
+                    tr!("home.lock"),
+                    tr!("security.prevents_reading_key_material_through_debug"),
+                    setting_switch("secure-lock-switch", tr!("home.lock")).disabled(true),
                     theme,
                 ),
                 h_flex()
@@ -57,7 +58,7 @@ impl Render for SecurityViewModel {
                     .child(
                         setting_switch(
                             "confirm-switch",
-                            "I understand the risks of bricking my device.",
+                            tr!("security.i_understand_the_risks_of_bricking"),
                         )
                         .disabled(true),
                     )
@@ -65,7 +66,7 @@ impl Render for SecurityViewModel {
                         div()
                             .flex_1()
                             .text_color(theme.danger_foreground)
-                            .child("I understand the risks of bricking my device."),
+                            .child(tr!("security.i_understand_the_risks_of_bricking")),
                     ),
             ],
             theme,
@@ -74,10 +75,10 @@ impl Render for SecurityViewModel {
             .gap_6()
             .w_full()
             .child(warning)
-            .child(Card::new().title("Lock Settings").child(rows))
+            .child(Card::new().title(tr!("security.lock_settings")).child(rows))
             .child(
                 h_flex().justify_end().child(
-                    labeled_button("lock-device-btn", "Permanently Lock Device")
+                    labeled_button("lock-device-btn", tr!("security.permanently_lock_device"))
                         .danger()
                         .disabled(true),
                 ),

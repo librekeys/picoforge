@@ -97,10 +97,12 @@ fn window_buttons(
             })
             .map(|button| {
                 let (icon, label) = match button {
-                    WindowButton::Minimize => ("icons/window-minimize.svg", "Minimize"),
-                    WindowButton::Maximize if maximized => ("icons/window-restore.svg", "Restore"),
-                    WindowButton::Maximize => ("icons/window-maximize.svg", "Maximize"),
-                    WindowButton::Close => ("icons/window-close.svg", "Close"),
+                    WindowButton::Minimize => ("icons/window-minimize.svg", tr!("shell.minimize")),
+                    WindowButton::Maximize if maximized => {
+                        ("icons/window-restore.svg", tr!("shell.restore"))
+                    }
+                    WindowButton::Maximize => ("icons/window-maximize.svg", tr!("shell.maximize")),
+                    WindowButton::Close => ("icons/window-close.svg", tr!("common.close")),
                 };
                 Button::new(button.id())
                     .group(button.id())

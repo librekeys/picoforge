@@ -83,7 +83,16 @@ fn check_warning_wrap(window: &mut Window, cx: &mut App) {
         let flag = flag.clone();
         sheet.child(canvas(
             move |_, window, cx| {
-                let warning = super::screens::accounts::view_model::PASSWORD_WARNING;
+                // A short translation may fit on one line at 400 px. Also exercise
+                // the longer lock warning in each locale and zoom level.
+                let password = super::screens::accounts::view_model::password_warning();
+                let warning = tr!("lock.wraps_the_fido_seed_under_a");
+                let password_full = measure_warning(400., password, window, cx);
+                let password_narrow = measure_warning(220., password, window, cx);
+                assert!(
+                    password_narrow.height > password_full.height,
+                    "{password_narrow:?} vs {password_full:?} for {password}"
+                );
                 let short = measure_warning(400., "Warning", window, cx);
                 let full = measure_warning(400., warning, window, cx);
                 let narrow = measure_warning(220., warning, window, cx);
@@ -282,9 +291,38 @@ fn adwaita_modes_and_pin_dialogs() {
                     handle
                         .update(cx, |_, window, cx| {
                             assert_eq!(cx.theme().theme_name(), &name);
-                            check_warning_wrap(window, cx);
-                            render_screens(&view, window, cx);
-                            check_details_and_progress(window, cx);
+                            use super::components::{
+                                applet_gate::AppletGate,
+                                form::{select_state, selected_key},
+                            };
+                            let options = [("Never", 1), ("Always", 3)];
+                            let selection = select_state(window, cx, &options, 1);
+                            for (locale, title) in [
+                                ("en", "Stored Passkeys"),
+                                ("mr", "साठवलेल्या पासकी"),
+                                ("hi", "सहेजी गई पासकी"),
+                                ("en", "Stored Passkeys"),
+                            ] {
+                                crate::language::apply(locale, cx);
+                                assert_eq!(tr!("passkeys.stored_passkeys"), title);
+                                assert_eq!(selected_key(&selection, &options, cx), 3);
+                                let (_, message) = AppletGate::Disabled("OTP").message().unwrap();
+                                assert!(message.contains(tr!("config.usb_applications")));
+                                assert!(message.contains("OTP"));
+                                let (_, message) = AppletGate::CcidOff.message().unwrap();
+                                assert!(message.contains(tr!("config.hardware_endpoints")));
+                                assert_eq!(crate::language::device_label("0xff"), "0xff");
+                                assert_eq!(crate::language::device_label("unknown"), tr!("home.unknown"));
+                                let pin_error = crate::language::diagnostic("Device Error: PIN blocked (0x32). Device reset may be required.");
+                                assert!(pin_error.contains("0x32"));
+                                assert!(pin_error.contains(tr!("errors.pin_blocked")));
+                                assert_eq!(crate::language::diagnostic("transport 0xAB"), "transport 0xAB");
+                                let uri_error = crate::hal::applets::oath::parse_otpauth("otpauth://totp/demo").unwrap_err();
+                                assert_eq!(crate::language::diagnostic(&uri_error), tr!("errors.missing_secret"));
+                                check_warning_wrap(window, cx);
+                                render_screens(&view, window, cx);
+                                check_details_and_progress(window, cx);
+                            }
                         })
                         .unwrap();
                     cx.update(|cx| cx.set_reduce_motion(true));

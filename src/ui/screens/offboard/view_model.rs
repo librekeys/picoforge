@@ -84,7 +84,7 @@ impl OffboardViewModel {
                     return;
                 }
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Offboarding", window, cx);
+                let status = dialog::open_status_dialog(tr!("offboard.in_progress"), window, cx);
                 let serial = serial.clone();
                 let _ = view.update(cx, |this, cx| this.run_offboard(serial, status, cx));
             })
@@ -127,10 +127,7 @@ impl OffboardViewModel {
         }
         self.loading = true;
         let _ = status.update(cx, |d, cx| {
-            d.set_loading(
-                "Wiping… touch the device (BOOTSEL) when it blinks (several times).",
-                cx,
-            )
+            d.set_loading(tr!("offboard.wiping_touch_the_device_bootsel_when"), cx)
         });
         cx.notify();
         let weak = cx.entity().downgrade();
@@ -142,13 +139,23 @@ impl OffboardViewModel {
                     Ok(report) => {
                         let msg = if report.all_ok() {
                             if report.signed {
-                                "Offboarded — all applets wiped, receipt signed.".to_string()
+                                tr!("offboard.offboarded_all_applets_wiped_receipt_signed")
+                                    .to_string()
                             } else {
-                                "Offboarded — all applets wiped (receipt UNSIGNED: no OTP DEVK)."
+                                tr!("offboard.offboarded_all_applets_wiped_receipt_unsigned")
                                     .to_string()
                             }
                         } else {
-                            format!("Offboard finished WITH FAILURES: {:?}", report.failures())
+                            rust_i18n::t!(
+                                "offboard.offboard_finished_with_failures",
+                                value = report
+                                    .failures()
+                                    .into_iter()
+                                    .map(crate::language::device_label)
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                            .into_owned()
                         };
                         this.report = Some(report);
                         let _ = status.update(cx, |d, cx| d.set_success(msg, cx));
@@ -186,11 +193,12 @@ impl OffboardViewModel {
                 return;
             };
             let _ = view.update(cx, |_, cx| match std::fs::write(&path, json) {
-                Ok(_) => cx.emit(OffboardEvent::Notification(format!(
-                    "Receipt saved to {}",
-                    path.display()
-                ))),
-                Err(e) => cx.emit(OffboardEvent::Notification(format!("Save failed: {e}"))),
+                Ok(_) => cx.emit(OffboardEvent::Notification(
+                    rust_i18n::t!("offboard.receipt_saved_to", value = path.display()).into_owned(),
+                )),
+                Err(e) => cx.emit(OffboardEvent::Notification(
+                    rust_i18n::t!("offboard.save_failed_e", e = e).into_owned(),
+                )),
             });
         }));
     }

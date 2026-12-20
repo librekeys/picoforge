@@ -24,8 +24,8 @@ fn kv(label: &str, value: String, theme: &Theme) -> impl IntoElement {
 
 fn origin_label(o: u8) -> &'static str {
     match o {
-        piv::ORIGIN_GENERATED => "generated",
-        piv::ORIGIN_IMPORTED => "imported",
+        piv::ORIGIN_GENERATED => tr!("labels.generated"),
+        piv::ORIGIN_IMPORTED => tr!("labels.imported"),
         _ => "?",
     }
 }
@@ -40,10 +40,18 @@ impl PivViewModel {
             .map(|m| m.origin == piv::ORIGIN_GENERATED)
             .unwrap_or(false);
         let status_text = match s.meta {
-            Some(m) => format!("{} · {}", piv::algo_label(m.algo), origin_label(m.origin)),
-            None => "Empty".to_string(),
+            Some(m) => format!(
+                "{} · {}",
+                crate::language::device_label(piv::algo_label(m.algo)),
+                origin_label(m.origin)
+            ),
+            None => tr!("openpgp.empty").to_string(),
         };
-        let cert = if s.has_cert { " · certificate" } else { "" };
+        let cert = if s.has_cert {
+            tr!("labels.certificate")
+        } else {
+            ""
+        };
         let d = self.loading;
 
         macro_rules! btn {
@@ -61,7 +69,11 @@ impl PivViewModel {
         let mut btns: Vec<AnyElement> = vec![
             labeled_button(
                 format!("gen-{slot:02x}"),
-                if has_key { "Regenerate" } else { "Generate" },
+                if has_key {
+                    tr!("openpgp.regenerate")
+                } else {
+                    tr!("common.generate")
+                },
             )
             .when(has_key || s.has_cert, |b| b.danger())
             .disabled(d)
@@ -69,30 +81,38 @@ impl PivViewModel {
                 this.open_generate_dialog(slot, window, cx);
             }))
             .into_any_element(),
-            btn!("impk", "Import key", open_import_key, has_key || s.has_cert),
-            btn!("impc", "Import cert", open_import_cert, s.has_cert),
+            btn!(
+                "impk",
+                tr!("piv.import_key"),
+                open_import_key,
+                has_key || s.has_cert
+            ),
+            btn!("impc", tr!("piv.import_cert"), open_import_cert, s.has_cert),
         ];
         if s.has_cert {
-            btns.push(btn!("exp", "Export cert", open_export_cert, false));
+            btns.push(btn!("exp", tr!("piv.export_cert"), open_export_cert, false));
         }
         if is_generated {
-            btns.push(btn!("att", "Attest", open_attest, false));
+            btns.push(btn!("att", tr!("piv.attest"), open_attest, false));
         }
         if has_key {
-            btns.push(btn!("mv", "Move", open_move_key, true));
+            btns.push(btn!("mv", tr!("common.move"), open_move_key, true));
         }
         if s.has_cert {
-            btns.push(btn!("delc", "Delete cert", open_delete_cert, true));
+            btns.push(btn!("delc", tr!("piv.delete_cert"), open_delete_cert, true));
         }
         if has_key {
             btns.push(
-                labeled_button(SharedString::from(format!("delk-{slot:02x}")), "Delete key")
-                    .danger()
-                    .disabled(d)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_delete_key(slot, window, cx);
-                    }))
-                    .into_any_element(),
+                labeled_button(
+                    SharedString::from(format!("delk-{slot:02x}")),
+                    tr!("piv.delete_key"),
+                )
+                .danger()
+                .disabled(d)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_delete_key(slot, window, cx);
+                }))
+                .into_any_element(),
             );
         }
 
@@ -102,7 +122,11 @@ impl PivViewModel {
             .child(
                 v_flex()
                     .gap_0p5()
-                    .child(div().font_medium().child(piv::slot_label(slot)))
+                    .child(
+                        div()
+                            .font_medium()
+                            .child(crate::language::device_label(piv::slot_label(slot))),
+                    )
                     .child(
                         div()
                             .text_sm()
@@ -148,18 +172,18 @@ impl Render for PivViewModel {
             labeled_button("piv-change-pin", rust_i18n::t!("pin.change").into_owned()).on_click(
                 cx.listener(|this, _, window, cx| this.open_change_pin(false, window, cx)),
             );
-        let change_puk_btn = labeled_button("piv-change-puk", "Change PUK")
+        let change_puk_btn = labeled_button("piv-change-puk", tr!("piv.change_puk"))
             .on_click(cx.listener(|this, _, window, cx| this.open_change_pin(true, window, cx)));
-        let unblock_btn = labeled_button("piv-unblock", "Unblock PIN")
+        let unblock_btn = labeled_button("piv-unblock", tr!("piv.unblock_pin"))
             .on_click(cx.listener(|this, _, window, cx| this.open_unblock_pin(window, cx)));
-        let retries_btn = labeled_button("piv-retries", "Set retries")
+        let retries_btn = labeled_button("piv-retries", tr!("piv.set_retries"))
             .danger()
             .on_click(cx.listener(|this, _, window, cx| this.open_set_retries(window, cx)));
-        let mgm_btn = labeled_button("piv-mgm", "Change key")
+        let mgm_btn = labeled_button("piv-mgm", tr!("piv.change_key"))
             .danger()
             .on_click(cx.listener(|this, _, window, cx| this.open_change_mgm(window, cx)));
         let reset_btn = action_button("piv-reset")
-            .label("Reset PIV applet")
+            .label(tr!("piv.reset_piv_applet"))
             .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_reset_dialog(window, cx)));
@@ -175,7 +199,11 @@ impl Render for PivViewModel {
                                 "{}/{}{}",
                                 p.left,
                                 p.total,
-                                if p.is_default { " (default)" } else { "" }
+                                if p.is_default {
+                                    tr!("labels.default")
+                                } else {
+                                    ""
+                                }
                             )
                         })
                         .unwrap_or_else(|| "—".into());
@@ -186,67 +214,85 @@ impl Render for PivViewModel {
                                 "{}/{}{}",
                                 p.left,
                                 p.total,
-                                if p.is_default { " (default)" } else { "" }
+                                if p.is_default {
+                                    tr!("labels.default")
+                                } else {
+                                    ""
+                                }
                             )
                         })
                         .unwrap_or_else(|| "—".into());
                     let mgm = format!(
                         "{}{}",
-                        piv::algo_label(i.mgm_algo),
-                        if i.mgm_default { " (default)" } else { "" }
+                        crate::language::device_label(piv::algo_label(i.mgm_algo)),
+                        if i.mgm_default {
+                            tr!("labels.default")
+                        } else {
+                            ""
+                        }
                     );
                     div()
                         .grid()
                         .grid_cols(2)
                         .gap_4()
                         .child(kv(
-                            "Firmware",
+                            tr!("piv.firmware"),
                             format!("{}.{}.{}", i.version[0], i.version[1], i.version[2]),
                             theme,
                         ))
-                        .child(kv("Serial", i.serial.to_string(), theme))
-                        .child(kv("PIN tries", pin, theme))
-                        .child(kv("PUK tries", puk, theme))
-                        .child(kv("Management key", mgm, theme))
+                        .child(kv(tr!("openpgp.serial"), i.serial.to_string(), theme))
+                        .child(kv(tr!("piv.pin_tries"), pin, theme))
+                        .child(kv(tr!("piv.puk_tries"), puk, theme))
+                        .child(kv(tr!("piv.management_key"), mgm, theme))
                         .into_any_element()
                 }
                 None => div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("Reading card…")
+                    .child(tr!("openpgp.reading_card"))
                     .into_any_element(),
             };
             Card::new()
-                .title("Card information")
-                .description("PIV card status")
+                .title(tr!("openpgp.card_information"))
+                .description(tr!("piv.piv_card_status"))
                 .icon(Icon::default().path("icons/cpu.svg"))
                 .header_right(refresh_btn)
                 .child(body)
         };
 
         let slots_card = Card::new()
-            .title("Key slots")
-            .description("Certificate slots 9A / 9C / 9D / 9E")
+            .title(tr!("piv.key_slots"))
+            .description(tr!("piv.certificate_slots_9a_9c_9d_9e"))
             .icon(Icon::default().path("icons/key.svg"))
             .child(setting_rows(slot_rows, theme));
 
         let pin_card = Card::new()
-            .title("PIN & PUK")
-            .description("Manage the PIV PIN and PUK")
+            .title(tr!("piv.pin_puk"))
+            .description(tr!("piv.manage_the_piv_pin_and_puk"))
             .icon(Icon::default().path("icons/lock.svg"))
             .child(setting_rows(
                 [
-                    action_row("PIN", "Change the 6–8 digit PIV PIN", change_pin_btn, theme),
-                    action_row("PUK", "Change the PIN Unblock Key", change_puk_btn, theme),
                     action_row(
-                        "Unblock",
-                        "Reset a blocked PIN using the PUK",
+                        "PIN",
+                        tr!("piv.change_the_6_8_digit_piv"),
+                        change_pin_btn,
+                        theme,
+                    ),
+                    action_row(
+                        "PUK",
+                        tr!("piv.change_the_pin_unblock_key"),
+                        change_puk_btn,
+                        theme,
+                    ),
+                    action_row(
+                        tr!("piv.unblock"),
+                        tr!("piv.reset_a_blocked_pin_using_the"),
                         unblock_btn,
                         theme,
                     ),
                     action_row(
-                        "Retry limits",
-                        "Set PIN/PUK retries (resets both to defaults)",
+                        tr!("piv.retry_limits"),
+                        tr!("piv.set_pin_puk_retries_resets_both"),
                         retries_btn,
                         theme,
                     ),
@@ -255,23 +301,23 @@ impl Render for PivViewModel {
             ));
 
         let mgm_card = Card::new()
-            .title("Management key")
-            .description("The key that authorises key and certificate changes")
+            .title(tr!("piv.management_key"))
+            .description(tr!("piv.the_key_that_authorises_key_and"))
             .icon(Icon::default().path("icons/key-round.svg"))
             .child(action_row(
-                "Management key",
-                "Change the PIV management key",
+                tr!("piv.management_key"),
+                tr!("piv.change_the_piv_management_key"),
                 mgm_btn,
                 theme,
             ));
 
         let reset_card = Card::new()
-            .title("Reset")
-            .description("Erase all PIV keys and certificates")
+            .title(tr!("accounts.reset"))
+            .description(tr!("piv.erase_all_piv_keys_and_certificates"))
             .icon(Icon::default().path("icons/trash.svg"))
             .child(action_row(
-                "Factory reset PIV",
-                "Blocks PIN+PUK then wipes everything. Cannot be undone.",
+                tr!("piv.factory_reset_piv"),
+                tr!("piv.blocks_pin_puk_then_wipes_everything"),
                 reset_btn,
                 theme,
             ));

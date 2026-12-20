@@ -13,6 +13,7 @@ use ui::app::ApplicationRoot;
 
 pub mod error;
 mod hal;
+#[macro_use]
 mod language;
 
 pub mod logging;

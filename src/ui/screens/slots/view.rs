@@ -17,18 +17,22 @@ impl SlotsViewModel {
         let theme = cx.theme();
 
         let status_text = if configured {
-            let mut s = info.kind.label().to_string();
+            let mut s = crate::language::device_label(info.kind.label()).to_string();
             if info.touch {
-                s.push_str(" · touch");
+                s.push_str(tr!("labels.touch"));
             }
             s
         } else {
-            "Empty".to_string()
+            tr!("openpgp.empty").to_string()
         };
 
         let program_btn = labeled_button(
             format!("prog-{slot}"),
-            if configured { "Reprogram" } else { "Program" },
+            if configured {
+                tr!("slots.reprogram")
+            } else {
+                tr!("slots.program")
+            },
         )
         .when(configured, |b| b.danger())
         .disabled(self.loading || !self.loaded)
@@ -47,7 +51,7 @@ impl SlotsViewModel {
             icon_button(
                 SharedString::from(format!("del-{slot}")),
                 "icons/trash-2.svg",
-                "Delete Slot",
+                tr!("slots.delete_slot"),
             )
             .danger()
             .disabled(self.loading)
@@ -60,7 +64,11 @@ impl SlotsViewModel {
             .child(
                 v_flex()
                     .gap_0p5()
-                    .child(div().font_medium().child(format!("Slot {slot}")))
+                    .child(
+                        div()
+                            .font_medium()
+                            .child(rust_i18n::t!("slots.slot_slot", slot = slot).into_owned()),
+                    )
                     .child(
                         div()
                             .text_sm()
@@ -101,7 +109,7 @@ impl Render for SlotsViewModel {
         }
 
         let theme = cx.theme();
-        let swap_btn = labeled_button("swap-slots", "Swap 1 ↔ 2")
+        let swap_btn = labeled_button("swap-slots", tr!("slots.swap_1_2"))
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_swap_dialog(window, cx)));
         let refresh_btn = refresh_button("refresh-slots")
@@ -111,7 +119,9 @@ impl Render for SlotsViewModel {
 
         let slots_card = Card::new()
             .title(rust_i18n::t!("nav.slots").into_owned())
-            .description(format!("{count} configurable slots"))
+            .description(
+                rust_i18n::t!("slots.count_configurable_slots", count = count).into_owned(),
+            )
             .icon(Icon::default().path("icons/touch-app.svg"))
             .header_right(toolbar)
             .child(setting_rows(cards, theme));
