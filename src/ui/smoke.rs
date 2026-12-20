@@ -211,7 +211,7 @@ fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut 
     });
 }
 
-fn check_pin_fields(change_pin: bool, window: &mut Window, cx: &mut App) {
+fn check_pin_fields(multiple_fields: bool, window: &mut Window, cx: &mut App) {
     window.draw(cx).clear(cx);
     let input = window.focused_input(cx).expect("initial PIN focus");
     assert!(
@@ -222,7 +222,7 @@ fn check_pin_fields(change_pin: bool, window: &mut Window, cx: &mut App) {
             .presentation()
             .is_masked()
     );
-    if change_pin {
+    if multiple_fields {
         window.focus_next(cx);
         window.draw(cx).clear(cx);
         assert!(!input.focus_handle(cx).is_focused(window));
@@ -289,13 +289,20 @@ fn adwaita_modes_and_pin_dialogs() {
                     cx.update(|cx| cx.set_reduce_motion(true));
                     super::screens::accounts::view_model::check_password_dialogs(handle, cx).await;
                     cx.update(|cx| cx.set_reduce_motion(mode == ThemeMode::Light));
-                    for change_pin in [true, false] {
+                    for fields in [3, 2, 1] {
                         handle
                             .update(cx, |_, window, cx| {
-                                if change_pin {
+                                if fields == 3 {
                                     dialog::open_change_pin(window, cx, |_, _, _, _| {
                                         panic!("unexpected PIN change")
                                     });
+                                } else if fields == 2 {
+                                    dialog::open_setup_pin(
+                                        "Set up a PIN to continue.",
+                                        window,
+                                        cx,
+                                        |_, _, _| panic!("unexpected PIN setup"),
+                                    );
                                 } else {
                                     dialog::open_pin_prompt(
                                         "Unlock",
@@ -317,7 +324,7 @@ fn adwaita_modes_and_pin_dialogs() {
                             .timer(Duration::from_millis(20))
                             .await;
                         handle
-                            .update(cx, |_, window, cx| check_pin_fields(change_pin, window, cx))
+                            .update(cx, |_, window, cx| check_pin_fields(fields > 1, window, cx))
                             .unwrap();
                     }
                 }

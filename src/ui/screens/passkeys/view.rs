@@ -19,6 +19,15 @@ use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+// Adwaita dark cards accumulate an 8% white layer over their parent.
+fn credential_surface(theme: &Theme) -> Hsla {
+    if theme.mode.is_dark() {
+        theme.foreground.opacity(0.08)
+    } else {
+        theme.group_box
+    }
+}
+
 impl PasskeysViewModel {
     fn render_enterprise_attestation(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let csr_ready = self.csr_pem.is_some();
@@ -498,9 +507,15 @@ impl PasskeysViewModel {
             .flex_1()
             .min_w(rems(17.))
             .max_w_full()
-            .bg(theme.group_box)
+            .bg(credential_surface(theme))
             .shadow(adwaita_card_shadow(theme))
-            .hover(|s| s.bg(theme.accent))
+            .hover(|s| {
+                s.bg(if theme.mode.is_dark() {
+                    theme.foreground.opacity(0.14)
+                } else {
+                    theme.accent
+                })
+            })
             .child(
                 h_flex()
                     .justify_between()
@@ -515,7 +530,11 @@ impl PasskeysViewModel {
                                 div()
                                     .size_10()
                                     .rounded_md()
-                                    .bg(theme.accent)
+                                    .bg(if theme.mode.is_dark() {
+                                        theme.foreground.opacity(0.08)
+                                    } else {
+                                        theme.accent
+                                    })
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -640,7 +659,7 @@ pub(in crate::ui) fn open_credential_details(
                     ],
                     theme,
                 )
-                .bg(theme.group_box)
+                .bg(credential_surface(theme))
                 .rounded(theme.radius_lg)
                 .px_3(),
             )
@@ -711,5 +730,28 @@ impl Render for PasskeysViewModel {
                 theme,
             ))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Theme, credential_surface};
+    use gpui_kit::component::ThemeSet;
+    use std::rc::Rc;
+
+    #[test]
+    fn only_dark_credentials_layer_over_the_group() {
+        let set: ThemeSet = serde_json::from_str(crate::ui::theme::ADWAITA_THEME).unwrap();
+        for config in set.themes {
+            let mut theme = Theme::default();
+            theme.apply_config(&Rc::new(config));
+            let surface = credential_surface(&theme);
+            if theme.mode.is_dark() {
+                assert_eq!(surface.a, 0.08);
+                assert!(surface.l > theme.group_box.l);
+            } else {
+                assert_eq!(surface, theme.group_box);
+            }
+        }
     }
 }
