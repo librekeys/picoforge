@@ -16,12 +16,14 @@ pub(crate) const LANGUAGES: &[(&str, &str)] = &[
     ("en", "English"),
     ("de", "Deutsch"),
     ("es", "Español"),
+    ("fr", "Français"),
     ("ru", "Русский"),
     ("mr", "मराठी"),
     ("hi", "हिन्दी"),
     ("zh-Hans", "简体中文"),
     ("zh-Hant", "繁體中文"),
     ("ja", "日本語"),
+    ("ko", "한국어"),
 ];
 
 fn resolve(tag: &str) -> Option<&'static str> {
@@ -269,6 +271,8 @@ mod tests {
         }
         for (tag, code) in [
             ("es-MX", "es"),
+            ("fr-CA", "fr"),
+            ("ko_KR.UTF-8", "ko"),
             ("de_AT", "de"),
             ("ru-RU", "ru"),
             ("ja_JP.UTF-8", "ja"),
@@ -279,6 +283,10 @@ mod tests {
 
     #[test]
     fn embedded_translations() {
+        assert_eq!(t!("nav.passkeys", locale = "fr"), "Clés d’accès");
+        assert_eq!(t!("nav.passkeys", locale = "ko"), "패스키");
+        assert_eq!(t!("nav.passkeys", locale = "zh-Hans"), "通行密钥");
+        assert_eq!(t!("nav.passkeys", locale = "zh-Hant"), "通行金鑰");
         assert_eq!(t!("nav.home", locale = "mr"), "मुख्यपृष्ठ");
         assert_eq!(t!("nav.home", locale = "hi"), "होम");
         assert_eq!(t!("nav.home", locale = "zz"), "Home");

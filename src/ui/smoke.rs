@@ -85,13 +85,13 @@ fn check_warning_wrap(window: &mut Window, cx: &mut App) {
             move |_, window, cx| {
                 // A short translation may fit on one line at 400 px. Also exercise
                 // the longer lock warning in each locale and zoom level.
-                let password = super::screens::accounts::view_model::password_warning();
+                let account_warning = super::screens::accounts::view_model::password_warning();
                 let warning = tr!("lock.wraps_the_fido_seed_under_a");
-                let password_full = measure_warning(400., password, window, cx);
-                let password_narrow = measure_warning(220., password, window, cx);
+                let account_full = measure_warning(400., account_warning, window, cx);
+                let account_narrow = measure_warning(220., account_warning, window, cx);
                 assert!(
-                    password_narrow.height > password_full.height,
-                    "{password_narrow:?} vs {password_full:?} for {password}"
+                    account_narrow.height > account_full.height,
+                    "The OATH account warning should wrap onto more lines at 220 px than at 400 px"
                 );
                 let short = measure_warning(400., "Warning", window, cx);
                 let full = measure_warning(400., warning, window, cx);
