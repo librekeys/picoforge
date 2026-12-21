@@ -86,12 +86,12 @@ impl LockViewModel {
         cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("FIDO PIN (required)")
+                .placeholder(tr!("lock.fido_pin_required"))
         })
     }
 
     fn phrase_input(window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
-        cx.new(|cx| InputState::new(window, cx).placeholder("24-word lock key"))
+        cx.new(|cx| InputState::new(window, cx).placeholder(tr!("lock.24_word_lock_key")))
     }
 
     // ── Enable ──────────────────────────────────────────────────────────────
@@ -110,16 +110,16 @@ impl LockViewModel {
                     return;
                 }
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Engaging Lock", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.engage_lock"), window, cx);
                 let _ = view.update(cx, |this, cx| this.run_enable(p, status, cx));
             })
         };
         Self::dialog(
-            "Engage At-Rest Lock",
-            "Wraps the FIDO seed under a fresh lock key and erases the plaintext. After this, EVERY power-cycle needs an unlock before any FIDO login works. Losing the lock key means the only recovery is a factory reset, which destroys this identity. A FIDO PIN is required; touch to confirm.",
+            tr!("lock.engage_at_rest_lock"),
+            tr!("lock.wraps_the_fido_seed_under_a"),
             None,
             pin,
-            ("Engage lock", ButtonVariant::Danger),
+            (tr!("lock.engage_lock"), ButtonVariant::Danger),
             submit,
             window,
             cx,
@@ -137,7 +137,7 @@ impl LockViewModel {
         }
         self.loading = true;
         let _ = status.update(cx, |d, cx| {
-            d.set_loading("Engaging… touch the device (BOOTSEL).", cx)
+            d.set_loading(tr!("lock.engaging_touch_the_device_bootsel"), cx)
         });
         cx.notify();
         let weak = cx.entity().downgrade();
@@ -150,10 +150,7 @@ impl LockViewModel {
                         this.lock_key = Some(phrase);
                         this.load(cx);
                         let _ = status.update(cx, |d, cx| {
-                            d.set_success(
-                                "Locked — write down the lock key shown below; you need it every power-cycle.".into(),
-                                cx,
-                            )
+                            d.set_success(tr!("lock.locked_write_down_the_lock_key").into(), cx)
                         });
                     }
                     Err(e) => {
@@ -178,11 +175,11 @@ impl LockViewModel {
                     return;
                 }
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Unlocking", window, cx);
+                let status = dialog::open_status_dialog(tr!("lock.unlocking"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run_unit(
                         move || DeviceRepo::lock_unlock_blocking(m),
-                        "Unlocked — FIDO works until power-off.",
+                        tr!("lock.unlocked_fido_works_until_power_off"),
                         status,
                         cx,
                     );
@@ -190,10 +187,10 @@ impl LockViewModel {
             })
         };
         Self::dialog_phrase_only(
-            "Unlock Seed",
-            "Loads the seed into RAM for this power cycle using the lock key.",
+            tr!("lock.unlock_seed"),
+            tr!("lock.loads_the_seed_into_ram_for"),
             phrase,
-            ("Unlock", ButtonVariant::Primary),
+            (tr!("accounts.unlock"), ButtonVariant::Primary),
             submit,
             window,
             cx,
@@ -219,11 +216,11 @@ impl LockViewModel {
                     return;
                 }
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Disabling Lock", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.disable_lock"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run_unit(
                         move || DeviceRepo::lock_disable_blocking(p, m),
-                        "Lock disabled — plaintext seed restored.",
+                        tr!("lock.lock_disabled_plaintext_seed_restored"),
                         status,
                         cx,
                     );
@@ -231,11 +228,11 @@ impl LockViewModel {
             })
         };
         Self::dialog(
-            "Disable At-Rest Lock",
-            "Restores the plaintext seed so FIDO works without an unlock. Needs the lock key and the FIDO PIN; touch to confirm.",
-            Some(("Lock key (24 words)", phrase)),
+            tr!("lock.disable_at_rest_lock"),
+            tr!("lock.restores_the_plaintext_seed_so_fido"),
+            Some((tr!("lock.lock_key_24_words"), phrase)),
             pin,
-            ("Disable lock", ButtonVariant::Danger),
+            (tr!("lock.disable_lock"), ButtonVariant::Danger),
             submit,
             window,
             cx,
@@ -254,7 +251,7 @@ impl LockViewModel {
         }
         self.loading = true;
         let _ = status.update(cx, |d, cx| {
-            d.set_loading("Working… touch the device (BOOTSEL) if it blinks.", cx)
+            d.set_loading(tr!("lock.working_touch_the_device_bootsel_if"), cx)
         });
         cx.notify();
         let weak = cx.entity().downgrade();
@@ -308,7 +305,7 @@ impl LockViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("go")
                             .with_variant(action_variant)
@@ -341,7 +338,7 @@ impl LockViewModel {
                     gpui_kit::component::v_flex()
                         .gap_2()
                         .pb_2()
-                        .child(Entry::new(&phrase).label("Lock key (24 words)")),
+                        .child(Entry::new(&phrase).label(tr!("lock.lock_key_24_words"))),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -351,7 +348,7 @@ impl LockViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("go")
                             .with_variant(action_variant)

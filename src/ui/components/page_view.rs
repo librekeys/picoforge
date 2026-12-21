@@ -112,8 +112,8 @@ pub(crate) fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElem
 pub(crate) fn no_device(theme: &Theme) -> Div {
     status_page(
         "icons/key-round.svg",
-        "No Device Connected",
-        "Connect a security key to get started.".into(),
+        tr!("common.empty"),
+        rust_i18n::t!("common.connect").into_owned(),
         theme,
     )
 }

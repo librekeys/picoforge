@@ -62,6 +62,7 @@ pub(crate) fn window_header(
                 .child(toggle)
                 .child(div().flex_1())
                 .child(switcher)
+                .child(crate::language::picker())
                 .when(
                     show_controls && layout.right.iter().any(Option::is_some),
                     |row| row.child(window_buttons(layout.right, window, cx)),
@@ -96,10 +97,12 @@ fn window_buttons(
             })
             .map(|button| {
                 let (icon, label) = match button {
-                    WindowButton::Minimize => ("icons/window-minimize.svg", "Minimize"),
-                    WindowButton::Maximize if maximized => ("icons/window-restore.svg", "Restore"),
-                    WindowButton::Maximize => ("icons/window-maximize.svg", "Maximize"),
-                    WindowButton::Close => ("icons/window-close.svg", "Close"),
+                    WindowButton::Minimize => ("icons/window-minimize.svg", tr!("shell.minimize")),
+                    WindowButton::Maximize if maximized => {
+                        ("icons/window-restore.svg", tr!("shell.restore"))
+                    }
+                    WindowButton::Maximize => ("icons/window-maximize.svg", tr!("shell.maximize")),
+                    WindowButton::Close => ("icons/window-close.svg", tr!("common.close")),
                 };
                 Button::new(button.id())
                     .group(button.id())

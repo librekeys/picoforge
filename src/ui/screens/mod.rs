@@ -39,15 +39,15 @@ fn open_pin_setup(device: &Entity<DeviceRepo>, required: bool, window: &mut Wind
     let device = device.clone();
     let serial = device.read(cx).selected_key_serial.clone();
     let description = if required {
-        "This action requires a FIDO PIN. Set one up for this security key, then try again."
+        rust_i18n::t!("pin.required").into_owned()
     } else {
-        "Choose a FIDO PIN for this security key."
+        rust_i18n::t!("pin.choose").into_owned()
     };
     dialog::open_setup_pin(description, window, cx, move |pin, handle, cx| {
         let repo = device.read(cx);
         if repo.status.is_none() || repo.selected_key_serial != serial {
             let _ = handle.update(cx, |d, cx| {
-                d.set_error("The security key changed. Cancel and try again.".into(), cx)
+                d.set_error(rust_i18n::t!("pin.changed").into_owned(), cx)
             });
             return;
         }
@@ -61,7 +61,7 @@ fn open_pin_setup(device: &Entity<DeviceRepo>, required: bool, window: &mut Wind
                     device.update(cx, |repo, cx| repo.update_fido_info(cx));
                 }
                 let _ = handle.update(cx, |d, cx| match result {
-                    Ok(_) => d.set_success("PIN set up successfully.".into(), cx),
+                    Ok(_) => d.set_success(tr!("lock.pin_set_up_successfully").into(), cx),
                     Err(error) => d.set_error(error, cx),
                 });
             });

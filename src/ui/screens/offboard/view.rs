@@ -28,28 +28,43 @@ impl OffboardViewModel {
                     .py_1()
                     .items_center()
                     .child(div().w(px(16.)).text_color(color).child(mark))
-                    .child(div().w(px(120.)).font_medium().child(s.name.clone()))
+                    .child(
+                        div()
+                            .w(px(120.))
+                            .font_medium()
+                            .child(crate::language::device_label(&s.name).to_owned()),
+                    )
                     .child(
                         div()
                             .flex_1()
                             .text_sm()
                             .text_color(theme.muted_foreground)
-                            .child(s.detail.clone()),
+                            .child(match s.detail.as_str() {
+                                "ok" => tr!("audit.ok").to_owned(),
+                                "none" => tr!("offboard.no_attestation").to_owned(),
+                                other => crate::language::diagnostic(other),
+                            }),
                     )
                     .into_any_element(),
             );
         }
 
         let (verdict, vcolor) = if !r.all_ok() {
-            ("Finished with failures", theme.danger_foreground)
+            (
+                tr!("offboard.finished_with_failures"),
+                theme.danger_foreground,
+            )
         } else if r.signed {
-            ("All wiped · receipt signed", theme.green)
+            (tr!("offboard.all_wiped_receipt_signed"), theme.green)
         } else {
-            ("All wiped · receipt unsigned", theme.muted_foreground)
+            (
+                tr!("offboard.all_wiped_receipt_unsigned"),
+                theme.muted_foreground,
+            )
         };
 
         let save_btn = outlined_button("off-save")
-            .label("Save receipt (JSON)")
+            .label(rust_i18n::t!("offboard.save").into_owned())
             .on_click(cx.listener(|this, _, window, cx| this.save_receipt(window, cx)));
 
         let mut col = v_flex()
@@ -70,7 +85,9 @@ impl OffboardViewModel {
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("Attestation fingerprint (match against inventory)"),
+                            .child(tr!(
+                                "offboard.attestation_fingerprint_match_against_inventory"
+                            )),
                     )
                     .child(
                         div()
@@ -82,8 +99,8 @@ impl OffboardViewModel {
         }
 
         Card::new()
-            .title("Offboard receipt")
-            .description("Per-applet wipe results and the signed checkpoint")
+            .title(tr!("offboard.offboard_receipt"))
+            .description(tr!("offboard.per_applet_wipe_results_and_the"))
             .icon(Icon::default().path("icons/scroll-text.svg"))
             .header_right(save_btn)
             .child(col)
@@ -93,12 +110,12 @@ impl OffboardViewModel {
 
 impl Render for OffboardViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "Offboard";
-        const SUBTITLE: &str = "Guided full-device wipe with a signed receipt.";
+        let title = rust_i18n::t!("nav.offboard").into_owned();
+        let subtitle = rust_i18n::t!("pages.offboard").into_owned();
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
@@ -106,7 +123,7 @@ impl Render for OffboardViewModel {
         let report_card = self.report.as_ref().map(|_| self.report_card(cx));
 
         let offboard_btn = action_button("off-run")
-            .label("Offboard device")
+            .label(rust_i18n::t!("offboard.action").into_owned())
             .danger()
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_confirm(window, cx)));
@@ -114,8 +131,8 @@ impl Render for OffboardViewModel {
         let theme = cx.theme();
 
         let warn_card = Card::new()
-            .title("Decommission")
-            .description("Wipe every applet and finish with a cryptographic receipt")
+            .title(rust_i18n::t!("offboard.title").into_owned())
+            .description(rust_i18n::t!("offboard.subtitle").into_owned())
             .icon(Icon::default().path("icons/trash-2.svg"))
             .child(
                 v_flex()
@@ -127,21 +144,31 @@ impl Render for OffboardViewModel {
                             .bg(theme.warning)
                             .text_color(theme.warning_foreground)
                             .text_sm()
-                            .child("Erases OTP, OATH, PIV, OpenPGP, the FIDO seed, passkeys, PINs, and org attestation. Irreversible. Needs the CCID interface and several touches."),
+                            .child(rust_i18n::t!("offboard.summary").into_owned()),
                     )
                     .child(
                         setting_row(theme)
                             .child(
                                 v_flex()
                                     .gap_0p5()
-                                    .child(div().font_medium().child(format!("Offboard {serial}")))
-                                    .child(div().text_sm().text_color(theme.muted_foreground).child("Wipe all applets, then sign a receipt")),
+                                    .child(
+                                        div().font_medium().child(
+                                            rust_i18n::t!("offboard.device", serial = serial)
+                                                .into_owned(),
+                                        ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(theme.muted_foreground)
+                                            .child(rust_i18n::t!("offboard.sign").into_owned()),
+                                    ),
                             )
                             .child(offboard_btn),
                     ),
             );
 
         let content = v_flex().gap_6().child(warn_card).children(report_card);
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

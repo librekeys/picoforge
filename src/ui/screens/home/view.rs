@@ -51,9 +51,18 @@ impl HomeViewModel {
             && let Some(bcd) = status.info.bcd_device
         {
             if let Some(ver) = Self::rs_key_version_from_bcd(bcd) {
-                format!("RS-Key {} (build 0x{:04X})", ver, bcd)
+                rust_i18n::t!(
+                    "home.rs_key_build_0x_04x",
+                    version = ver,
+                    build = format!("{:04X}", bcd)
+                )
+                .into_owned()
             } else {
-                format!("RS-Key build 0x{:04X}", bcd)
+                rust_i18n::t!(
+                    "home.rs_key_build_0x_04x_detail",
+                    value = format!("{:04X}", bcd)
+                )
+                .into_owned()
             }
         } else {
             format!("v{}", status.info.firmware_version)
@@ -79,13 +88,13 @@ impl HomeViewModel {
         // not the whole chip — label it honestly and surface objects + chip size.
         let is_rskey = status.firmware_type == FirmwareType::RSKey;
         let flash_label = if is_rskey {
-            "Storage (credentials & config)"
+            rust_i18n::t!("home.storage").into_owned()
         } else {
-            "Flash Memory"
+            rust_i18n::t!("home.flash").into_owned()
         };
 
         Card::new()
-            .title("Device Information")
+            .title(rust_i18n::t!("home.info").into_owned())
             .icon(Icon::default().path("icons/cpu.svg"))
             .child(
                 v_flex()
@@ -96,19 +105,19 @@ impl HomeViewModel {
                             .grid_cols(2)
                             .gap_4()
                             .child(Self::render_kv(
-                                "Serial Number",
+                                tr!("home.serial"),
                                 info.serial.clone(),
                                 theme,
                                 true,
                             ))
                             .child(Self::render_kv(
-                                "Firmware Version",
+                                tr!("home.version"),
                                 Self::firmware_version_label(status),
                                 theme,
                                 true,
                             ))
                             .child(Self::render_kv(
-                                "Firmware Type",
+                                tr!("home.type"),
                                 status.firmware_type.to_string(),
                                 theme,
                                 false,
@@ -120,15 +129,15 @@ impl HomeViewModel {
                                 true,
                             ))
                             .child(Self::render_kv(
-                                "Manufacturer",
+                                tr!("home.manufacturer"),
                                 info.manufacturer
                                     .clone()
-                                    .unwrap_or_else(|| "Unknown".to_string()),
+                                    .unwrap_or_else(|| rust_i18n::t!("home.unknown").into_owned()),
                                 theme,
                                 false,
                             ))
                             .child(Self::render_kv(
-                                "Product Name",
+                                tr!("home.product"),
                                 config.product_name.clone(),
                                 theme,
                                 false,
@@ -151,7 +160,7 @@ impl HomeViewModel {
                                         {
                                             format!("{:.0} / {:.0} KB", used, total)
                                         } else {
-                                            "Not Available".to_string()
+                                            rust_i18n::t!("home.unavailable").into_owned()
                                         },
                                     )),
                             )
@@ -172,7 +181,7 @@ impl HomeViewModel {
                                         .child(
                                             div()
                                                 .text_color(theme.muted_foreground)
-                                                .child("Stored objects"),
+                                                .child(rust_i18n::t!("home.objects").into_owned()),
                                         )
                                         .child(
                                             div()
@@ -189,7 +198,7 @@ impl HomeViewModel {
                                         .child(
                                             div()
                                                 .text_color(theme.muted_foreground)
-                                                .child("Flash chip"),
+                                                .child(rust_i18n::t!("home.chip").into_owned()),
                                         )
                                         .child(
                                             div()
@@ -204,7 +213,7 @@ impl HomeViewModel {
 
     fn render_fido_info(fido: Option<&FidoDeviceInfo>, theme: &Theme) -> impl IntoElement {
         Card::new()
-            .title("FIDO2 Information")
+            .title(rust_i18n::t!("home.fido").into_owned())
             .icon(Icon::default().path("icons/shield.svg"))
             .child(if let Some(fido) = fido {
                 v_flex()
@@ -233,11 +242,11 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("FIDO Versions"),
+                                    .child(rust_i18n::t!("home.versions").into_owned()),
                             )
                             .child(div().text_color(theme.foreground).child(
                                 if fido.versions.is_empty() {
-                                    "N/A".to_string()
+                                    tr!("home.n_a").to_string()
                                 } else {
                                     fido.versions.join(" · ")
                                 },
@@ -248,11 +257,20 @@ impl HomeViewModel {
                         h_flex()
                             .justify_between()
                             .items_center()
-                            .child(div().text_color(theme.muted_foreground).child("PIN Set"))
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(rust_i18n::t!("home.pin").into_owned()),
+                            )
                             .child({
                                 let pin_set =
                                     fido.options.get("clientPin").copied().unwrap_or(false);
-                                Tag::new(if pin_set { "Set" } else { "Not Set" }).active(pin_set)
+                                Tag::new(if pin_set {
+                                    rust_i18n::t!("home.set").into_owned()
+                                } else {
+                                    rust_i18n::t!("home.unset").into_owned()
+                                })
+                                .active(pin_set)
                             }),
                     )
                     .child(
@@ -262,15 +280,15 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("Resident Keys"),
+                                    .child(rust_i18n::t!("home.resident").into_owned()),
                             )
                             .child({
                                 let resident_keys_supported =
                                     fido.options.get("rk").copied().unwrap_or(false);
                                 Tag::new(if resident_keys_supported {
-                                    "Supported"
+                                    rust_i18n::t!("home.supported").into_owned()
                                 } else {
-                                    "Not Supported"
+                                    rust_i18n::t!("home.unsupported").into_owned()
                                 })
                                 .active(resident_keys_supported)
                             }),
@@ -282,7 +300,7 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("Min PIN Length"),
+                                    .child(rust_i18n::t!("home.minimum").into_owned()),
                             )
                             .child(
                                 div()
@@ -298,15 +316,15 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("Enterprise attestation"),
+                                    .child(rust_i18n::t!("home.enterprise").into_owned()),
                             )
                             .child(div().font_medium().text_color(theme.foreground).child({
                                 let enterprise_attestation_set =
                                     fido.options.get("ep").copied().unwrap_or(false);
                                 Tag::new(if enterprise_attestation_set {
-                                    "Set"
+                                    rust_i18n::t!("home.set").into_owned()
                                 } else {
-                                    "Not Set"
+                                    rust_i18n::t!("home.unset").into_owned()
                                 })
                                 .active(enterprise_attestation_set)
                             })),
@@ -319,7 +337,7 @@ impl HomeViewModel {
                                 .child(
                                     div()
                                         .text_color(theme.muted_foreground)
-                                        .child("Remaining Credentials"),
+                                        .child(rust_i18n::t!("home.remaining").into_owned()),
                                 )
                                 .child(
                                     div().font_medium().text_color(theme.foreground).child(
@@ -335,7 +353,7 @@ impl HomeViewModel {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("FIDO information not available")
+                    .child(rust_i18n::t!("home.no_fido").into_owned())
                     .into_any_element()
             })
     }
@@ -345,7 +363,7 @@ impl HomeViewModel {
         let has_fido_config =
             status.firmware_type == FirmwareType::RSKey || status.method != DeviceMethod::Fido;
         Card::new()
-            .title("LED Configuration")
+            .title(rust_i18n::t!("home.led").into_owned())
             .icon(Icon::default().path("icons/microchip.svg"))
             .child(if !has_fido_config {
                 v_flex()
@@ -362,7 +380,7 @@ impl HomeViewModel {
                         div()
                             .text_sm()
                             .text_color(theme.muted_foreground)
-                            .child("Information is not available in Fido only communication mode."),
+                            .child(rust_i18n::t!("home.fido_only").into_owned()),
                     )
                     .into_any_element()
             } else {
@@ -375,18 +393,22 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("LED GPIO Pin"),
+                                    .child(rust_i18n::t!("home.gpio").into_owned()),
                             )
                             .child(
                                 config
                                     .led_gpio
                                     .map(|g| format!("GPIO {}", g))
                                     .or_else(|| {
-                                        config
-                                            .effective_led_gpio
-                                            .map(|g| format!("GPIO {g} (default)"))
+                                        config.effective_led_gpio.map(|g| {
+                                            rust_i18n::t!(
+                                                "home.default_value",
+                                                value = format!("GPIO {g}")
+                                            )
+                                            .into_owned()
+                                        })
                                     })
-                                    .unwrap_or_else(|| "Firmware default".into()),
+                                    .unwrap_or_else(|| rust_i18n::t!("home.default").into_owned()),
                             ),
                     )
                     .child(
@@ -395,13 +417,13 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("LED Brightness"),
+                                    .child(rust_i18n::t!("home.brightness").into_owned()),
                             )
                             .child(
                                 config
                                     .led_brightness
                                     .map(|b| b.to_string())
-                                    .unwrap_or_else(|| "Firmware default".into()),
+                                    .unwrap_or_else(|| rust_i18n::t!("home.default").into_owned()),
                             ),
                     )
                     .child(
@@ -410,18 +432,28 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("Presence Touch Timeout"),
+                                    .child(rust_i18n::t!("home.timeout").into_owned()),
                             )
                             .child(
                                 config
                                     .touch_timeout
-                                    .map(|t| format!("{}s", t))
-                                    .or_else(|| {
-                                        config
-                                            .effective_touch_timeout
-                                            .map(|t| format!("{t}s (default)"))
+                                    .map(|t| {
+                                        rust_i18n::t!("common.seconds_short", seconds = t)
+                                            .into_owned()
                                     })
-                                    .unwrap_or_else(|| "Firmware default".into()),
+                                    .or_else(|| {
+                                        config.effective_touch_timeout.map(|t| {
+                                            rust_i18n::t!(
+                                                "home.default_value",
+                                                value = rust_i18n::t!(
+                                                    "common.seconds_short",
+                                                    seconds = t
+                                                )
+                                            )
+                                            .into_owned()
+                                        })
+                                    })
+                                    .unwrap_or_else(|| rust_i18n::t!("home.default").into_owned()),
                             ),
                     )
                     .child(
@@ -430,11 +462,15 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("LED Dimmable"),
+                                    .child(rust_i18n::t!("home.dimmable").into_owned()),
                             )
                             .child(
-                                Tag::new(if config.led_dimmable { "Yes" } else { "No" })
-                                    .active(config.led_dimmable),
+                                Tag::new(if config.led_dimmable {
+                                    rust_i18n::t!("home.yes").into_owned()
+                                } else {
+                                    rust_i18n::t!("home.no").into_owned()
+                                })
+                                .active(config.led_dimmable),
                             ),
                     )
                     .child(
@@ -443,11 +479,15 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("LED Steady Mode"),
+                                    .child(rust_i18n::t!("home.steady").into_owned()),
                             )
                             .child(
-                                Tag::new(if config.led_steady { "On" } else { "Off" })
-                                    .active(config.led_steady),
+                                Tag::new(if config.led_steady {
+                                    rust_i18n::t!("home.on").into_owned()
+                                } else {
+                                    rust_i18n::t!("home.off").into_owned()
+                                })
+                                .active(config.led_steady),
                             ),
                     )
                     .into_any_element()
@@ -456,7 +496,7 @@ impl HomeViewModel {
 
     fn render_security_status(status: &FullDeviceStatus, theme: &Theme) -> impl IntoElement {
         Card::new()
-            .title("Security Status")
+            .title(rust_i18n::t!("home.security").into_owned())
             .icon(Icon::default().path("icons/shield-check.svg"))
             .child(
                 v_flex()
@@ -466,7 +506,11 @@ impl HomeViewModel {
                         h_flex()
                             .justify_between()
                             .items_center()
-                            .child(div().text_color(theme.muted_foreground).child("Boot Mode"))
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(rust_i18n::t!("home.boot").into_owned()),
+                            )
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -484,9 +528,9 @@ impl HomeViewModel {
                                     })
                                     .child(
                                         Tag::new(if status.secure_boot {
-                                            "Secure Boot"
+                                            rust_i18n::t!("home.secure").into_owned()
                                         } else {
-                                            "Development"
+                                            rust_i18n::t!("home.dev").into_owned()
                                         })
                                         .active(status.secure_boot),
                                     ),
@@ -499,13 +543,13 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("Debug Interface"),
+                                    .child(rust_i18n::t!("home.debug").into_owned()),
                             )
                             .child(div().font_medium().text_color(theme.foreground).child(
                                 if status.secure_lock {
-                                    "Read-out Locked"
+                                    rust_i18n::t!("home.locked").into_owned()
                                 } else {
-                                    "Debug Enabled"
+                                    rust_i18n::t!("home.enabled").into_owned()
                                 },
                             )),
                     )
@@ -516,13 +560,13 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child("Secure Lock"),
+                                    .child(rust_i18n::t!("home.lock").into_owned()),
                             )
                             .child(
                                 Tag::new(if status.secure_lock {
-                                    "Acknowledged"
+                                    rust_i18n::t!("home.ack").into_owned()
                                 } else {
-                                    "Pending"
+                                    rust_i18n::t!("home.pending").into_owned()
                                 })
                                 .active(status.secure_lock),
                             ),
@@ -539,10 +583,12 @@ impl Render for HomeViewModel {
         let columns = if is_wide { 2 } else { 1 };
 
         PageView::build(
-            "Device Overview",
-            "Quick view of your device status and specifications.",
+            rust_i18n::t!("home.title").into_owned(),
+            rust_i18n::t!("home.subtitle").into_owned(),
             if device.loading && !connected {
-                div().child("Reading device…").into_any_element()
+                div()
+                    .child(rust_i18n::t!("home.reading").into_owned())
+                    .into_any_element()
             } else if !connected {
                 no_device(cx.theme()).into_any_element()
             } else {

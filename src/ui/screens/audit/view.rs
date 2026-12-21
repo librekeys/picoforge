@@ -36,12 +36,20 @@ impl AuditViewModel {
                     .child(entry.seq.to_string()),
             )
             .child(
-                div()
-                    .w(px(72.))
-                    .text_color(theme.muted_foreground)
-                    .child(format!("{:.1}s", entry.uptime_s())),
+                div().w(px(72.)).text_color(theme.muted_foreground).child(
+                    rust_i18n::t!(
+                        "common.seconds_short",
+                        seconds = format!("{:.1}", entry.uptime_s())
+                    )
+                    .into_owned(),
+                ),
             )
-            .child(div().w(px(160.)).font_medium().child(entry.event_label()))
+            .child(
+                div()
+                    .w(px(160.))
+                    .font_medium()
+                    .child(crate::language::device_label(&entry.event_label()).to_owned()),
+            )
             .child(
                 div()
                     .w(px(40.))
@@ -64,7 +72,7 @@ impl AuditViewModel {
             return div()
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child("Read the journal to view the security-event log.")
+                .child(tr!("audit.read_the_journal_to_view_the"))
                 .into_any_element();
         };
 
@@ -74,11 +82,11 @@ impl AuditViewModel {
             .text_xs()
             .font_semibold()
             .text_color(theme.muted_foreground)
-            .child(div().w(px(56.)).child("seq"))
-            .child(div().w(px(72.)).child("uptime"))
-            .child(div().w(px(160.)).child("event"))
-            .child(div().w(px(40.)).child("aux"))
-            .child(div().flex_1().child("detail"));
+            .child(div().w(px(56.)).child(tr!("labels.seq")))
+            .child(div().w(px(72.)).child(tr!("labels.uptime")))
+            .child(div().w(px(160.)).child(tr!("labels.event")))
+            .child(div().w(px(40.)).child(tr!("labels.aux")))
+            .child(div().flex_1().child(tr!("labels.detail")));
 
         let mut rows = vec![header.into_any_element()];
         for e in &j.entries {
@@ -89,7 +97,7 @@ impl AuditViewModel {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("No live entries in the window.")
+                    .child(tr!("audit.no_live_entries_in_the_window"))
                     .into_any_element(),
             );
         }
@@ -99,17 +107,26 @@ impl AuditViewModel {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(div().text_sm().child(format!(
-                        "Window [{}, {}) — {} entries, {} folded into the epoch",
-                        j.start,
-                        j.seq_next,
-                        j.entries.len(),
-                        j.start,
-                    )))
-                    .child(mono(theme, format!("epoch  {}", short_hex(&j.epoch))))
+                    .child(
+                        div().text_sm().child(
+                            rust_i18n::t!(
+                                "audit.window_entries_folded_into_the_epoch",
+                                start = j.start,
+                                end = j.seq_next,
+                                count = j.entries.len(),
+                                folded = j.start
+                            )
+                            .into_owned(),
+                        ),
+                    )
                     .child(mono(
                         theme,
-                        format!("head   {}  (chain OK)", short_hex(&j.head)),
+                        rust_i18n::t!("labels.epoch", value = short_hex(&j.epoch)).into_owned(),
+                    ))
+                    .child(mono(
+                        theme,
+                        rust_i18n::t!("audit.head_chain_ok", value = short_hex(&j.head))
+                            .into_owned(),
                     )),
             )
             .child(div().h(px(1.)).bg(theme.border))
@@ -122,14 +139,14 @@ impl AuditViewModel {
             return div()
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child("Verify a signed checkpoint to prove the journal is authentic and the device genuine.")
+                .child(tr!("audit.verify_a_signed_checkpoint_to_prove"))
                 .into_any_element();
         };
 
         let (label, color) = if v.authentic() {
-            ("Authentic ✓", theme.green)
+            (tr!("audit.authentic"), theme.green)
         } else {
-            ("Not trusted ✗", theme.danger_foreground)
+            (tr!("audit.not_trusted"), theme.danger_foreground)
         };
 
         let kv = |k: &str, val: String| {
@@ -150,8 +167,8 @@ impl AuditViewModel {
         };
 
         let expected_line = match v.expected_match {
-            Some(true) => Some(("Pinned key", "matches ✓".to_string())),
-            Some(false) => Some(("Pinned key", "MISMATCH ✗".to_string())),
+            Some(true) => Some((tr!("audit.pinned_key"), tr!("audit.key_matches").to_owned())),
+            Some(false) => Some((tr!("audit.pinned_key"), tr!("audit.mismatch").to_string())),
             None => None,
         };
 
@@ -164,15 +181,28 @@ impl AuditViewModel {
                     .child(div().w(px(10.)).h(px(10.)).rounded_full().bg(color))
                     .child(div().font_semibold().text_color(color).child(label)),
             )
-            .child(div().text_sm().child(format!(
-                "Signature {} · chain head {} · checkpoint over seq {}",
-                if v.signature_ok { "OK" } else { "INVALID" },
-                if v.head_matches { "bound" } else { "MISMATCH" },
-                v.seq_signed,
-            )))
-            .child(kv("Attestation key", v.pubkey_hex.clone()))
+            .child(
+                div().text_sm().child(
+                    rust_i18n::t!(
+                        "audit.signature_chain_head_checkpoint_over_seq",
+                        signature = if v.signature_ok {
+                            tr!("audit.ok")
+                        } else {
+                            tr!("audit.invalid")
+                        },
+                        head = if v.head_matches {
+                            tr!("labels.bound")
+                        } else {
+                            tr!("audit.mismatch_detail")
+                        },
+                        sequence = v.seq_signed
+                    )
+                    .into_owned(),
+                ),
+            )
+            .child(kv(tr!("audit.attestation_key"), v.pubkey_hex.clone()))
             .child(kv(
-                "Fingerprint (pin later with Expected key)",
+                tr!("audit.fingerprint_pin_later_with_expected_key"),
                 v.fingerprint.clone(),
             ));
         if let Some((k, val)) = expected_line {
@@ -184,24 +214,24 @@ impl AuditViewModel {
 
 impl Render for AuditViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE: &str = "Audit";
-        const SUBTITLE: &str = "Tamper-evident security journal.";
+        let title = rust_i18n::t!("nav.audit").into_owned();
+        let subtitle = rust_i18n::t!("pages.audit").into_owned();
 
         if let Some((heading, body)) = self.gate(cx).message() {
             let theme = cx.theme();
-            return PageView::build(TITLE, SUBTITLE, empty_state(heading, body, theme), theme)
+            return PageView::build(title, subtitle, empty_state(&heading, body, theme), theme)
                 .into_any_element();
         }
 
-        let read_btn = labeled_button("audit-read", "Read journal")
+        let read_btn = labeled_button("audit-read", tr!("audit.read_journal"))
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_read(window, cx)));
-        let verify_btn = labeled_button("audit-verify", "Verify")
+        let verify_btn = labeled_button("audit-verify", tr!("audit.verify"))
             .disabled(self.loading)
             .on_click(cx.listener(|this, _, window, cx| this.open_verify(window, cx)));
         let toggle_btn = match self.enabled {
             Some(true) => Some(
-                labeled_button("audit-disable", "Disable")
+                labeled_button("audit-disable", tr!("audit.disable"))
                     .danger()
                     .disabled(self.loading)
                     .on_click(
@@ -209,7 +239,7 @@ impl Render for AuditViewModel {
                     ),
             ),
             Some(false) => Some(
-                labeled_button("audit-enable", "Enable")
+                labeled_button("audit-enable", tr!("audit.enable"))
                     .disabled(self.loading)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_toggle(true, window, cx)),
@@ -225,13 +255,13 @@ impl Render for AuditViewModel {
         let (dot, status_text) = match self.enabled {
             Some(true) => (
                 theme.green,
-                "On — recording security events to the key's flash.",
+                tr!("audit.on_recording_security_events_to_the"),
             ),
             Some(false) => (
                 theme.muted_foreground,
-                "Off — journalling is opt-in; nothing is being recorded.",
+                tr!("audit.off_journalling_is_opt_in_nothing"),
             ),
-            None => (theme.muted_foreground, "Reading status…"),
+            None => (theme.muted_foreground, tr!("audit.reading_status")),
         };
         let status_body = h_flex()
             .gap_2()
@@ -240,8 +270,8 @@ impl Render for AuditViewModel {
             .child(div().text_sm().child(status_text.to_string()));
         let status_card = {
             let mut c = Card::new()
-                .title("Journalling")
-                .description("Turn the tamper-evident journal on or off (PIN + touch)")
+                .title(tr!("audit.journalling"))
+                .description(tr!("audit.turn_the_tamper_evident_journal_on"))
                 .icon(Icon::default().path("icons/book-open.svg"));
             if let Some(btn) = toggle_btn {
                 c = c.header_right(btn);
@@ -250,15 +280,15 @@ impl Render for AuditViewModel {
         };
 
         let journal_card = Card::new()
-            .title("Audit journal")
-            .description("Hash-chained security events (boots, FIDO ops, PIN, config)")
+            .title(tr!("audit.audit_journal"))
+            .description(tr!("audit.hash_chained_security_events_boots_fido"))
             .icon(Icon::default().path("icons/scroll-text.svg"))
             .header_right(read_btn)
             .child(journal_body);
 
         let verify_card = Card::new()
-            .title("Checkpoint verification")
-            .description("DEVK-signed proof of authenticity and device identity")
+            .title(tr!("audit.checkpoint_verification"))
+            .description(tr!("audit.devk_signed_proof_of_authenticity_and"))
             .icon(Icon::default().path("icons/shield-check.svg"))
             .header_right(verify_btn)
             .child(verify_body);
@@ -268,6 +298,6 @@ impl Render for AuditViewModel {
             .child(status_card)
             .child(journal_card)
             .child(verify_card);
-        PageView::build(TITLE, SUBTITLE, content, theme).into_any_element()
+        PageView::build(title, subtitle, content, theme).into_any_element()
     }
 }

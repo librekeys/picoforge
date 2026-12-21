@@ -82,7 +82,7 @@ impl AttestationViewModel {
         cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("FIDO PIN — leave blank to touch instead")
+                .placeholder(tr!("attestation.fido_pin_leave_blank_to_touch"))
         })
     }
 
@@ -94,7 +94,7 @@ impl AttestationViewModel {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Select attestation P-256 private key (PEM/DER)".into()),
+            prompt: Some(tr!("attestation.select_attestation_p_256_private_key").into()),
         });
         let view = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
@@ -106,7 +106,9 @@ impl AttestationViewModel {
             };
             let Ok(key_bytes) = std::fs::read(&key_path) else {
                 let _ = view.update(cx, |_, cx| {
-                    cx.emit(AttestationEvent::Notification("Could not read the key file".into()))
+                    cx.emit(AttestationEvent::Notification(
+                        tr!("attestation.could_not_read_the_key_file").into(),
+                    ))
                 });
                 return;
             };
@@ -116,7 +118,7 @@ impl AttestationViewModel {
                     files: true,
                     directories: false,
                     multiple: false,
-                    prompt: Some("Select certificate chain, leaf first (PEM/DER)".into()),
+                    prompt: Some(tr!("attestation.select_certificate_chain_leaf_first_pem").into()),
                 })
             });
             let Ok(chain_recv) = chain_recv else { return };
@@ -128,7 +130,9 @@ impl AttestationViewModel {
             };
             let Ok(chain_bytes) = std::fs::read(&chain_path) else {
                 let _ = view.update(cx, |_, cx| {
-                    cx.emit(AttestationEvent::Notification("Could not read the chain file".into()))
+                    cx.emit(AttestationEvent::Notification(
+                        tr!("attestation.could_not_read_the_chain_file").into(),
+                    ))
                 });
                 return;
             };
@@ -136,19 +140,27 @@ impl AttestationViewModel {
                 let _ = view.update(cx, |this, cx| {
                     let replacing = this.status.as_ref().is_none_or(|s| s.installed);
                     this.open_pin_dialog(
-                        "Import Org Attestation",
+                        tr!("attestation.import_org_attestation"),
                         if replacing {
-                            "This replaces the organisation's attestation key and certificate chain. This cannot be undone."
+                            tr!("attestation.this_replaces_the_organisation_s_attestation")
                         } else {
-                            "Installs the org attestation key and chain (P-256). Requires the FIDO PIN, or a touch if none is set."
+                            tr!("attestation.installs_the_org_attestation_key_and")
                         },
-                        if replacing { ("Replace", ButtonVariant::Danger) } else { ("Import", ButtonVariant::Primary) },
+                        if replacing {
+                            (tr!("accounts.replace"), ButtonVariant::Danger)
+                        } else {
+                            (tr!("attestation.import"), ButtonVariant::Primary)
+                        },
                         move |pin, this, window, cx| {
-                            let status = dialog::open_status_dialog("Importing Attestation", window, cx);
+                            let status = dialog::open_status_dialog(
+                                tr!("progress.import_attestation"),
+                                window,
+                                cx,
+                            );
                             let (kb, cb) = (key_bytes.clone(), chain_bytes.clone());
                             this.run_unit(
                                 move || DeviceRepo::att_import_blocking(pin, kb, cb),
-                                "Org attestation installed.",
+                                tr!("attestation.org_attestation_installed_detail"),
                                 status,
                                 cx,
                             );
@@ -165,14 +177,15 @@ impl AttestationViewModel {
 
     pub(super) fn open_clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_pin_dialog(
-            "Remove Org Attestation",
-            "Removes the org attestation and reverts to the self-signed device certificate. Requires the FIDO PIN, or a touch if none is set.",
-            ("Remove", ButtonVariant::Danger),
+            tr!("attestation.remove_org_attestation"),
+            tr!("attestation.removes_the_org_attestation_and_reverts"),
+            (tr!("accounts.remove"), ButtonVariant::Danger),
             |pin, this, window, cx| {
-                let status = dialog::open_status_dialog("Removing Attestation", window, cx);
+                let status =
+                    dialog::open_status_dialog(tr!("progress.remove_attestation"), window, cx);
                 this.run_unit(
                     move || DeviceRepo::att_clear_blocking(pin),
-                    "Org attestation removed.",
+                    tr!("attestation.org_attestation_removed"),
                     status,
                     cx,
                 );
@@ -228,7 +241,7 @@ impl AttestationViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("go")
                             .with_variant(variant)
@@ -251,7 +264,7 @@ impl AttestationViewModel {
         }
         self.loading = true;
         let _ = status.update(cx, |d, cx| {
-            d.set_loading("Working… touch the device (BOOTSEL).", cx)
+            d.set_loading(tr!("attestation.working_touch_the_device_bootsel"), cx)
         });
         cx.notify();
         let weak = cx.entity().downgrade();

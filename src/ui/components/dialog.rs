@@ -200,7 +200,7 @@ fn success_content(message: &str, cx: &App) -> Div {
             response_area().child(
                 response_button("done")
                     .primary()
-                    .label("Done")
+                    .label(rust_i18n::t!("pin.done").into_owned())
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             ),
         )
@@ -296,11 +296,15 @@ impl Render for PinPromptContent {
                     .child(Entry::new(&self.pin_input).password().disabled(true))
                     .child(
                         response_area()
-                            .child(response_button("cancel").label("Cancel").disabled(true))
+                            .child(
+                                response_button("cancel")
+                                    .label(rust_i18n::t!("common.cancel").into_owned())
+                                    .disabled(true),
+                            )
                             .child(busy_button(
                                 response_button("confirm")
                                     .with_variant(self.action_variant())
-                                    .label("Loading..."),
+                                    .label(rust_i18n::t!("pin.loading").into_owned()),
                             )),
                     )
                     .into_any_element()
@@ -333,7 +337,7 @@ impl Render for PinPromptContent {
                         response_area()
                             .child(
                                 response_button("cancel")
-                                    .label("Cancel")
+                                    .label(rust_i18n::t!("common.cancel").into_owned())
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
@@ -450,11 +454,15 @@ impl Render for ConfirmContent {
                 .child(self.message.clone())
                 .child(
                     response_area()
-                        .child(response_button("cancel").label("Cancel").disabled(true))
+                        .child(
+                            response_button("cancel")
+                                .label(rust_i18n::t!("common.cancel").into_owned())
+                                .disabled(true),
+                        )
                         .child(busy_button(
                             response_button("ok")
                                 .with_variant(self.ok_variant)
-                                .label("Loading..."),
+                                .label(rust_i18n::t!("pin.loading").into_owned()),
                         )),
                 )
                 .into_any_element(),
@@ -480,11 +488,13 @@ impl Render for ConfirmContent {
                     )
                     .child(
                         response_area()
-                            .child(response_button("cancel").label("Cancel").on_click(
-                                |_, window, cx| {
-                                    window.close_dialog(cx);
-                                },
-                            ))
+                            .child(
+                                response_button("cancel")
+                                    .label(rust_i18n::t!("common.cancel").into_owned())
+                                    .on_click(|_, window, cx| {
+                                        window.close_dialog(cx);
+                                    }),
+                            )
                             .child(
                                 response_button("ok")
                                     .with_variant(ok_variant)
@@ -511,11 +521,13 @@ impl Render for ConfirmContent {
                     .child(self.message.clone())
                     .child(
                         response_area()
-                            .child(response_button("cancel").label("Cancel").on_click(
-                                |_, window, cx| {
-                                    window.close_dialog(cx);
-                                },
-                            ))
+                            .child(
+                                response_button("cancel")
+                                    .label(rust_i18n::t!("common.cancel").into_owned())
+                                    .on_click(|_, window, cx| {
+                                        window.close_dialog(cx);
+                                    }),
+                            )
                             .child(
                                 response_button("ok")
                                     .with_variant(ok_variant)
@@ -606,12 +618,12 @@ impl ChangePinContent {
         }
 
         if new_pin_text != confirm_pin_text {
-            self.set_error("PINs do not match".to_string(), cx);
+            self.set_error(rust_i18n::t!("pin.mismatch").into_owned(), cx);
             return;
         }
 
         if new_pin_text.len() < 4 {
-            self.set_error("PIN must be at least 4 characters".to_string(), cx);
+            self.set_error(rust_i18n::t!("pin.minimum").into_owned(), cx);
             return;
         }
 
@@ -630,36 +642,40 @@ impl Render for ChangePinContent {
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
-                .child("Enter your current PIN and choose a new one.")
+                .child(rust_i18n::t!("pin.instructions").into_owned())
                 .child(
                     v_flex()
                         .gap_2()
                         .child(
                             Entry::new(&self.current_pin)
                                 .password()
-                                .label("Current PIN")
+                                .label(rust_i18n::t!("common.current_pin").into_owned())
                                 .disabled(true),
                         )
                         .child(
                             Entry::new(&self.new_pin)
                                 .password()
-                                .label("New PIN")
+                                .label(rust_i18n::t!("common.new_pin").into_owned())
                                 .disabled(true),
                         )
                         .child(
                             Entry::new(&self.confirm_pin)
                                 .password()
-                                .label("Confirm New PIN")
+                                .label(rust_i18n::t!("common.confirm_pin").into_owned())
                                 .disabled(true),
                         ),
                 )
                 .child(
                     response_area()
-                        .child(response_button("cancel").label("Cancel").disabled(true))
+                        .child(
+                            response_button("cancel")
+                                .label(rust_i18n::t!("common.cancel").into_owned())
+                                .disabled(true),
+                        )
                         .child(busy_button(
                             response_button("confirm")
                                 .primary()
-                                .label("Changing PIN..."),
+                                .label(rust_i18n::t!("pin.changing").into_owned()),
                         )),
                 )
                 .into_any_element(),
@@ -673,7 +689,7 @@ impl Render for ChangePinContent {
 
                 v_flex()
                     .gap_4()
-                    .child("Enter your current PIN and choose a new one.")
+                    .child(rust_i18n::t!("pin.instructions").into_owned())
                     .child(
                         div()
                             .px_3()
@@ -690,26 +706,30 @@ impl Render for ChangePinContent {
                             .child(
                                 Entry::new(&current_pin_entity)
                                     .password()
-                                    .label("Current PIN"),
+                                    .label(rust_i18n::t!("common.current_pin").into_owned()),
                             )
-                            .child(Entry::new(&new_pin_entity).password().label("New PIN"))
+                            .child(
+                                Entry::new(&new_pin_entity)
+                                    .password()
+                                    .label(rust_i18n::t!("common.new_pin").into_owned()),
+                            )
                             .child(
                                 Entry::new(&confirm_pin_entity)
                                     .password()
-                                    .label("Confirm New PIN"),
+                                    .label(rust_i18n::t!("common.confirm_pin").into_owned()),
                             ),
                     )
                     .child(
                         response_area()
                             .child(
                                 response_button("cancel")
-                                    .label("Cancel")
+                                    .label(rust_i18n::t!("common.cancel").into_owned())
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
                                 response_button("confirm")
                                     .primary()
-                                    .label("Confirm")
+                                    .label(rust_i18n::t!("pin.confirm").into_owned())
                                     .on_click(move |_, _, cx| {
                                         let current_pin_text =
                                             current_pin_entity.read(cx).text().to_string();
@@ -726,7 +746,7 @@ impl Render for ChangePinContent {
                                             if let Some(h) = handle.upgrade() {
                                                 h.update(cx, |this, cx| {
                                                     this.set_error(
-                                                        "PINs do not match".to_string(),
+                                                        rust_i18n::t!("pin.mismatch").into_owned(),
                                                         cx,
                                                     );
                                                 });
@@ -738,8 +758,7 @@ impl Render for ChangePinContent {
                                             if let Some(h) = handle.upgrade() {
                                                 h.update(cx, |this, cx| {
                                                     this.set_error(
-                                                        "PIN must be at least 4 characters"
-                                                            .to_string(),
+                                                        rust_i18n::t!("pin.minimum").into_owned(),
                                                         cx,
                                                     );
                                                 });
@@ -771,33 +790,37 @@ impl Render for ChangePinContent {
 
                 v_flex()
                     .gap_4()
-                    .child("Enter your current PIN and choose a new one.")
+                    .child(rust_i18n::t!("pin.instructions").into_owned())
                     .child(
                         v_flex()
                             .gap_2()
                             .child(
                                 Entry::new(&current_pin_entity)
                                     .password()
-                                    .label("Current PIN"),
+                                    .label(rust_i18n::t!("common.current_pin").into_owned()),
                             )
-                            .child(Entry::new(&new_pin_entity).password().label("New PIN"))
+                            .child(
+                                Entry::new(&new_pin_entity)
+                                    .password()
+                                    .label(rust_i18n::t!("common.new_pin").into_owned()),
+                            )
                             .child(
                                 Entry::new(&confirm_pin_entity)
                                     .password()
-                                    .label("Confirm New PIN"),
+                                    .label(rust_i18n::t!("common.confirm_pin").into_owned()),
                             ),
                     )
                     .child(
                         response_area()
                             .child(
                                 response_button("cancel")
-                                    .label("Cancel")
+                                    .label(rust_i18n::t!("common.cancel").into_owned())
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
                                 response_button("confirm")
                                     .primary()
-                                    .label("Confirm")
+                                    .label(rust_i18n::t!("pin.confirm").into_owned())
                                     .on_click(move |_, _, cx| {
                                         let current_pin_text =
                                             current_pin_entity.read(cx).text().to_string();
@@ -814,7 +837,7 @@ impl Render for ChangePinContent {
                                             if let Some(h) = handle.upgrade() {
                                                 h.update(cx, |this, cx| {
                                                     this.set_error(
-                                                        "PINs do not match".to_string(),
+                                                        rust_i18n::t!("pin.mismatch").into_owned(),
                                                         cx,
                                                     );
                                                 });
@@ -826,8 +849,7 @@ impl Render for ChangePinContent {
                                             if let Some(h) = handle.upgrade() {
                                                 h.update(cx, |this, cx| {
                                                     this.set_error(
-                                                        "PIN must be at least 4 characters"
-                                                            .to_string(),
+                                                        rust_i18n::t!("pin.minimum").into_owned(),
                                                         cx,
                                                     );
                                                 });
@@ -888,7 +910,7 @@ pub fn open_change_pin(
     open_modal(window, cx, move |dialog, _, _| {
         dialog
             .text_center()
-            .title("Change PIN")
+            .title(rust_i18n::t!("pin.change").into_owned())
             .child(content.clone())
             .overlay_closable(false)
     });
@@ -896,7 +918,7 @@ pub fn open_change_pin(
 
 /// Dialog content for setting an initial FIDO PIN.
 pub struct SetPinContent {
-    description: &'static str,
+    description: String,
     phase: DialogPhase,
     new_pin: Entity<InputState>,
     confirm_pin: Entity<InputState>,
@@ -931,12 +953,12 @@ impl SetPinContent {
         let confirm_pin_text = self.confirm_pin.read(cx).text().to_string();
 
         if new_pin_text != confirm_pin_text {
-            self.set_error("PINs do not match".to_string(), cx);
+            self.set_error(rust_i18n::t!("pin.mismatch").into_owned(), cx);
             return;
         }
 
         if new_pin_text.len() < 4 {
-            self.set_error("PIN must be at least 4 characters".to_string(), cx);
+            self.set_error(rust_i18n::t!("pin.minimum").into_owned(), cx);
             return;
         }
 
@@ -955,28 +977,34 @@ impl Render for SetPinContent {
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
-                .child(self.description)
+                .child(self.description.clone())
                 .child(
                     v_flex()
                         .gap_2()
                         .child(
                             Entry::new(&self.new_pin)
                                 .password()
-                                .label("New PIN")
+                                .label(rust_i18n::t!("common.new_pin").into_owned())
                                 .disabled(true),
                         )
                         .child(
                             Entry::new(&self.confirm_pin)
                                 .password()
-                                .label("Confirm New PIN")
+                                .label(rust_i18n::t!("common.confirm_pin").into_owned())
                                 .disabled(true),
                         ),
                 )
                 .child(
                     response_area()
-                        .child(response_button("cancel").label("Cancel").disabled(true))
+                        .child(
+                            response_button("cancel")
+                                .label(rust_i18n::t!("common.cancel").into_owned())
+                                .disabled(true),
+                        )
                         .child(busy_button(
-                            response_button("confirm").primary().label("Setting PIN..."),
+                            response_button("confirm")
+                                .primary()
+                                .label(rust_i18n::t!("pin.setting").into_owned()),
                         )),
                 )
                 .into_any_element(),
@@ -988,7 +1016,7 @@ impl Render for SetPinContent {
 
                 v_flex()
                     .gap_4()
-                    .child(self.description)
+                    .child(self.description.clone())
                     .children(if let DialogPhase::Error(err_msg) = &phase {
                         Some(
                             div()
@@ -1006,24 +1034,28 @@ impl Render for SetPinContent {
                     .child(
                         v_flex()
                             .gap_2()
-                            .child(Entry::new(&new_pin_entity).password().label("New PIN"))
+                            .child(
+                                Entry::new(&new_pin_entity)
+                                    .password()
+                                    .label(rust_i18n::t!("common.new_pin").into_owned()),
+                            )
                             .child(
                                 Entry::new(&confirm_pin_entity)
                                     .password()
-                                    .label("Confirm New PIN"),
+                                    .label(rust_i18n::t!("common.confirm_pin").into_owned()),
                             ),
                     )
                     .child(
                         response_area()
                             .child(
                                 response_button("cancel")
-                                    .label("Cancel")
+                                    .label(rust_i18n::t!("common.cancel").into_owned())
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
                                 response_button("confirm")
                                     .primary()
-                                    .label("Set Up PIN")
+                                    .label(rust_i18n::t!("pin.setup").into_owned())
                                     .on_click(move |_, _, cx| {
                                         let _ =
                                             handle.update(cx, |this, cx| this.trigger_confirm(cx));
@@ -1038,7 +1070,7 @@ impl Render for SetPinContent {
 
 /// Open a dialog to set an initial FIDO PIN.
 pub fn open_setup_pin(
-    description: &'static str,
+    description: impl Into<String>,
     window: &mut Window,
     cx: &mut App,
     on_confirm: impl Fn(String, WeakEntity<SetPinContent>, &mut App) + 'static,
@@ -1059,7 +1091,7 @@ pub fn open_setup_pin(
         );
 
         SetPinContent {
-            description,
+            description: description.into(),
             phase: DialogPhase::Input,
             new_pin,
             confirm_pin: confirm_for_sub,
@@ -1071,7 +1103,7 @@ pub fn open_setup_pin(
     open_modal(window, cx, move |dialog, _, _| {
         dialog
             .text_center()
-            .title("Set Up PIN")
+            .title(rust_i18n::t!("pin.setup").into_owned())
             .child(content.clone())
             .overlay_closable(false)
     });
@@ -1119,11 +1151,13 @@ impl Render for StatusContent {
                         .child(render_error_message(err_msg.clone(), cx.theme().link)),
                 )
                 .child(
-                    response_area().child(response_button("close").label("Close").on_click(
-                        |_, window, cx| {
-                            window.close_dialog(cx);
-                        },
-                    )),
+                    response_area().child(
+                        response_button("close")
+                            .label(rust_i18n::t!("common.close").into_owned())
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                            }),
+                    ),
                 )
                 .into_any_element(),
 
@@ -1132,16 +1166,20 @@ impl Render for StatusContent {
                 .items_center()
                 .child(msg.clone())
                 .child(busy_button(
-                    action_button("loading").primary().label("Applying..."),
+                    action_button("loading")
+                        .primary()
+                        .label(tr!("shell.applying")),
                 ))
                 .into_any_element(),
 
             _ => v_flex()
                 .gap_4()
                 .items_center()
-                .child("Applying configuration...")
+                .child(tr!("shell.applying_configuration"))
                 .child(busy_button(
-                    action_button("loading").primary().label("Applying..."),
+                    action_button("loading")
+                        .primary()
+                        .label(tr!("shell.applying")),
                 ))
                 .into_any_element(),
         }
@@ -1174,30 +1212,24 @@ pub fn open_status_dialog(
 }
 
 fn render_error_message(msg: String, link_color: Hsla) -> impl IntoElement {
-    let troubleshooting_phrase = "troubleshooting guide";
     let url = "https://github.com/librekeys/picoforge/wiki/Troubleshooting#1-my-key-is-not-detected-by-picoforge-or-picoforge-displays-a-device-status-of-online---fido-and-there-are-some-settings-that-i-cannot-configure";
 
-    if msg.contains(troubleshooting_phrase) {
+    if msg == tr!("shell.the_device_firmware_does_not_support") {
         v_flex()
-            .child("The device firmware does not support being configured in fido only communication mode.")
+            .child(tr!("shell.the_device_firmware_does_not_support"))
             .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .child("Have a look at the")
-                    .child(
-                        div()
-                            .text_color(link_color)
-                            .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                cx.open_url(url);
-                            })
-                            .child(troubleshooting_phrase.to_string()),
-                    )
-                    .child("to fix this"),
+                h_flex().flex_wrap().gap_1().child(
+                    div()
+                        .text_color(link_color)
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            cx.open_url(url);
+                        })
+                        .child(tr!("shell.troubleshooting_guide")),
+                ),
             )
     } else {
-        div().child(msg)
+        div().child(crate::language::diagnostic(&msg))
     }
 }
 

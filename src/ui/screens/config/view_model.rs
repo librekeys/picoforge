@@ -48,9 +48,13 @@ pub enum UsbIdentityPreset {
 impl UsbIdentityPreset {
     pub fn details(&self) -> (SharedString, Option<&'static str>, Option<&'static str>) {
         match self {
-            Self::Custom => ("Custom (Manual Entry)".into(), None, None),
+            Self::Custom => (tr!("config.custom_manual_entry").into(), None, None),
             Self::RSKey => ("RS-Key (1209:F1D2)".into(), Some("1209"), Some("F1D2")),
-            Self::Generic => ("Generic (FEFF:FCFD)".into(), Some("FEFF"), Some("FCFD")),
+            Self::Generic => (
+                tr!("config.generic_feff_fcfd").into(),
+                Some("FEFF"),
+                Some("FCFD"),
+            ),
             Self::LibreKeys => (
                 "LibreKeys One (1D50:619B)".into(),
                 Some("1D50"),
@@ -149,7 +153,7 @@ pub enum LedDriverType {
 impl LedDriverType {
     pub fn label(&self) -> SharedString {
         match self {
-            Self::PicoGpio => "Pico (Standard GPIO)".into(),
+            Self::PicoGpio => tr!("config.pico_standard_gpio").into(),
             Self::PimoroniRgb => "Pimoroni (RGB)".into(),
             Self::Ws2812Neopixel => "WS2812 (Neopixel)".into(),
             Self::Esp32Neopixel => "ESP32 Neopixel".into(),
@@ -181,7 +185,7 @@ impl LedColorOrder {
     pub fn label(&self) -> SharedString {
         match self {
             Self::Rgb => "RGB".into(),
-            Self::Grb => "GRB (swap red/green)".into(),
+            Self::Grb => tr!("config.grb_swap_red_green").into(),
         }
     }
 
@@ -200,14 +204,13 @@ impl LedColorOrder {
 #[derive(Clone, PartialEq)]
 pub(super) struct VendorSelectOption {
     preset: UsbIdentityPreset,
-    label: SharedString,
 }
 
 impl SelectItem for VendorSelectOption {
     type Value = UsbIdentityPreset;
 
     fn title(&self) -> SharedString {
-        self.label.clone()
+        self.preset.details().0
     }
 
     fn value(&self) -> &Self::Value {
@@ -219,14 +222,22 @@ impl SelectItem for VendorSelectOption {
 pub(super) struct DriverSelectOption {
     /// `None` is the "Firmware default" sentinel (row 0); real drivers follow.
     driver_type: Option<LedDriverType>,
-    label: SharedString,
+    effective: Option<LedDriverType>,
 }
 
 impl SelectItem for DriverSelectOption {
     type Value = Option<LedDriverType>;
 
     fn title(&self) -> SharedString {
-        self.label.clone()
+        match (self.driver_type, self.effective) {
+            (Some(driver), _) => driver.label(),
+            (None, Some(driver)) => {
+                rust_i18n::t!("config.firmware_default", value = driver.label())
+                    .into_owned()
+                    .into()
+            }
+            _ => tr!("home.default").into(),
+        }
     }
 
     fn value(&self) -> &Self::Value {
@@ -237,14 +248,13 @@ impl SelectItem for DriverSelectOption {
 #[derive(Clone, PartialEq)]
 pub(super) struct OrderSelectOption {
     order: LedColorOrder,
-    label: SharedString,
 }
 
 impl SelectItem for OrderSelectOption {
     type Value = LedColorOrder;
 
     fn title(&self) -> SharedString {
-        self.label.clone()
+        self.order.label()
     }
 
     fn value(&self) -> &Self::Value {
@@ -301,10 +311,37 @@ pub struct ConfigViewModel {
 }
 
 impl ConfigViewModel {
+    fn placeholders(config: Option<&AppConfig>) -> (String, String) {
+        let led_gpio_placeholder = config
+            .and_then(|c| c.effective_led_gpio)
+            .map(|g| rust_i18n::t!("config.firmware_default_gpio_g", g = g).into_owned())
+            .unwrap_or_else(|| tr!("home.default").to_string());
+        let touch_placeholder = config
+            .and_then(|c| c.effective_touch_timeout)
+            .map(|t| rust_i18n::t!("config.firmware_default_t_s", t = t).into_owned())
+            .unwrap_or_else(|| tr!("config.firmware_default_30s").to_string());
+        (led_gpio_placeholder, touch_placeholder)
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>, models: &AppModels) -> Self {
         let device = models.device.clone();
         cx.subscribe_in(&device, window, |this, _, _: &DeviceEvent, window, cx| {
             this.sync_from_device(window, cx);
+        })
+        .detach();
+
+        // Update only the hints on language changes, preserving edits and selection.
+        cx.observe_global_in::<crate::language::Preference>(window, |this, window, cx| {
+            let (gpio, timeout) =
+                Self::placeholders(this.device.read(cx).status.as_ref().map(|s| &s.config));
+            this.led_gpio_input
+                .update(cx, |input, cx| input.set_placeholder(gpio, window, cx));
+            this.touch_timeout_input
+                .update(cx, |input, cx| input.set_placeholder(timeout, window, cx));
+            this.manufacturer_input.update(cx, |input, cx| {
+                input.set_placeholder(tr!("config.vid_derived_default"), window, cx)
+            });
+            cx.notify();
         })
         .detach();
 
@@ -356,27 +393,13 @@ impl ConfigViewModel {
         let current_led_driver = config.and_then(|c| c.led_driver);
         let current_led_order = config.and_then(|c| c.led_order);
 
-        // Effective values the device reports (CONFIG_READ key 2) — shown as
-        // placeholders / the driver-default label so an unset field displays the
-        // real value, not a bare "firmware default". Computed here into owned
-        // strings so `config`'s borrow of `cx` ends before the `cx.new` widgets.
-        let led_gpio_placeholder = config
-            .and_then(|c| c.effective_led_gpio)
-            .map(|g| format!("Firmware default (GPIO {g})"))
-            .unwrap_or_else(|| "Firmware default".to_string());
-        let touch_placeholder = config
-            .and_then(|c| c.effective_touch_timeout)
-            .map(|t| format!("Firmware default ({t}s)"))
-            .unwrap_or_else(|| "Firmware default (30s)".to_string());
-        let default_driver_label = config
-            .and_then(|c| c.effective_led_driver)
-            .and_then(|d| {
-                LedDriverType::all()
-                    .iter()
-                    .find(|x| x.value() == d)
-                    .map(|x| format!("Firmware default — {}", x.label()))
-            })
-            .unwrap_or_else(|| "Firmware default".to_string());
+        let (led_gpio_placeholder, touch_placeholder) = Self::placeholders(config);
+        let effective = config.and_then(|c| c.effective_led_driver).and_then(|d| {
+            LedDriverType::all()
+                .iter()
+                .find(|x| x.value() == d)
+                .copied()
+        });
 
         let mut led_status_steady = false;
         let mut led_status_colors = [0; 4];
@@ -398,13 +421,7 @@ impl ConfigViewModel {
 
         let vendors: Vec<VendorSelectOption> = UsbIdentityPreset::all()
             .iter()
-            .map(|preset| {
-                let (label, _, _) = preset.details();
-                VendorSelectOption {
-                    preset: *preset,
-                    label,
-                }
-            })
+            .map(|preset| VendorSelectOption { preset: *preset })
             .collect();
 
         // Row 0 is the "Firmware default" sentinel so a virgin phy (led_driver =
@@ -412,7 +429,7 @@ impl ConfigViewModel {
         // an explicit pick of any real driver differs from that row and is written.
         let mut drivers = vec![DriverSelectOption {
             driver_type: None,
-            label: default_driver_label.into(),
+            effective,
         }];
         drivers.extend(
             LedDriverType::all()
@@ -424,16 +441,13 @@ impl ConfigViewModel {
                 .filter(|driver| !is_rskey || driver.value() <= 3)
                 .map(|driver| DriverSelectOption {
                     driver_type: Some(*driver),
-                    label: driver.label(),
+                    effective: None,
                 }),
         );
 
         let orders: Vec<OrderSelectOption> = LedColorOrder::all()
             .iter()
-            .map(|order| OrderSelectOption {
-                order: *order,
-                label: order.label(),
-            })
+            .map(|order| OrderSelectOption { order: *order })
             .collect();
 
         let initial_preset = UsbIdentityPreset::from_vid_pid(&current_vid, &current_pid);
@@ -459,7 +473,7 @@ impl ConfigViewModel {
             cx.new(|cx| InputState::new(window, cx).default_value(current_product_name.clone()));
         let manufacturer_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("VID-derived default")
+                .placeholder(tr!("config.vid_derived_default"))
                 .default_value(current_manufacturer.clone())
         });
 
@@ -596,13 +610,14 @@ impl ConfigViewModel {
             let _guard = guard;
             let serial_check = expected_serial.clone();
             let device_still_matches = blocking::unblock(move || {
-                    let current = DeviceRepo::read_device_serial_blocking();
-                    match (serial_check, current) {
-                        (Some(expected), Some(current)) => expected == current,
-                        (None, _) => true,
-                        _ => false,
-                    }
-                }).await;
+                let current = DeviceRepo::read_device_serial_blocking();
+                match (serial_check, current) {
+                    (Some(expected), Some(current)) => expected == current,
+                    (None, _) => true,
+                    _ => false,
+                }
+            })
+            .await;
 
             if !device_still_matches {
                 let _ = weak_self.update(cx, |this, cx| {
@@ -610,7 +625,8 @@ impl ConfigViewModel {
                     this.device.update(cx, |repo, repo_cx| {
                         repo.refresh(repo_cx);
                     });
-                    let err_msg = "Device changed before write could complete. Refresh and try again.".to_string();
+                    let err_msg =
+                        tr!("config.device_changed_before_write_could_complete").to_string();
                     match &dialog_handle {
                         StatusDialogHandle::Pin(dh) => {
                             let _ = dh.update(cx, |d, cx| d.set_error(err_msg, cx));
@@ -630,9 +646,9 @@ impl ConfigViewModel {
             // user presence for config writes on both FIDO and Rescue paths.
             cx.update(|cx| {
                 let msg = if method_clone == DeviceMethod::Fido {
-                    "Applying configuration... Touch your device if it flashes."
+                    tr!("config.applying_configuration_touch_your_device_if")
                 } else {
-                    "Applying configuration... Press the device button to confirm."
+                    tr!("config.applying_configuration_press_the_device_button")
                 };
                 match &dialog {
                     StatusDialogHandle::Pin(dh) => {
@@ -648,7 +664,10 @@ impl ConfigViewModel {
                 }
             });
 
-            let result = blocking::unblock(move || DeviceRepo::write_all_config_blocking(method_clone, phy, led, apps, pin)).await;
+            let result = blocking::unblock(move || {
+                DeviceRepo::write_all_config_blocking(method_clone, phy, led, apps, pin)
+            })
+            .await;
 
             let dialog_handle = dialog;
 
@@ -659,12 +678,16 @@ impl ConfigViewModel {
             let fresh_state = if result.is_ok() {
                 let mut state = None;
                 for _ in 0..POST_WRITE_READ_ATTEMPTS {
-                    if let Some(s) = blocking::unblock(move || DeviceRepo::read_device_state_blocking().ok()).await
+                    if let Some(s) =
+                        blocking::unblock(move || DeviceRepo::read_device_state_blocking().ok())
+                            .await
                     {
                         state = Some(s);
                         break;
                     }
-                    cx.background_executor().timer(POST_WRITE_READ_INTERVAL).await;
+                    cx.background_executor()
+                        .timer(POST_WRITE_READ_INTERVAL)
+                        .await;
                 }
                 state
             } else {
@@ -679,8 +702,8 @@ impl ConfigViewModel {
                         log::info!("Success: {}", msg);
 
                         if let Some(fs) = &fresh_state {
-                            let serial_matches = expected_serial.as_deref()
-                                == Some(fs.status.info.serial.as_str());
+                            let serial_matches =
+                                expected_serial.as_deref() == Some(fs.status.info.serial.as_str());
 
                             if serial_matches {
                                 log::info!(
@@ -698,7 +721,9 @@ impl ConfigViewModel {
                                     repo.apply_fresh_state(fs.clone(), repo_cx);
                                 });
                             } else {
-                                log::warn!("Device changed during config write, discarding stale status");
+                                log::warn!(
+                                    "Device changed during config write, discarding stale status"
+                                );
                             }
                         }
 
@@ -706,7 +731,8 @@ impl ConfigViewModel {
                             StatusDialogHandle::Pin(dh) => {
                                 let _ = dh.update(cx, |d, cx| {
                                     d.set_success(
-                                        "Configuration applied successfully.".to_string(),
+                                        tr!("config.configuration_applied_successfully")
+                                            .to_string(),
                                         cx,
                                     );
                                 });
@@ -714,7 +740,8 @@ impl ConfigViewModel {
                             StatusDialogHandle::Status(dh) => {
                                 let _ = dh.update(cx, |d, cx| {
                                     d.set_success(
-                                        "Configuration applied successfully.".to_string(),
+                                        tr!("config.configuration_applied_successfully")
+                                            .to_string(),
                                         cx,
                                     );
                                 });
@@ -724,13 +751,18 @@ impl ConfigViewModel {
                     Err(e) => {
                         log::error!("Error saving config: {}", e);
 
-                        let mut err_msg = format!("Failed to apply configuration: {}", e);
-
-                        if method == DeviceMethod::Fido && err_msg.contains("0x3E") {
-                            err_msg = "The device firmware does not support being configured in fido only communication mode. \nHave a look at the troubleshooting guide to fix this".to_string();
-                        } else if method == DeviceMethod::Fido && err_msg.contains("0x27") {
-                            err_msg = "Configuration denied (Status: 0x27). This usually means the operation timed out waiting for you to touch the device's button, or the PIN token was rejected.".to_string();
-                        }
+                        let raw = e.to_string();
+                        let err_msg = if method == DeviceMethod::Fido && raw.contains("0x3E") {
+                            tr!("shell.the_device_firmware_does_not_support").to_owned()
+                        } else if method == DeviceMethod::Fido && raw.contains("0x27") {
+                            tr!("config.configuration_denied_status_0x27_this_usually").to_owned()
+                        } else {
+                            rust_i18n::t!(
+                                "config.failed_to_apply_configuration",
+                                value = crate::language::diagnostic(&raw)
+                            )
+                            .into_owned()
+                        };
 
                         match &dialog_handle {
                             StatusDialogHandle::Pin(dh) => {
@@ -766,11 +798,11 @@ impl ConfigViewModel {
         let view_handle = cx.entity().downgrade();
 
         dialog::open_pin_prompt(
-            "Authentication Required",
-            "Enter your device PIN to apply changes.",
-            "Enter FIDO PIN",
+            tr!("config.authentication_required"),
+            tr!("config.enter_your_device_pin_to_apply"),
+            tr!("config.enter_fido_pin"),
             None,
-            "Confirm",
+            tr!("pin.confirm"),
             window,
             cx,
             move |pin, dialog_handle, cx| {
@@ -1004,8 +1036,7 @@ impl ConfigViewModel {
             if Self::status_supports_legacy_fido_config(status) || is_rskey {
                 self.open_pin_dialog(phy, led, apps, window, cx);
             } else {
-                let handle =
-                    dialog::open_status_dialog("Configuration Requires Rescue Mode", window, cx);
+                let handle = dialog::open_status_dialog(tr!("progress.rescue_mode"), window, cx);
                 self.write_config_to_device(
                     phy,
                     led,
@@ -1017,7 +1048,8 @@ impl ConfigViewModel {
                 );
             }
         } else {
-            let handle = dialog::open_status_dialog("Applying Configuration", window, cx);
+            let handle =
+                dialog::open_status_dialog(tr!("shell.applying_configuration"), window, cx);
             self.write_config_to_device(
                 phy,
                 led,

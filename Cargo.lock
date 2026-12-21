@@ -5165,9 +5165,11 @@ dependencies = [
  "rand 0.10.5",
  "ring",
  "rust-embed",
+ "rust-i18n",
  "serde",
  "serde_cbor_2",
  "serde_json",
+ "sys-locale",
  "tauri-winres",
  "thiserror 2.0.21",
 ]

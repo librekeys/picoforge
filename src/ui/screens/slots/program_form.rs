@@ -73,13 +73,13 @@ pub(super) fn open(
         let ph = ph.to_string();
         cx.new(|cx| InputState::new(window, cx).placeholder(ph))
     };
-    let secret = input("Secret key (hex)", window, cx);
-    let password = input("Password to type (ASCII)", window, cx);
-    let yk_public = input("Public ID (modhex)", window, cx);
-    let yk_private = input("Private ID (hex)", window, cx);
-    let yk_key = input("Secret key (hex)", window, cx);
-    let new_acc = input("Set an access code (hex, optional)", window, cx);
-    let cur_acc = input("Current access code, if protected", window, cx);
+    let secret = input(tr!("slots.secret_key_hex"), window, cx);
+    let password = input(tr!("slots.password_to_type_ascii"), window, cx);
+    let yk_public = input(tr!("slots.public_id_modhex"), window, cx);
+    let yk_private = input(tr!("slots.private_id_hex"), window, cx);
+    let yk_key = input(tr!("slots.secret_key_hex"), window, cx);
+    let new_acc = input(tr!("slots.set_an_access_code_hex_optional"), window, cx);
+    let cur_acc = input(tr!("slots.current_access_code_if_protected"), window, cx);
     let view = cx.entity().downgrade();
 
     let form = cx.new(|cx| {
@@ -109,23 +109,24 @@ pub(super) fn open(
         let body = form.clone();
         let footer_form = form.clone();
         dialog
-            .title(format!("Program Slot {slot}"))
-            .children(
-                configured
-                    .then_some("Replacing this slot permanently erases the existing credential."),
-            )
+            .title(rust_i18n::t!("slots.program_slot_slot", slot = slot).into_owned())
+            .children(configured.then_some(tr!("slots.replacing_this_slot_permanently_erases_the")))
             .child(body)
             .on_ok(|_, _, _| false)
             .footer({
                 let f = footer_form.clone();
                 response_footer().children(vec![
                     response_button("cancel")
-                        .label("Cancel")
+                        .label(rust_i18n::t!("common.cancel").into_owned())
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                     response_button("program")
                         .primary()
                         .when(configured, |b| b.danger())
-                        .label(if configured { "Replace" } else { "Program" })
+                        .label(if configured {
+                            tr!("accounts.replace")
+                        } else {
+                            tr!("slots.program")
+                        })
                         .on_click(move |_, window, cx| {
                             let f = f.clone();
                             f.update(cx, |f, cx| f.submit(window, cx));
@@ -151,7 +152,7 @@ impl ProgramSlotForm {
         msg: String,
     ) {
         window.close_dialog(cx);
-        let status = dialog::open_status_dialog("Programming Slot", window, cx);
+        let status = dialog::open_status_dialog(tr!("progress.program_slot"), window, cx);
         let _ = self
             .view
             .update(cx, |vm, cx| vm.execute_program(op, msg, status, cx));
@@ -168,7 +169,7 @@ impl ProgramSlotForm {
             parse_acc(&self.cur_acc.read(cx).text().to_string()),
         ) {
             (Some(n), Some(c)) => (n, c),
-            _ => return self.notify(cx, "Access codes must be hex, ≤ 6 bytes"),
+            _ => return self.notify(cx, tr!("slots.access_codes_must_be_hex_6")),
         };
         let slot = self.slot;
         let hex_secret = |s: &Entity<InputState>, cx: &mut Context<Self>| match hex::decode(
@@ -181,7 +182,7 @@ impl ProgramSlotForm {
         match ty {
             0 => {
                 let Some(bytes) = hex_secret(&self.secret, cx) else {
-                    return self.notify(cx, "Secret must be 1–20 bytes of hex");
+                    return self.notify(cx, tr!("slots.secret_must_be_1_20_bytes"));
                 };
                 self.dispatch(
                     window,
@@ -189,12 +190,12 @@ impl ProgramSlotForm {
                     move || {
                         DeviceRepo::otp_program_chalresp_blocking(slot, bytes, touch, new_a, cur_a)
                     },
-                    "Challenge-response programmed.".into(),
+                    tr!("slots.challenge_response_programmed").into(),
                 );
             }
             1 => {
                 let Some(bytes) = hex_secret(&self.secret, cx) else {
-                    return self.notify(cx, "Secret must be 1–20 bytes of hex");
+                    return self.notify(cx, tr!("slots.secret_must_be_1_20_bytes"));
                 };
                 self.dispatch(
                     window,
@@ -204,7 +205,7 @@ impl ProgramSlotForm {
                             slot, bytes, digits8, append_cr, new_a, cur_a,
                         )
                     },
-                    "OATH-HOTP programmed.".into(),
+                    tr!("slots.oath_hotp_programmed").into(),
                 );
             }
             2 => {
@@ -212,7 +213,7 @@ impl ProgramSlotForm {
                     match otp::ascii_to_scancodes(self.password.read(cx).text().to_string().trim())
                     {
                         Some(s) if !s.is_empty() => s,
-                        _ => return self.notify(cx, "Password must be ASCII, 1–38 characters"),
+                        _ => return self.notify(cx, tr!("slots.password_must_be_ascii_1_38")),
                     };
                 self.dispatch(
                     window,
@@ -222,7 +223,7 @@ impl ProgramSlotForm {
                             slot, scancodes, append_cr, new_a, cur_a,
                         )
                     },
-                    "Static password programmed.".into(),
+                    tr!("slots.static_password_programmed").into(),
                 );
             }
             _ => {
@@ -230,34 +231,30 @@ impl ProgramSlotForm {
                     match otp::modhex_decode(self.yk_public.read(cx).text().to_string().trim()) {
                         Some(p) if !p.is_empty() && p.len() <= 16 => p,
                         _ => {
-                            return self.notify(
-                                cx,
-                                "Public ID must be modhex (≤ 16 bytes) — use Generate",
-                            );
+                            return self.notify(cx, tr!("slots.public_id_must_be_modhex_16"));
                         }
                     };
                 let private: [u8; 6] =
                     match hex::decode(self.yk_private.read(cx).text().to_string().trim()) {
                         Ok(b) if b.len() == 6 => b.try_into().unwrap(),
                         _ => {
-                            return self
-                                .notify(cx, "Private ID must be 6 bytes of hex — use Generate");
+                            return self.notify(cx, tr!("slots.private_id_must_be_6_bytes"));
                         }
                     };
                 let key: [u8; 16] =
                     match hex::decode(self.yk_key.read(cx).text().to_string().trim()) {
                         Ok(b) if b.len() == 16 => b.try_into().unwrap(),
                         _ => {
-                            return self
-                                .notify(cx, "Secret key must be 16 bytes of hex — use Generate");
+                            return self.notify(cx, tr!("slots.secret_key_must_be_16_bytes"));
                         }
                     };
-                let msg = format!(
-                    "Yubico OTP programmed. Register with a validation server:\nPublic ID: {}\nPrivate ID: {}\nKey: {}",
-                    otp::modhex_encode(&public),
-                    hex::encode(private),
-                    hex::encode(key),
-                );
+                let msg = rust_i18n::t!(
+                    "slots.yubico_otp_programmed_register_with_a",
+                    public = otp::modhex_encode(&public),
+                    private = hex::encode(private),
+                    key = hex::encode(key)
+                )
+                .into_owned();
                 self.dispatch(
                     window,
                     cx,
@@ -291,7 +288,7 @@ impl ProgramSlotForm {
                     .child(v_flex().flex_1().child(Entry::new(input)))
                     .child(
                         outlined_button(gen_id)
-                            .label("Generate")
+                            .label(rust_i18n::t!("common.generate").into_owned())
                             .on_click(cx.listener(move |_, _, window, cx| on_gen(window, cx))),
                     ),
             )
@@ -325,7 +322,7 @@ impl Render for ProgramSlotForm {
             0 => v_flex()
                 .gap_3()
                 .child(self.input_with_generate(
-                    "Secret key (hex, ≤ 20 bytes)",
+                    tr!("slots.secret_key_hex_20_bytes"),
                     &self.secret,
                     "gen-secret",
                     {
@@ -339,12 +336,12 @@ impl Render for ProgramSlotForm {
                     },
                     cx,
                 ))
-                .child(labeled_select("Touch", &self.touch_sel))
+                .child(labeled_select(tr!("accounts.touch"), &self.touch_sel))
                 .into_any_element(),
             1 => v_flex()
                 .gap_3()
                 .child(self.input_with_generate(
-                    "Secret key (hex, ≤ 20 bytes)",
+                    tr!("slots.secret_key_hex_20_bytes"),
                     &self.secret,
                     "gen-secret",
                     {
@@ -361,14 +358,14 @@ impl Render for ProgramSlotForm {
                 .child(
                     h_flex()
                         .gap_3()
-                        .child(labeled_select("Digits", &self.digits_sel))
-                        .child(labeled_select("Append Enter", &self.append_sel)),
+                        .child(labeled_select(tr!("accounts.digits"), &self.digits_sel))
+                        .child(labeled_select(tr!("slots.append_enter"), &self.append_sel)),
                 )
                 .into_any_element(),
             2 => v_flex()
                 .gap_3()
                 .child(self.input_with_generate(
-                    "Password (ASCII, 1–38 characters)",
+                    tr!("slots.password_ascii_1_38_characters"),
                     &self.password,
                     "gen-password",
                     {
@@ -383,22 +380,31 @@ impl Render for ProgramSlotForm {
                     },
                     cx,
                 ))
-                .child(labeled_select("Append Enter", &self.append_sel))
+                .child(labeled_select(tr!("slots.append_enter"), &self.append_sel))
                 .into_any_element(),
             _ => v_flex()
                 .gap_3()
-                .child(labeled_input("Public ID (modhex)", &self.yk_public))
-                .child(labeled_input("Private ID (hex, 6 bytes)", &self.yk_private))
-                .child(labeled_input("Secret key (hex, 16 bytes)", &self.yk_key))
+                .child(labeled_input(
+                    tr!("slots.public_id_modhex"),
+                    &self.yk_public,
+                ))
+                .child(labeled_input(
+                    tr!("slots.private_id_hex_6_bytes"),
+                    &self.yk_private,
+                ))
+                .child(labeled_input(
+                    tr!("slots.secret_key_hex_16_bytes"),
+                    &self.yk_key,
+                ))
                 .child(
                     h_flex()
                         .justify_between()
                         .items_center()
-                        .child(labeled_select("Append Enter", &self.append_sel)),
+                        .child(labeled_select(tr!("slots.append_enter"), &self.append_sel)),
                 )
                 .child(
                     outlined_button("gen-yubico")
-                        .label("Generate keys")
+                        .label(tr!("slots.generate_keys"))
                         .on_click(cx.listener({
                             let (pubf, privf, keyf) = (
                                 self.yk_public.clone(),
@@ -426,7 +432,7 @@ impl Render for ProgramSlotForm {
         v_flex()
             .gap_3()
             .pb_2()
-            .child(labeled_select("Credential type", &self.type_sel))
+            .child(labeled_select(tr!("slots.credential_type"), &self.type_sel))
             .child(type_fields)
             .child(
                 v_flex()
@@ -436,13 +442,13 @@ impl Render for ProgramSlotForm {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Slot access code (optional)"),
+                            .child(tr!("slots.slot_access_code_optional")),
                     )
                     .child(
                         h_flex()
                             .gap_3()
-                            .child(labeled_input("Set new code", &self.new_acc))
-                            .child(labeled_input("Current code", &self.cur_acc)),
+                            .child(labeled_input(tr!("slots.set_new_code"), &self.new_acc))
+                            .child(labeled_input(tr!("slots.current_code"), &self.cur_acc)),
                     ),
             )
     }

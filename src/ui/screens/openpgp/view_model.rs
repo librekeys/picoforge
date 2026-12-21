@@ -100,7 +100,10 @@ impl OpenPgpViewModel {
                     }
                     Err(e) => {
                         log::warn!("OpenPGP read failed: {e}");
-                        cx.emit(OpenPgpEvent::Notification(format!("OpenPGP: {e}")));
+                        cx.emit(OpenPgpEvent::Notification(format!(
+                            "OpenPGP: {}",
+                            crate::language::diagnostic(&e.to_string())
+                        )));
                     }
                 }
                 cx.notify();
@@ -148,66 +151,66 @@ impl OpenPgpViewModel {
 
     pub(super) fn open_change_user_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.two_secret_dialog(
-            "Change User PIN",
-            "Current PIN (PW1)",
-            "New PIN",
+            tr!("openpgp.change_user_pin"),
+            tr!("openpgp.current_pin_pw1"),
+            tr!("common.new_pin"),
             None,
             window,
             cx,
             DeviceRepo::openpgp_change_user_pin_blocking,
-            "User PIN changed.",
+            tr!("openpgp.user_pin_changed"),
         );
     }
 
     pub(super) fn open_change_admin_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.two_secret_dialog(
-            "Change Admin PIN",
-            "Current admin PIN (PW3)",
-            "New admin PIN",
+            tr!("openpgp.change_admin_pin"),
+            tr!("openpgp.current_admin_pin_pw3"),
+            tr!("openpgp.new_admin_pin"),
             None,
             window,
             cx,
             DeviceRepo::openpgp_change_admin_pin_blocking,
-            "Admin PIN changed.",
+            tr!("openpgp.admin_pin_changed"),
         );
     }
 
     pub(super) fn open_unblock_with_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.two_secret_dialog(
-            "Unblock with Reset Code",
-            "Reset code",
-            "New user PIN",
+            tr!("openpgp.unblock_with_reset_code"),
+            tr!("openpgp.reset_code"),
+            tr!("openpgp.new_user_pin"),
             None,
             window,
             cx,
             DeviceRepo::openpgp_unblock_with_code_blocking,
-            "User PIN unblocked.",
+            tr!("openpgp.user_pin_unblocked"),
         );
     }
 
     pub(super) fn open_unblock_with_admin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.two_secret_dialog(
-            "Unblock with Admin PIN",
-            "Admin PIN (PW3)",
-            "New user PIN",
+            tr!("openpgp.unblock_with_admin_pin"),
+            tr!("openpgp.admin_pin_pw3"),
+            tr!("openpgp.new_user_pin"),
             Some(openpgp::DEFAULT_PW3),
             window,
             cx,
             DeviceRepo::openpgp_unblock_with_admin_blocking,
-            "User PIN unblocked.",
+            tr!("openpgp.user_pin_unblocked"),
         );
     }
 
     pub(super) fn open_set_reset_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.two_secret_dialog(
-            "Set Reset Code",
-            "Admin PIN (PW3)",
-            "New reset code",
+            tr!("openpgp.set_reset_code_detail"),
+            tr!("openpgp.admin_pin_pw3"),
+            tr!("openpgp.new_reset_code"),
             Some(openpgp::DEFAULT_PW3),
             window,
             cx,
             DeviceRepo::openpgp_set_reset_code_blocking,
-            "Reset code updated.",
+            tr!("openpgp.reset_code_updated"),
         );
     }
 
@@ -273,11 +276,11 @@ impl OpenPgpViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .primary()
-                            .label("Save")
+                            .label(rust_i18n::t!("common.save").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -311,11 +314,11 @@ impl OpenPgpViewModel {
                 }
                 let choice = selected_key(&algo_sel, algos, cx);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Generating Key", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.generate_key"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::openpgp_generate_blocking(admin_pin, slot, choice),
-                        "Key generated. Use GnuPG to set the fingerprint and publish the key.",
+                        tr!("openpgp.key_generated_use_gnupg_to_set"),
                         status,
                         cx,
                     );
@@ -333,34 +336,50 @@ impl OpenPgpViewModel {
             let ok = submit.clone();
             let btn = submit.clone();
             dialog
-                .title(format!("Generate — {}", slot.label()))
+                .title(
+                    rust_i18n::t!(
+                        "openpgp.generate",
+                        value = crate::language::device_label(slot.label())
+                    )
+                    .into_owned(),
+                )
                 .child(if replacing {
-                    "This permanently replaces the existing key. You may lose access to data encrypted with it."
+                    tr!("openpgp.this_permanently_replaces_the_existing_key")
                 } else {
-                    "Generate a key pair in this slot. This can take several seconds for RSA."
+                    tr!("openpgp.generate_a_key_pair_in_this")
                 })
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child("Algorithm")
+                        .child(tr!("accounts.algorithm"))
+                        .child(Picker::new(&algo_sel))
                         .child(
-                            Picker::new(&algo_sel),
-                        )
-                        .child(Entry::new(&admin).password().label("Admin PIN (PW3)")),
+                            Entry::new(&admin)
+                                .password()
+                                .label(tr!("openpgp.admin_pin_pw3")),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
-                    if !replacing { ok(window, cx); }
+                    if !replacing {
+                        ok(window, cx);
+                    }
                     false
                 })
                 .footer({
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("gen")
-                            .primary().when(replacing, |b| b.danger()).label(if replacing { "Regenerate" } else { "Generate" })
+                            .primary()
+                            .when(replacing, |b| b.danger())
+                            .label(if replacing {
+                                tr!("openpgp.regenerate")
+                            } else {
+                                tr!("common.generate")
+                            })
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -395,11 +414,11 @@ impl OpenPgpViewModel {
                 }
                 let on = selected_key(&touch_sel, OPT_TOUCH, cx) == 1;
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Updating Touch Policy", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.touch_policy"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::openpgp_set_touch_blocking(admin_pin, slot, on),
-                        "Touch policy updated.",
+                        tr!("openpgp.touch_policy_updated"),
                         status,
                         cx,
                     );
@@ -412,15 +431,25 @@ impl OpenPgpViewModel {
             let ok = submit.clone();
             let btn = submit.clone();
             dialog
-                .title(format!("Touch — {}", slot.label()))
-                .child("When on, this key requires a physical touch for every operation.")
+                .title(
+                    rust_i18n::t!(
+                        "openpgp.touch",
+                        value = crate::language::device_label(slot.label())
+                    )
+                    .into_owned(),
+                )
+                .child(tr!("openpgp.when_on_this_key_requires_a"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child("Touch requirement")
+                        .child(tr!("openpgp.touch_requirement"))
                         .child(Picker::new(&touch_sel))
-                        .child(Entry::new(&admin).password().label("Admin PIN (PW3)")),
+                        .child(
+                            Entry::new(&admin)
+                                .password()
+                                .label(tr!("openpgp.admin_pin_pw3")),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -430,11 +459,11 @@ impl OpenPgpViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .primary()
-                            .label("Save")
+                            .label(rust_i18n::t!("common.save").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -498,7 +527,7 @@ impl OpenPgpViewModel {
                 let lang_v = lang.read(cx).text().to_string();
                 let sex_v = selected_key(&sex, OPT_SEX, cx);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Saving Cardholder", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.cardholder"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || {
@@ -506,7 +535,7 @@ impl OpenPgpViewModel {
                                 admin_pin, name_v, login_v, url_v, lang_v, sex_v,
                             )
                         },
-                        "Cardholder details saved.",
+                        tr!("openpgp.cardholder_details_saved"),
                         status,
                         cx,
                     );
@@ -523,19 +552,23 @@ impl OpenPgpViewModel {
             let ok = submit.clone();
             let btn = submit.clone();
             dialog
-                .title("Edit Cardholder")
-                .child("Cardholder metadata stored on the card. Requires the admin PIN.")
+                .title(tr!("openpgp.edit_cardholder"))
+                .child(tr!("openpgp.cardholder_metadata_stored_on_the_card"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(Entry::new(&name).label("Name"))
-                        .child(Entry::new(&login).label("Login"))
+                        .child(Entry::new(&name).label(rust_i18n::t!("common.name").into_owned()))
+                        .child(Entry::new(&login).label(tr!("openpgp.login")))
                         .child(Entry::new(&url).label("URL"))
-                        .child(Entry::new(&lang).label("Language (ISO-639, e.g. en)"))
-                        .child("Sex")
+                        .child(Entry::new(&lang).label(tr!("openpgp.language_iso_639_e_g_en")))
+                        .child(tr!("openpgp.sex"))
                         .child(Picker::new(&sex))
-                        .child(Entry::new(&admin).password().label("Admin PIN (PW3)")),
+                        .child(
+                            Entry::new(&admin)
+                                .password()
+                                .label(tr!("openpgp.admin_pin_pw3")),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
                     ok(window, cx);
@@ -545,11 +578,11 @@ impl OpenPgpViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("ok")
                             .primary()
-                            .label("Save")
+                            .label(rust_i18n::t!("common.save").into_owned())
                             .on_click(move |_, window, cx| s(window, cx)),
                     ])
                 })
@@ -561,17 +594,22 @@ impl OpenPgpViewModel {
     pub(super) fn open_reset_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         dialog::open_confirm(
-            "Reset OpenPGP Applet",
-            "This blocks both PINs, then factory-resets the OpenPGP applet — deleting ALL keys and restoring the default PINs (123456 / 12345678). This cannot be undone.".to_string(),
-            "Reset",
+            tr!("openpgp.reset_openpgp_applet_detail"),
+            tr!("openpgp.this_blocks_both_pins_then_factory").to_string(),
+            tr!("accounts.reset"),
             gpui_kit::component::button::ButtonVariant::Danger,
             window,
             cx,
             move |_dh, window, cx| {
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Resetting OpenPGP", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.reset_openpgp"), window, cx);
                 let _ = view.update(cx, |this, cx| {
-                    this.run(DeviceRepo::openpgp_reset_blocking, "OpenPGP applet reset.", status, cx);
+                    this.run(
+                        DeviceRepo::openpgp_reset_blocking,
+                        tr!("openpgp.openpgp_applet_reset"),
+                        status,
+                        cx,
+                    );
                 });
             },
         );

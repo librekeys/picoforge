@@ -15,8 +15,9 @@ use gpui_kit::component::select::SelectState;
 use gpui_kit::*;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(in crate::ui) const PASSWORD_WARNING: &str =
-    "This password protects all OATH accounts. Do not enter an account's TOTP secret.";
+pub(in crate::ui) fn password_warning() -> &'static str {
+    tr!("accounts.this_password_protects_all_oath_accounts")
+}
 
 // Add-form dropdown options (label, key). The key is the wire value where one
 // exists (algorithm byte, period seconds, digit count) or a 0/1 flag otherwise.
@@ -171,7 +172,13 @@ impl AccountsViewModel {
             }
             Err(e) => {
                 log::warn!("OATH load failed: {e}");
-                cx.emit(AccountsEvent::Notification(format!("Accounts: {e}")));
+                cx.emit(AccountsEvent::Notification(
+                    rust_i18n::t!(
+                        "accounts.accounts_e",
+                        e = crate::language::diagnostic(&e.to_string())
+                    )
+                    .into_owned(),
+                ));
             }
         }
         cx.notify();
@@ -196,11 +203,11 @@ impl AccountsViewModel {
     pub(super) fn open_unlock_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         dialog::open_pin_prompt(
-            "Unlock Accounts",
-            "Enter the OATH password for this device.",
-            "OATH password",
+            tr!("accounts.unlock_accounts"),
+            tr!("accounts.enter_the_oath_password_for_this"),
+            tr!("accounts.oath_password"),
             None,
-            "Unlock",
+            tr!("accounts.unlock"),
             window,
             cx,
             move |password, dialog_handle, cx| {
@@ -228,8 +235,9 @@ impl AccountsViewModel {
             let _ = weak.update(cx, |this, cx| {
                 match &list {
                     Ok(_) => {
-                        let _ =
-                            dh.update(cx, |d, cx| d.finish_unlock("OATH accounts unlocked", cx));
+                        let _ = dh.update(cx, |d, cx| {
+                            d.finish_unlock(tr!("accounts.oath_accounts_unlocked"), cx)
+                        });
                     }
                     Err(e) => {
                         let _ = dh.update(cx, |d, cx| d.set_error(format!("{e}"), cx));
@@ -257,10 +265,9 @@ impl AccountsViewModel {
         if self.password_is_set() {
             let view = cx.entity().downgrade();
             dialog::open_confirm(
-                "Change OATH Password?",
-                "Warning: Changing this password will affect access to all current OATH accounts. Proceed?"
-                    .into(),
-                "Proceed",
+                tr!("accounts.change_oath_password"),
+                tr!("accounts.warning_changing_this_password_will_affect").into(),
+                tr!("accounts.proceed"),
                 ButtonVariant::Danger,
                 window,
                 cx,
@@ -281,18 +288,18 @@ impl AccountsViewModel {
     fn open_password_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         dialog::open_pin_prompt(
-            "OATH Password",
-            "Choose a new OATH password.",
-            "New OATH password",
-            Some(PASSWORD_WARNING),
-            "Save",
+            tr!("accounts.oath_password_detail"),
+            tr!("accounts.choose_a_new_oath_password"),
+            tr!("accounts.new_oath_password"),
+            Some(password_warning()),
+            tr!("common.save"),
             window,
             cx,
             move |new_password, dialog_handle, cx| {
                 let _ = view.update(cx, |this, cx| {
                     if new_password.trim().is_empty() {
                         let _ = dialog_handle.update(cx, |d, cx| {
-                            d.set_error("Enter a nonblank password.".into(), cx)
+                            d.set_error(tr!("accounts.enter_a_nonblank_password").into(), cx)
                         });
                         return;
                     }
@@ -300,7 +307,7 @@ impl AccountsViewModel {
                         Some(new_password),
                         move |result, cx| {
                             let _ = dialog_handle.update(cx, |d, cx| match result {
-                                Ok(()) => d.set_success("Password saved.".into(), cx),
+                                Ok(()) => d.set_success(tr!("accounts.password_saved").into(), cx),
                                 Err(e) => d.set_error(e.to_string(), cx),
                             });
                         },
@@ -314,19 +321,26 @@ impl AccountsViewModel {
     pub(super) fn open_remove_password(&self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         dialog::open_confirm(
-            "Remove OATH Password?",
-            "Anyone with the device will be able to access your OATH accounts without this password.".into(),
-            "Remove",
+            tr!("accounts.remove_oath_password"),
+            tr!("accounts.anyone_with_the_device_will_be").into(),
+            tr!("accounts.remove"),
             ButtonVariant::Danger,
-            window, cx,
+            window,
+            cx,
             move |handle, _, cx| {
                 let _ = view.update(cx, |this, cx| {
-                    this.set_password(None, move |result, cx| {
-                        let _ = handle.update(cx, |d, cx| match result {
-                            Ok(()) => d.set_success("Password removed.".into(), cx),
-                            Err(e) => d.set_error(e.to_string(), cx),
-                        });
-                    }, cx);
+                    this.set_password(
+                        None,
+                        move |result, cx| {
+                            let _ = handle.update(cx, |d, cx| match result {
+                                Ok(()) => {
+                                    d.set_success(tr!("accounts.password_removed").into(), cx)
+                                }
+                                Err(e) => d.set_error(e.to_string(), cx),
+                            });
+                        },
+                        cx,
+                    );
                 });
             },
         );
@@ -340,7 +354,9 @@ impl AccountsViewModel {
     ) {
         if self.loading || !self.loaded || (new.is_none() && self.password.is_none()) {
             report(
-                Err(PFError::Device("Refresh accounts and try again.".into())),
+                Err(PFError::Device(
+                    tr!("accounts.refresh_accounts_and_try_again").into(),
+                )),
                 cx,
             );
             return;
@@ -368,7 +384,9 @@ impl AccountsViewModel {
 
     pub(super) fn copy_code(&self, code: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(code));
-        cx.emit(AccountsEvent::Notification("Code copied".into()));
+        cx.emit(AccountsEvent::Notification(
+            tr!("accounts.code_copied").into(),
+        ));
     }
 
     /// Compute a single credential's code on demand (HOTP or touch-gated).
@@ -396,7 +414,13 @@ impl AccountsViewModel {
                             };
                         }
                     }
-                    Err(e) => cx.emit(AccountsEvent::Notification(format!("Calculate: {e}"))),
+                    Err(e) => cx.emit(AccountsEvent::Notification(
+                        rust_i18n::t!(
+                            "accounts.calculate_e",
+                            e = crate::language::diagnostic(&e.to_string())
+                        )
+                        .into_owned(),
+                    )),
                 }
                 cx.notify();
             });
@@ -406,15 +430,15 @@ impl AccountsViewModel {
     pub(super) fn open_add_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let issuer = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Issuer (e.g. GitHub)")
+                .placeholder(tr!("accounts.issuer_e_g_github"))
         });
         let account = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Account (e.g. you@example.com)")
+                .placeholder(tr!("accounts.account_e_g_you_example_com"))
         });
         let secret = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Base32 secret, or paste an otpauth:// URI")
+                .placeholder(tr!("accounts.base32_secret_or_paste_an_otpauth"))
         });
         let type_sel = select_state(window, cx, OPT_TYPE, 0);
         let algo_sel = select_state(window, cx, OPT_ALGO, 0);
@@ -444,10 +468,10 @@ impl AccountsViewModel {
                 } else {
                     let account_v = account.read(cx).text().to_string().trim().to_string();
                     if account_v.is_empty() {
-                        Err("Enter an account name".to_string())
+                        Err(tr!("accounts.enter_an_account_name").to_string())
                     } else {
                         match oath::base32_decode(&secret_v).filter(|s| !s.is_empty()) {
-                            None => Err("Invalid base32 secret".to_string()),
+                            None => Err(tr!("accounts.invalid_base32_secret").to_string()),
                             Some(bytes) => {
                                 let issuer_v =
                                     issuer.read(cx).text().to_string().trim().to_string();
@@ -482,7 +506,7 @@ impl AccountsViewModel {
                     }
                     Err(e) => {
                         let _ = view.update(cx, |_, cx| {
-                            cx.emit(AccountsEvent::Notification(e));
+                            cx.emit(AccountsEvent::Notification(crate::language::diagnostic(&e)));
                         });
                     }
                 }
@@ -508,28 +532,33 @@ impl AccountsViewModel {
                     .child(Picker::new(sel))
             };
             dialog
-                .title("Add Account")
-                .child("Fill in the details, or paste an otpauth:// URI into the secret field.")
+                .title(tr!("accounts.add_account_detail"))
+                .child(tr!("accounts.fill_in_the_details_or_paste"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(Entry::new(&issuer).label("Issuer"))
-                        .child(Entry::new(&account).label("Account"))
-                        .child(Entry::new(&secret).label("Secret"))
+                        .child(
+                            Entry::new(&issuer).label(rust_i18n::t!("common.issuer").into_owned()),
+                        )
+                        .child(
+                            Entry::new(&account)
+                                .label(rust_i18n::t!("common.account").into_owned()),
+                        )
+                        .child(Entry::new(&secret).label(tr!("accounts.secret")))
                         .child(
                             gpui_kit::component::h_flex()
                                 .gap_3()
-                                .child(field("Account type", &type_sel))
-                                .child(field("Algorithm", &algo_sel)),
+                                .child(field(tr!("accounts.account_type"), &type_sel))
+                                .child(field(tr!("accounts.algorithm"), &algo_sel)),
                         )
                         .child(
                             gpui_kit::component::h_flex()
                                 .gap_3()
-                                .child(field("Period (time-based)", &period_sel))
-                                .child(field("Digits", &digits_sel)),
+                                .child(field(tr!("accounts.period_time_based"), &period_sel))
+                                .child(field(tr!("accounts.digits"), &digits_sel)),
                         )
-                        .child(field("Touch", &touch_sel)),
+                        .child(field(tr!("accounts.touch"), &touch_sel)),
                 )
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
@@ -539,11 +568,11 @@ impl AccountsViewModel {
                     let submit = submit_btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("add")
                             .primary()
-                            .label("Add")
+                            .label(rust_i18n::t!("common.add").into_owned())
                             .on_click(move |_, window, cx| submit(window, cx)),
                     ])
                 })
@@ -558,7 +587,7 @@ impl AccountsViewModel {
     ) {
         if self.loading || !self.loaded {
             cx.emit(AccountsEvent::Notification(
-                "Wait for accounts to load before adding one.".into(),
+                tr!("accounts.wait_for_accounts_to_load_before").into(),
             ));
             return;
         }
@@ -572,11 +601,10 @@ impl AccountsViewModel {
         if self.accounts.iter().any(|acc| acc.id == id) {
             let view = cx.entity().downgrade();
             dialog::open_confirm(
-                "Replace OATH Account?",
-                format!(
-                    "Replacing “{id}” deletes its existing secret. Codes generated with the old secret will no longer be available."
-                ),
-                "Replace",
+                tr!("accounts.replace_oath_account"),
+                rust_i18n::t!("accounts.replacing_id_deletes_its_existing_secret", id = id)
+                    .into_owned(),
+                tr!("accounts.replace"),
                 ButtonVariant::Danger,
                 window,
                 cx,
@@ -587,19 +615,22 @@ impl AccountsViewModel {
                             && !this.loading
                             && this.accounts.iter().any(|acc| acc.id == id)
                         {
-                            let status =
-                                dialog::open_status_dialog("Replacing Account", window, cx);
+                            let status = dialog::open_status_dialog(
+                                tr!("progress.replace_account"),
+                                window,
+                                cx,
+                            );
                             this.execute_add(cred.clone(), status, cx);
                         } else {
                             cx.emit(AccountsEvent::Notification(
-                                "Refresh accounts and try again.".into(),
+                                tr!("accounts.refresh_accounts_and_try_again").into(),
                             ));
                         }
                     });
                 },
             );
         } else {
-            let status = dialog::open_status_dialog("Adding Account", window, cx);
+            let status = dialog::open_status_dialog(tr!("progress.add_account"), window, cx);
             self.execute_add(cred, status, cx);
         }
     }
@@ -620,8 +651,9 @@ impl AccountsViewModel {
                 this.loading = false;
                 match res {
                     Ok(_) => {
-                        let _ =
-                            status.update(cx, |d, cx| d.set_success("Account added.".into(), cx));
+                        let _ = status.update(cx, |d, cx| {
+                            d.set_success(tr!("accounts.account_added").into(), cx)
+                        });
                         this.reload(cx);
                     }
                     Err(e) => {
@@ -644,12 +676,12 @@ impl AccountsViewModel {
         let period = acc.period;
         let issuer = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Issuer")
+                .placeholder(tr!("common.issuer"))
                 .default_value(acc.issuer.clone().unwrap_or_default())
         });
         let account = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
-                .placeholder("Account")
+                .placeholder(tr!("common.account"))
                 .default_value(acc.account.clone())
         });
 
@@ -675,7 +707,7 @@ impl AccountsViewModel {
                 {
                     let _ = view.update(cx, |_, cx| {
                         cx.emit(AccountsEvent::Notification(
-                            "An account with this name already exists.".into(),
+                            tr!("accounts.an_account_with_this_name_already").into(),
                         ))
                     });
                     return;
@@ -684,7 +716,7 @@ impl AccountsViewModel {
                 if new_id == old_id {
                     return;
                 }
-                let status = dialog::open_status_dialog("Renaming Account", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.rename_account"), window, cx);
                 let old = old_id.clone();
                 let _ = view.update(cx, |this, cx| this.execute_rename(old, new_id, status, cx));
             })
@@ -696,14 +728,19 @@ impl AccountsViewModel {
             let submit_ok = submit.clone();
             let submit_btn = submit.clone();
             dialog
-                .title("Rename Account")
-                .child("Change the issuer and account name.")
+                .title(tr!("accounts.rename_account"))
+                .child(tr!("accounts.change_the_issuer_and_account_name"))
                 .child(
                     gpui_kit::component::v_flex()
                         .gap_3()
                         .pb_2()
-                        .child(Entry::new(&issuer).label("Issuer"))
-                        .child(Entry::new(&account).label("Account")),
+                        .child(
+                            Entry::new(&issuer).label(rust_i18n::t!("common.issuer").into_owned()),
+                        )
+                        .child(
+                            Entry::new(&account)
+                                .label(rust_i18n::t!("common.account").into_owned()),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
                     submit_ok(window, cx);
@@ -713,11 +750,11 @@ impl AccountsViewModel {
                     let submit = submit_btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("rename")
                             .primary()
-                            .label("Rename")
+                            .label(rust_i18n::t!("common.rename").into_owned())
                             .on_click(move |_, window, cx| submit(window, cx)),
                     ])
                 })
@@ -743,8 +780,9 @@ impl AccountsViewModel {
                 this.loading = false;
                 match res {
                     Ok(_) => {
-                        let _ =
-                            status.update(cx, |d, cx| d.set_success("Account renamed.".into(), cx));
+                        let _ = status.update(cx, |d, cx| {
+                            d.set_success(tr!("accounts.account_renamed").into(), cx)
+                        });
                         this.reload(cx);
                     }
                     Err(e) => {
@@ -766,9 +804,13 @@ impl AccountsViewModel {
         let label = acc.issuer.clone().unwrap_or_else(|| acc.account.clone());
         let view = cx.entity().downgrade();
         dialog::open_confirm(
-            "Delete Account",
-            format!("Delete the account \"{label}\"? This cannot be undone."),
-            "Delete",
+            tr!("accounts.delete_account"),
+            rust_i18n::t!(
+                "accounts.delete_the_account_label_this_cannot",
+                label = label
+            )
+            .into_owned(),
+            tr!("common.delete"),
             ButtonVariant::Danger,
             window,
             cx,
@@ -796,7 +838,9 @@ impl AccountsViewModel {
                 this.loading = false;
                 match res {
                     Ok(_) => {
-                        let _ = dh.update(cx, |d, cx| d.set_success("Account deleted.".into(), cx));
+                        let _ = dh.update(cx, |d, cx| {
+                            d.set_success(tr!("accounts.account_deleted").into(), cx)
+                        });
                         this.reload(cx);
                     }
                     Err(e) => {
@@ -811,10 +855,9 @@ impl AccountsViewModel {
     pub(super) fn open_reset_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         dialog::open_confirm(
-            "Reset OATH Applet",
-            "This permanently deletes ALL accounts and the OATH password. This cannot be undone."
-                .to_string(),
-            "Reset",
+            tr!("accounts.reset_oath_applet_detail"),
+            tr!("accounts.this_permanently_deletes_all_accounts_and").to_string(),
+            tr!("accounts.reset"),
             ButtonVariant::Danger,
             window,
             cx,
@@ -831,7 +874,7 @@ impl AccountsViewModel {
         }
         self.loading = true;
         cx.notify();
-        let status = dialog::open_status_dialog("Resetting OATH Applet", window, cx);
+        let status = dialog::open_status_dialog(tr!("progress.reset_oath"), window, cx);
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
             let res = blocking::unblock(DeviceRepo::oath_reset_blocking).await;
@@ -839,8 +882,9 @@ impl AccountsViewModel {
                 this.loading = false;
                 match res {
                     Ok(_) => {
-                        let _ = status
-                            .update(cx, |d, cx| d.set_success("OATH applet reset.".into(), cx));
+                        let _ = status.update(cx, |d, cx| {
+                            d.set_success(tr!("accounts.oath_applet_reset").into(), cx)
+                        });
                         this.accounts.clear();
                         this.loaded = false;
                         this.password = None;

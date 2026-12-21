@@ -31,7 +31,7 @@ impl ConfigViewModel {
             .child(
                 v_flex()
                     .gap_2()
-                    .child("Vendor Preset")
+                    .child(tr!("config.vendor_preset"))
                     .child(Picker::new(&self.vendor_select).disabled(hardware_config_disabled)),
             )
             .child(
@@ -43,13 +43,13 @@ impl ConfigViewModel {
                         Entry::new(&self.vid_input)
                             .monospace()
                             .disabled(hardware_config_disabled || !self.is_custom_vendor)
-                            .label("Vendor ID (HEX)"),
+                            .label(tr!("config.vendor_id_hex")),
                     )
                     .child(
                         Entry::new(&self.pid_input)
                             .monospace()
                             .disabled(hardware_config_disabled || !self.is_custom_vendor)
-                            .label("Product ID (HEX)"),
+                            .label(tr!("config.product_id_hex")),
                     ),
             )
             .child(div().h_px().bg(theme.border))
@@ -61,18 +61,18 @@ impl ConfigViewModel {
                     .child(
                         Entry::new(&self.product_name_input)
                             .disabled(is_fido)
-                            .label("Product Name"),
+                            .label(rust_i18n::t!("home.product").into_owned()),
                     )
                     .child(
                         Entry::new(&self.manufacturer_input)
                             .disabled(is_fido)
-                            .label("Manufacturer"),
+                            .label(rust_i18n::t!("home.manufacturer").into_owned()),
                     ),
             );
 
         Card::new()
-            .title("Identity")
-            .description("USB Identification settings")
+            .title(tr!("config.identity"))
+            .description(tr!("config.usb_identification_settings"))
             .icon(Icon::default().path("icons/tag.svg"))
             .child(content)
     }
@@ -93,12 +93,12 @@ impl ConfigViewModel {
                 .child(
                     Entry::new(&self.led_gpio_input)
                         .disabled(hardware_config_disabled)
-                        .label("LED GPIO Pin"),
+                        .label(rust_i18n::t!("home.gpio").into_owned()),
                 )
                 .child(
                     v_flex()
                         .gap_2()
-                        .child("LED Driver")
+                        .child(tr!("config.led_driver"))
                         .child(Picker::new(&self.led_driver_select).disabled(is_fido)),
                 ),
         );
@@ -109,7 +109,7 @@ impl ConfigViewModel {
             content = content.child(
                 v_flex()
                     .gap_2()
-                    .child("LED Colour Order")
+                    .child(tr!("config.led_colour_order"))
                     .child(Picker::new(&self.led_order_select).disabled(hardware_config_disabled)),
             );
         }
@@ -132,7 +132,7 @@ impl ConfigViewModel {
             content = content
                 .child(div().h_px().bg(theme.border))
                 .child(
-                    v_flex().gap_2().child("Brightness (0-15)").child(
+                    v_flex().gap_2().child(tr!("config.brightness_0_15")).child(
                         h_flex()
                             .items_center()
                             .gap_4()
@@ -141,12 +141,9 @@ impl ConfigViewModel {
                                     .flex_1()
                                     .disabled(hardware_config_disabled),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(format!("Level {}", brightness)),
-                            ),
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                rust_i18n::t!("config.level", value = brightness).into_owned(),
+                            )),
                     ),
                 )
                 .child(
@@ -154,15 +151,15 @@ impl ConfigViewModel {
                         .items_center()
                         .justify_between()
                         .child(
-                            v_flex().gap_0p5().child("LED Dimmable").child(
+                            v_flex().gap_0p5().child(tr!("home.dimmable")).child(
                                 div()
                                     .text_sm()
                                     .text_color(theme.muted_foreground)
-                                    .child("Allow brightness adjustment"),
+                                    .child(tr!("config.allow_brightness_adjustment")),
                             ),
                         )
                         .child(
-                            setting_switch("led-dimmable", "LED Dimmable")
+                            setting_switch("led-dimmable", tr!("home.dimmable"))
                                 .checked(self.led_dimmable)
                                 .disabled(hardware_config_disabled)
                                 .on_click(dim_listener),
@@ -173,15 +170,15 @@ impl ConfigViewModel {
                         .items_center()
                         .justify_between()
                         .child(
-                            v_flex().gap_0p5().child("LED Steady Mode").child(
+                            v_flex().gap_0p5().child(tr!("home.steady")).child(
                                 div()
                                     .text_sm()
                                     .text_color(theme.muted_foreground)
-                                    .child("Keep LED on constantly"),
+                                    .child(tr!("config.keep_led_on_constantly")),
                             ),
                         )
                         .child(
-                            setting_switch("led-steady", "LED Steady Mode")
+                            setting_switch("led-steady", tr!("home.steady"))
                                 .checked(self.led_steady)
                                 .disabled(hardware_config_disabled)
                                 .on_click(steady_listener),
@@ -190,8 +187,8 @@ impl ConfigViewModel {
         }
 
         Card::new()
-            .title("LED Settings")
-            .description("Adjust visual feedback behavior")
+            .title(tr!("config.led_settings"))
+            .description(tr!("config.adjust_visual_feedback_behavior"))
             .icon(Icon::default().path("icons/microchip.svg"))
             .child(content)
     }
@@ -200,12 +197,12 @@ impl ConfigViewModel {
         let content = v_flex().gap_4().child(
             Entry::new(&self.touch_timeout_input)
                 .disabled(is_fido)
-                .label("Touch Timeout (seconds)"),
+                .label(tr!("config.touch_timeout_seconds")),
         );
 
         Card::new()
-            .title("Touch & Timing")
-            .description("Configure interaction timeouts")
+            .title(tr!("config.touch_timing"))
+            .description(tr!("config.configure_interaction_timeouts"))
             .icon(Icon::default().path("icons/settings.svg"))
             .child(content)
     }
@@ -227,15 +224,18 @@ impl ConfigViewModel {
                 .items_center()
                 .justify_between()
                 .child(
-                    v_flex().gap_0p5().child("Power Cycle on Reset").child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child("Restart device on reset"),
-                    ),
+                    v_flex()
+                        .gap_0p5()
+                        .child(tr!("config.power_cycle_on_reset"))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(tr!("config.restart_device_on_reset")),
+                        ),
                 )
                 .child(
-                    setting_switch("power-cycle", "Power Cycle on Reset")
+                    setting_switch("power-cycle", tr!("config.power_cycle_on_reset"))
                         .checked(self.power_cycle)
                         .disabled(hardware_config_disabled)
                         .on_click(power_cycle_listener),
@@ -243,8 +243,8 @@ impl ConfigViewModel {
         );
 
         Card::new()
-            .title("Device Options")
-            .description("Toggle advanced features")
+            .title(tr!("config.device_options"))
+            .description(tr!("config.toggle_advanced_features"))
             .icon(Icon::default().path("icons/settings.svg"))
             .child(content)
     }
@@ -263,15 +263,18 @@ impl ConfigViewModel {
                 .items_center()
                 .justify_between()
                 .child(
-                    v_flex().gap_0p5().child("Global Steady Mode").child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child("Keep status LEDs on constantly"),
-                    ),
+                    v_flex()
+                        .gap_0p5()
+                        .child(tr!("config.global_steady_mode"))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(tr!("config.keep_status_leds_on_constantly")),
+                        ),
                 )
                 .child(
-                    setting_switch("rskey-led-steady", "Global Steady Mode")
+                    setting_switch("rskey-led-steady", tr!("config.global_steady_mode"))
                         .checked(self.led_status_steady)
                         .disabled(is_fido)
                         .on_click(steady_listener),
@@ -304,14 +307,18 @@ impl ConfigViewModel {
             });
 
             let color_name = LedColor::from_u8(color_val)
-                .map(|c| c.label())
-                .unwrap_or("Unknown");
+                .map(|c| crate::language::device_label(c.label()))
+                .unwrap_or(tr!("home.unknown"));
 
             rows = rows.child(
                 h_flex()
                     .items_center()
                     .justify_between()
-                    .child(div().w_24().child(status.label()))
+                    .child(
+                        div()
+                            .w_24()
+                            .child(crate::language::device_label(status.label())),
+                    )
                     .child(
                         h_flex()
                             .gap_2()
@@ -330,7 +337,7 @@ impl ConfigViewModel {
                             .child(
                                 square_button(format!("bdec-btn-{i}"))
                                     .label("-")
-                                    .accessibility_label("Decrease Brightness")
+                                    .accessibility_label(tr!("config.decrease_brightness"))
                                     .disabled(is_fido || brightness_val == 0)
                                     .on_click(dec_bright_listener),
                             )
@@ -344,7 +351,7 @@ impl ConfigViewModel {
                             .child(
                                 square_button(format!("binc-btn-{i}"))
                                     .label("+")
-                                    .accessibility_label("Increase Brightness")
+                                    .accessibility_label(tr!("config.increase_brightness"))
                                     .disabled(is_fido || brightness_val == LED_BRIGHTNESS_MAX)
                                     .on_click(inc_bright_listener),
                             ),
@@ -353,8 +360,8 @@ impl ConfigViewModel {
         }
 
         Card::new()
-            .title("Status LED Colors")
-            .description("Configure LED colors and brightness per device state")
+            .title(tr!("config.status_led_colors"))
+            .description(tr!("config.configure_led_colors_and_brightness_per"))
             .icon(Icon::default().path("icons/palette.svg"))
             .child(rows)
     }
@@ -398,9 +405,9 @@ impl ConfigViewModel {
                         v_flex().gap_0p5().child(name).child(
                             div().text_sm().text_color(theme.muted_foreground).child(
                                 if is_supported {
-                                    "Supported"
+                                    tr!("home.supported")
                                 } else {
-                                    "Not Supported by Firmware"
+                                    tr!("config.not_supported_by_firmware")
                                 },
                             ),
                         ),
@@ -418,8 +425,8 @@ impl ConfigViewModel {
         }
 
         Card::new()
-            .title("USB Applications")
-            .description("Enable or disable specific USB features")
+            .title(tr!("config.usb_applications"))
+            .description(tr!("config.enable_or_disable_specific_usb_features"))
             .icon(Icon::default().path("icons/microchip.svg"))
             .child(setting_rows(rows, theme))
     }
@@ -439,24 +446,24 @@ impl ConfigViewModel {
                 .text_color(theme.warning_foreground)
                 .w_full()
                 .max_w(px(800.0))
-                .child("Advanced. RS-Key supports FIDO management over CCID. Keep HID enabled for browser compatibility. CCID off disables smart-card applets and requires direct HID access for FIDO management."),
+                .child(tr!("config.advanced_rs_key_supports_fido_management")),
         );
 
         let interfaces = [
             (
-                "CCID (Smart Card)",
+                tr!("config.ccid_smart_card"),
                 0x01u8,
-                "Required for the rescue applet and all smart-card apps",
+                tr!("config.required_for_the_rescue_applet_and"),
             ),
             (
                 "HID (FIDO)",
                 0x04u8,
-                "FIDO/CTAP transport — off disables all FIDO2 and U2F",
+                tr!("config.fido_ctap_transport_off_disables_all"),
             ),
             (
-                "KB (Keyboard)",
+                tr!("config.kb_keyboard"),
                 0x08u8,
-                "OTP keyboard — Yubico OTP and static-password typing",
+                tr!("config.otp_keyboard_yubico_otp_and_static"),
             ),
         ];
 
@@ -509,8 +516,8 @@ impl ConfigViewModel {
         }
 
         Card::new()
-            .title("Hardware Endpoints")
-            .description("Toggle low-level USB interfaces")
+            .title(tr!("config.hardware_endpoints"))
+            .description(tr!("config.toggle_low_level_usb_interfaces"))
             .icon(Icon::default().path("icons/cpu.svg"))
             .child(rows)
     }
@@ -523,8 +530,8 @@ impl Render for ConfigViewModel {
         if !has_device {
             let theme = cx.theme();
             return PageView::preferences(
-                "Configuration",
-                "Customize device settings and behavior.",
+                rust_i18n::t!("nav.configuration").into_owned(),
+                rust_i18n::t!("pages.config").into_owned(),
                 no_device(theme),
                 theme,
             );
@@ -583,7 +590,7 @@ impl Render for ConfigViewModel {
 
         inner = inner.child(
             h_flex().justify_end().pt_4().child(
-                labeled_button("apply-changes", "Apply Changes")
+                labeled_button("apply-changes", tr!("config.apply_changes"))
                     .disabled(
                         self.loading || self.device.read(cx).loading || hardware_config_disabled,
                     )
@@ -596,8 +603,8 @@ impl Render for ConfigViewModel {
 
         let theme = cx.theme();
         PageView::preferences(
-            "Configuration",
-            "Customize device settings and behavior.",
+            rust_i18n::t!("nav.configuration").into_owned(),
+            rust_i18n::t!("pages.config").into_owned(),
             inner,
             theme,
         )

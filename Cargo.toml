@@ -36,6 +36,8 @@ bip39 = "3"           # For rendering the FIDO seed backup as a 24-word mnemonic
 
 # For Application UI:
 gpui-kit = "1"
+rust-i18n = "4.2"
+sys-locale = "0.3"
 rust-embed = "8.14"
 
 [profile.dev]

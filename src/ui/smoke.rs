@@ -83,7 +83,16 @@ fn check_warning_wrap(window: &mut Window, cx: &mut App) {
         let flag = flag.clone();
         sheet.child(canvas(
             move |_, window, cx| {
-                let warning = super::screens::accounts::view_model::PASSWORD_WARNING;
+                // A short translation may fit on one line at 400 px. Also exercise
+                // the longer lock warning in each locale and zoom level.
+                let account_warning = super::screens::accounts::view_model::password_warning();
+                let warning = tr!("lock.wraps_the_fido_seed_under_a");
+                let account_full = measure_warning(400., account_warning, window, cx);
+                let account_narrow = measure_warning(220., account_warning, window, cx);
+                assert!(
+                    account_narrow.height > account_full.height,
+                    "The OATH account warning should wrap onto more lines at 220 px than at 400 px"
+                );
                 let short = measure_warning(400., "Warning", window, cx);
                 let full = measure_warning(400., warning, window, cx);
                 let narrow = measure_warning(220., warning, window, cx);
@@ -246,6 +255,7 @@ fn adwaita_modes_and_pin_dialogs() {
     gpui_kit::platform::headless()
         .with_assets(super::assets::Assets)
         .run(|cx| {
+            crate::language::init(cx);
             gpui_kit::init(cx);
             super::theme::init(cx);
             let opening = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -281,9 +291,38 @@ fn adwaita_modes_and_pin_dialogs() {
                     handle
                         .update(cx, |_, window, cx| {
                             assert_eq!(cx.theme().theme_name(), &name);
-                            check_warning_wrap(window, cx);
-                            render_screens(&view, window, cx);
-                            check_details_and_progress(window, cx);
+                            use super::components::{
+                                applet_gate::AppletGate,
+                                form::{select_state, selected_key},
+                            };
+                            let options = [("Never", 1), ("Always", 3)];
+                            let selection = select_state(window, cx, &options, 1);
+                            let locales = crate::language::LANGUAGES.iter().map(|&(code, _)| code);
+                            for locale in locales.chain(["en"]) {
+                                crate::language::apply(locale, cx);
+                                let title = rust_i18n::t!("passkeys.stored_passkeys", locale = locale);
+                                assert_eq!(tr!("passkeys.stored_passkeys"), title);
+                                if locale != "en" {
+                                    assert_ne!(title, "Stored Passkeys", "{locale}");
+                                }
+                                assert_eq!(selected_key(&selection, &options, cx), 3);
+                                let (_, message) = AppletGate::Disabled("OTP").message().unwrap();
+                                assert!(message.contains(tr!("config.usb_applications")));
+                                assert!(message.contains("OTP"));
+                                let (_, message) = AppletGate::CcidOff.message().unwrap();
+                                assert!(message.contains(tr!("config.hardware_endpoints")));
+                                assert_eq!(crate::language::device_label("0xff"), "0xff");
+                                assert_eq!(crate::language::device_label("unknown"), tr!("home.unknown"));
+                                let pin_error = crate::language::diagnostic("Device Error: PIN blocked (0x32). Device reset may be required.");
+                                assert!(pin_error.contains("0x32"));
+                                assert!(pin_error.contains(tr!("errors.pin_blocked")));
+                                assert_eq!(crate::language::diagnostic("transport 0xAB"), "transport 0xAB");
+                                let uri_error = crate::hal::applets::oath::parse_otpauth("otpauth://totp/demo").unwrap_err();
+                                assert_eq!(crate::language::diagnostic(&uri_error), tr!("errors.missing_secret"));
+                                check_warning_wrap(window, cx);
+                                render_screens(&view, window, cx);
+                                check_details_and_progress(window, cx);
+                            }
                         })
                         .unwrap();
                     cx.update(|cx| cx.set_reduce_motion(true));

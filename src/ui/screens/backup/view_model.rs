@@ -86,7 +86,7 @@ impl BackupViewModel {
         cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("FIDO PIN — leave blank to touch instead")
+                .placeholder(tr!("attestation.fido_pin_leave_blank_to_touch"))
         })
     }
 
@@ -101,16 +101,16 @@ impl BackupViewModel {
                 let p = pin.read(cx).text().to_string();
                 let p = (!p.is_empty()).then_some(p);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Exporting Seed", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.export_seed"), window, cx);
                 let _ = view.update(cx, |this, cx| this.run_export(p, status, cx));
             })
         };
         Self::gated_dialog(
-            "Export FIDO Seed",
-            "Reveals the 32-byte master seed as a 24-word phrase — anyone with it can clone this FIDO identity. Do it offline, write it down, then seal the window. Requires the FIDO PIN, or a touch if none is set.",
+            tr!("backup.export_fido_seed"),
+            tr!("backup.reveals_the_32_byte_master_seed"),
             pin,
             None,
-            ("Export", ButtonVariant::Danger),
+            (tr!("backup.export"), ButtonVariant::Danger),
             submit,
             window,
             cx,
@@ -128,7 +128,7 @@ impl BackupViewModel {
         }
         self.loading = true;
         let _ = status.update(cx, |d, cx| {
-            d.set_loading("Exporting… touch the device (BOOTSEL).", cx)
+            d.set_loading(tr!("backup.exporting_touch_the_device_bootsel"), cx)
         });
         cx.notify();
         let weak = cx.entity().downgrade();
@@ -142,7 +142,7 @@ impl BackupViewModel {
                         this.load(cx);
                         let _ = status.update(cx, |d, cx| {
                             d.set_success(
-                                "Seed exported — write down the phrase shown below, then seal the window.".into(),
+                                tr!("backup.seed_exported_write_down_the_phrase").into(),
                                 cx,
                             )
                         });
@@ -161,17 +161,22 @@ impl BackupViewModel {
     pub(super) fn open_finalize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity().downgrade();
         dialog::open_confirm(
-            "Seal Export Window",
-            "Permanently refuses further seed exports until a FIDO factory reset. Only do this after you have safely recorded the phrase. Touch the device to confirm.".to_string(),
-            "Seal",
+            tr!("backup.seal_export_window_detail"),
+            tr!("backup.permanently_refuses_further_seed_exports_until").to_string(),
+            tr!("backup.seal"),
             ButtonVariant::Danger,
             window,
             cx,
             move |_dh, window, cx| {
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Sealing Window", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.seal"), window, cx);
                 let _ = view.update(cx, |this, cx| {
-                    this.run_unit(DeviceRepo::backup_finalize_blocking, "Export window sealed.", status, cx);
+                    this.run_unit(
+                        DeviceRepo::backup_finalize_blocking,
+                        tr!("backup.export_window_sealed"),
+                        status,
+                        cx,
+                    );
                 });
             },
         );
@@ -181,8 +186,9 @@ impl BackupViewModel {
 
     pub(super) fn open_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pin = Self::pin_input(window, cx);
-        let phrase =
-            cx.new(|cx| InputState::new(window, cx).placeholder("24 words separated by spaces"));
+        let phrase = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr!("backup.24_words_separated_by_spaces"))
+        });
         let view = cx.entity().downgrade();
         let submit = {
             let pin = pin.clone();
@@ -195,11 +201,11 @@ impl BackupViewModel {
                 let p = pin.read(cx).text().to_string();
                 let p = (!p.is_empty()).then_some(p);
                 window.close_dialog(cx);
-                let status = dialog::open_status_dialog("Restoring Seed", window, cx);
+                let status = dialog::open_status_dialog(tr!("progress.restore_seed"), window, cx);
                 let _ = view.update(cx, |this, cx| {
                     this.run_unit(
                         move || DeviceRepo::backup_restore_blocking(p, m),
-                        "Seed restored — the FIDO identity now matches the backup.",
+                        tr!("backup.seed_restored_the_fido_identity_now"),
                         status,
                         cx,
                     );
@@ -207,11 +213,11 @@ impl BackupViewModel {
             })
         };
         Self::gated_dialog(
-            "Restore FIDO Seed",
-            "Installs a seed from a 24-word phrase, replacing the device's FIDO identity. Requires the FIDO PIN, or a touch if none is set.",
+            tr!("backup.restore_fido_seed"),
+            tr!("backup.installs_a_seed_from_a_24"),
             pin,
-            Some(("Recovery phrase", phrase)),
-            ("Restore", ButtonVariant::Danger),
+            Some((tr!("backup.recovery_phrase"), phrase)),
+            (tr!("shell.restore"), ButtonVariant::Danger),
             submit,
             window,
             cx,
@@ -231,7 +237,7 @@ impl BackupViewModel {
         }
         self.loading = true;
         let _ = status.update(cx, |d, cx| {
-            d.set_loading("Working… touch the device (BOOTSEL).", cx)
+            d.set_loading(tr!("attestation.working_touch_the_device_bootsel"), cx)
         });
         cx.notify();
         let weak = cx.entity().downgrade();
@@ -285,7 +291,7 @@ impl BackupViewModel {
                     let s = btn.clone();
                     response_footer().children(vec![
                         response_button("cancel")
-                            .label("Cancel")
+                            .label(rust_i18n::t!("common.cancel").into_owned())
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         response_button("go")
                             .with_variant(action_variant)
