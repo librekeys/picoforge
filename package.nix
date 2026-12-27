@@ -26,16 +26,16 @@ assert withGLES -> stdenv.hostPlatform.isLinux;
 rustPlatform.buildRustPackage (finalAttrs: {
 
   pname = "picoforge";
-  version = "0.9.0";
+  version = "0.11.0-edge.20261221.g9abee1b";
 
   src = fetchFromGitHub {
     owner = "librekeys";
     repo = "picoforge";
     rev = "v${finalAttrs.version}";
-    hash = "sha256-rqEcsy18vtSfpIOORPL6R/XXtMn9KqjiYSbBeJMsznQ=";
+    hash = "sha256-OjpcO2ZJ6vpL88fFkPSiYd17QjP3SJl9lOuSk2imoz4=";
   };
 
-  cargoHash = "sha256-elU1Vx9YlY3kKAQ8k9xmnwldPSxSccRsB4qgT3jurfc=";
+  cargoHash = "sha256-Pq9JW3Bb+/LkCc8XkIsRZOTJmREI736xAqfspA07b8o=";
 
   nativeBuildInputs = [
     pkg-config
