@@ -91,7 +91,8 @@ fn check_warning_wrap(window: &mut Window, cx: &mut App) {
                 let account_narrow = measure_warning(220., account_warning, window, cx);
                 assert!(
                     account_narrow.height > account_full.height,
-                    "The OATH account warning should wrap onto more lines at 220 px than at 400 px"
+                    "OATH warning in {}: {account_narrow:?} vs {account_full:?}",
+                    &*rust_i18n::locale()
                 );
                 let short = measure_warning(400., "Warning", window, cx);
                 let full = measure_warning(400., warning, window, cx);
@@ -300,6 +301,11 @@ fn adwaita_modes_and_pin_dialogs() {
                             let locales = crate::language::LANGUAGES.iter().map(|&(code, _)| code);
                             for locale in locales.chain(["en"]) {
                                 crate::language::apply(locale, cx);
+                                assert_eq!(
+                                    gpui_kit::base::LayoutDirection::global(cx).is_rtl(),
+                                    matches!(locale, "ar" | "ur"),
+                                    "{locale}"
+                                );
                                 let title = rust_i18n::t!("passkeys.stored_passkeys", locale = locale);
                                 assert_eq!(tr!("passkeys.stored_passkeys"), title);
                                 if locale != "en" {

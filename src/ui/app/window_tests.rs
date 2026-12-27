@@ -138,6 +138,15 @@ fn window_header_layout_and_sidebar_clicks(cx: &mut TestAppContext) {
         } else {
             assert_eq!(navigation.right(), title.left());
         }
+        window.click("app-language", cx);
     })
     .expect("render narrow application window");
+    cx.run_until_parked();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let menu = window.find("popup-menu").bounds();
+        assert!(menu.top() >= px(0.) && menu.bottom() <= window.bounds().size.height);
+        assert!(menu.left() >= px(0.) && menu.right() <= window.bounds().size.width);
+    })
+    .expect("open language selector in a narrow window");
 }

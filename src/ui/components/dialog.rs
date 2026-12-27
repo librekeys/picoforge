@@ -131,7 +131,7 @@ pub(crate) fn response_button(id: &'static str) -> Button {
 // gets a definite column width and can grow vertically, including on retry.
 pub(crate) fn warning_banner(message: SharedString, cx: &App) -> Div {
     use gpui_kit::component::{Icon, IconName, Size};
-    v_flex()
+    let banner = v_flex()
         .relative()
         .w_full()
         .min_w_0()
@@ -151,8 +151,31 @@ pub(crate) fn warning_banner(message: SharedString, cx: &App) -> Div {
                 .left_3()
                 .top_2()
                 .child(Icon::new(IconName::TriangleAlert).with_size(Size::Medium)),
-        )
-        .child(message)
+        );
+    if !gpui_kit::base::LayoutDirection::global(cx).is_rtl() {
+        return banner.child(message);
+    }
+
+    // GPUI 0.3 can collapse a mixed-direction warning to two lines at any
+    // width. Wrap in reading order, keeping isolated identifiers together.
+    let mut isolated = false;
+    let words = message.split(|ch: char| {
+        match ch {
+            '\u{2066}'..='\u{2068}' => isolated = true,
+            '\u{2069}' => isolated = false,
+            _ => {}
+        }
+        !isolated && ch == ' '
+    });
+    banner.child(
+        div()
+            .flex()
+            .flex_row_reverse()
+            .flex_wrap()
+            .gap_x_1()
+            .text_right()
+            .children(words.map(|word| div().child(word.to_owned()))),
+    )
 }
 
 type PinPromptCallback = std::rc::Rc<dyn Fn(String, WeakEntity<PinPromptContent>, &mut App)>;

@@ -1,5 +1,6 @@
 //! Application-wide language selection and persistent preference.
 use gpui_kit::{
+    base::LayoutDirection,
     component::{
         self as gpui_component,
         button::ButtonVariants,
@@ -14,10 +15,19 @@ impl Global for Preference {}
 
 pub(crate) const LANGUAGES: &[(&str, &str)] = &[
     ("en", "English"),
+    ("cs", "Čeština"),
     ("de", "Deutsch"),
-    ("es", "Español"),
+    ("et", "Eesti"),
+    ("es", "Español (España)"),
+    ("es-419", "Español (Latinoamérica)"),
     ("fr", "Français"),
+    ("nl", "Nederlands"),
+    ("fi", "Suomi"),
+    ("vi", "Tiếng Việt"),
+    ("tr", "Türkçe"),
     ("ru", "Русский"),
+    ("ar", "العربية"),
+    ("ur", "اردو"),
     ("mr", "मराठी"),
     ("hi", "हिन्दी"),
     ("zh-Hans", "简体中文"),
@@ -30,6 +40,19 @@ fn resolve(tag: &str) -> Option<&'static str> {
     // Ignore POSIX codesets and modifiers before interpreting BCP 47 subtags.
     let mut parts = tag.split(['.', '@']).next()?.split(['-', '_']);
     let base = parts.next()?;
+    if base.eq_ignore_ascii_case("es") {
+        let region = match parts.next() {
+            Some(script) if script.len() == 4 => parts.next(),
+            region => region,
+        };
+        let regions = [
+            "419", "AR", "BO", "BR", "BZ", "CL", "CO", "CR", "CU", "DO", "EC", "GT", "HN", "MX",
+            "NI", "PA", "PE", "PR", "PY", "SV", "US", "UY", "VE",
+        ];
+        let latin_american = region
+            .is_some_and(|region| regions.iter().any(|code| region.eq_ignore_ascii_case(code)));
+        return Some(if latin_american { "es-419" } else { "es" });
+    }
     if base.eq_ignore_ascii_case("zh") {
         // An explicit script takes precedence over the regional default.
         let script_or_region = parts.next().unwrap_or_default();
@@ -55,6 +78,7 @@ pub(crate) fn apply(choice: &'static str, cx: &mut App) {
         .or_else(|| sys_locale::get_locale().as_deref().and_then(resolve))
         .unwrap_or("en");
     gpui_component::set_locale(locale);
+    LayoutDirection::from_locale(locale).set_global(cx);
     cx.set_global(Preference(choice));
 }
 
@@ -270,7 +294,23 @@ mod tests {
             assert_eq!(resolve(tag), Some("zh-Hant"), "{tag}");
         }
         for (tag, code) in [
-            ("es-MX", "es"),
+            ("es-ES", "es"),
+            ("es-GQ", "es"),
+            ("es-MX", "es-419"),
+            ("es-AR", "es-419"),
+            ("ES_co.UTF-8", "es-419"),
+            ("es-Latn-CL", "es-419"),
+            ("es_419", "es-419"),
+            ("es-PE", "es-419"),
+            ("es-US", "es-419"),
+            ("ar-EG", "ar"),
+            ("nl-BE", "nl"),
+            ("cs-CZ", "cs"),
+            ("fi-FI", "fi"),
+            ("et-EE", "et"),
+            ("tr-TR", "tr"),
+            ("vi-VN", "vi"),
+            ("ur-PK", "ur"),
             ("fr-CA", "fr"),
             ("ko_KR.UTF-8", "ko"),
             ("de_AT", "de"),
@@ -282,7 +322,32 @@ mod tests {
     }
 
     #[test]
+    fn selector_lists_every_catalog_once() {
+        let mut catalogs = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/locales"))
+            .expect("read locale directory")
+            .map(|entry| entry.expect("read catalog entry").path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
+            .map(|path| path.file_name().expect("catalog filename").to_owned())
+            .collect::<Vec<_>>();
+        let mut choices = LANGUAGES
+            .iter()
+            .map(|&(code, _)| std::ffi::OsString::from(format!("{code}.toml")))
+            .collect::<Vec<_>>();
+        catalogs.sort_unstable();
+        choices.sort_unstable();
+        assert_eq!(choices, catalogs);
+    }
+
+    #[test]
     fn embedded_translations() {
+        assert_eq!(t!("nav.passkeys", locale = "cs"), "Přístupové klíče");
+        assert_eq!(t!("nav.passkeys", locale = "et"), "Pääsuvõtmed");
+        assert_eq!(t!("nav.passkeys", locale = "fi"), "Pääsyavaimet");
+        assert_eq!(t!("nav.passkeys", locale = "tr"), "Geçiş anahtarları");
+        assert_eq!(t!("nav.passkeys", locale = "vi"), "Khoá truy cập");
+        assert_eq!(t!("nav.passkeys", locale = "ur"), "پاس کیز");
+        assert_eq!(t!("nav.backup", locale = "es"), "Copia de seguridad");
+        assert_eq!(t!("nav.backup", locale = "es-419"), "Respaldo");
         assert_eq!(t!("nav.passkeys", locale = "fr"), "Clés d’accès");
         assert_eq!(t!("nav.passkeys", locale = "ko"), "패스키");
         assert_eq!(t!("nav.passkeys", locale = "zh-Hans"), "通行密钥");
