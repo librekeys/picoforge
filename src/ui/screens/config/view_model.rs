@@ -592,12 +592,7 @@ impl ConfigViewModel {
         dialog_handle: StatusDialogHandle,
         cx: &mut Context<Self>,
     ) {
-        let expected_serial = self
-            .device
-            .read(cx)
-            .status
-            .as_ref()
-            .map(|s| s.info.serial.clone());
+        let expected_key = self.device.read(cx).status.as_ref().map(|s| s.identity());
 
         self.loading = true;
         cx.notify();
@@ -608,14 +603,9 @@ impl ConfigViewModel {
         let guard = self.device.read(cx).pause_hotplug();
         self._task = Some(cx.spawn(async move |_, cx| {
             let _guard = guard;
-            let serial_check = expected_serial.clone();
+            let key_check = expected_key.clone();
             let device_still_matches = blocking::unblock(move || {
-                let current = DeviceRepo::read_device_serial_blocking();
-                match (serial_check, current) {
-                    (Some(expected), Some(current)) => expected == current,
-                    (None, _) => true,
-                    _ => false,
-                }
+                key_check.is_some() && DeviceRepo::read_device_identity_blocking() == key_check
             })
             .await;
 
@@ -702,10 +692,7 @@ impl ConfigViewModel {
                         log::info!("Success: {}", msg);
 
                         if let Some(fs) = &fresh_state {
-                            let serial_matches =
-                                expected_serial.as_deref() == Some(fs.status.info.serial.as_str());
-
-                            if serial_matches {
+                            if expected_key == Some(fs.status.identity()) {
                                 log::info!(
                                     "Refreshed device status. LED Steady: {}",
                                     fs.status.config.led_steady
@@ -891,7 +878,9 @@ impl ConfigViewModel {
             .selected_index(cx)
             .map(|p| p.row)
             .unwrap_or(init_driver_idx);
-        let final_led_driver = if sel_driver_idx == 0 {
+        let final_led_driver = if sel_driver_idx == init_driver_idx {
+            current_led_driver
+        } else if sel_driver_idx == 0 {
             None
         } else {
             LedDriverType::all()
@@ -956,7 +945,7 @@ impl ConfigViewModel {
         // RS-Key ignores the phy ENABLED_CURVES tag (its curves card is hidden),
         // so preserve the device's mask rather than rebuilding it from the hidden
         // toggles — otherwise Apply Changes would write a meaningless curves tag.
-        let (has_curve_changes, built_curves_mask) = if is_rskey {
+        let (has_curve_changes, built_curves_mask) = if is_rskey || method == DeviceMethod::Rescue {
             (false, raw_curves_mask)
         } else {
             let new_curves_mask = Self::curves_mask_from_toggles(self);
@@ -981,7 +970,7 @@ impl ConfigViewModel {
             final_enabled_usb_itf = self.enabled_usb_itf;
         }
 
-        let changes = AppConfigInput {
+        let mut changes = AppConfigInput {
             vid: Some(vid),
             pid: Some(pid),
             product_name: Some(product_name),
@@ -999,6 +988,9 @@ impl ConfigViewModel {
             enabled_usb_itf: final_enabled_usb_itf,
             led_num,
         };
+        if !is_rskey && method == DeviceMethod::Rescue {
+            changes = changes.sdk_changes(&status.config);
+        }
 
         // The Status LED Colors and USB Applications cards write their own device
         // targets (EF_LED_CONF / the management mask); fold them into this one Save

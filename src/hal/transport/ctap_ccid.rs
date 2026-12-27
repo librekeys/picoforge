@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 
 use crate::error::PFError;
 use crate::hal::apdu::{Apdu, CLA_CHAIN, CLA_ISO, INS_GET_RESPONSE, INS_SELECT, StatusWord};
+use crate::hal::types::FirmwareType;
 
 // Windows reserves the FIDO AID and its longer prefixes for WebAuthn.
 // This prefix selects the same applet unambiguously on an identified RS-Key.
 const FIDO_AID_PREFIX: &[u8] = &[0xA0, 0, 0, 0x06];
+const FIDO_AID: &[u8] = &[0xA0, 0, 0, 0x06, 0x47, 0x2F, 0, 1];
 const CLA_CTAP: u8 = 0x80;
 const INS_CTAP_MSG: u8 = 0x10;
 const CHAIN_CHUNK: usize = 255;
@@ -18,15 +20,25 @@ const CHAIN_CHUNK: usize = 255;
 const MAX_MESSAGE: usize = 3072;
 const RX_BUFFER: usize = 4096;
 
-pub(super) fn select_fido(card: &pcsc::Card) -> Result<bool, PFError> {
-    select_fido_with(|command| transmit(card, command))
+pub(super) fn select_fido(card: &pcsc::Card, firmware: &FirmwareType) -> Result<bool, PFError> {
+    select_fido_with(firmware, |command| transmit(card, command))
 }
 
 fn select_fido_with(
+    firmware: &FirmwareType,
     mut transmit: impl FnMut(&[u8]) -> Result<Vec<u8>, PFError>,
 ) -> Result<bool, PFError> {
-    let command = Apdu::read(CLA_ISO, INS_SELECT, 4, 0, FIDO_AID_PREFIX);
-    select_supported(transmit(&command.encode())?)
+    let aid = match firmware {
+        FirmwareType::RSKey => FIDO_AID_PREFIX,
+        FirmwareType::PicoFido => FIDO_AID,
+        _ => return Ok(false),
+    };
+    let command = Apdu::read(CLA_ISO, INS_SELECT, 4, 0, aid);
+    let response = transmit(&command.encode())?;
+    if *firmware == FirmwareType::PicoFido && response == [0x90, 0] {
+        return Ok(true);
+    }
+    select_supported(response)
 }
 
 fn select_supported(response: Vec<u8>) -> Result<bool, PFError> {
@@ -45,10 +57,21 @@ fn select_supported(response: Vec<u8>) -> Result<bool, PFError> {
 
 pub(super) fn exchange(
     card: &pcsc::Card,
+    firmware: &FirmwareType,
     payload: &[u8],
     timeout_ms: i32,
 ) -> Result<Vec<u8>, PFError> {
-    exchange_with(payload, timeout_ms, |command| transmit(card, command))
+    exchange_with(payload, timeout_ms, |command| {
+        let response = transmit(card, command)?;
+        Ok(ctap_response(firmware, response))
+    })
+}
+
+fn ctap_response(firmware: &FirmwareType, response: Vec<u8>) -> Vec<u8> {
+    match (firmware, response.as_slice()) {
+        (FirmwareType::PicoFido, [0x64, code]) if *code != 0 => vec![*code, 0x90, 0],
+        _ => response,
+    }
 }
 
 pub(super) fn transmit(card: &pcsc::Card, command: &[u8]) -> Result<Vec<u8>, PFError> {
@@ -151,9 +174,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pico_fido_requires_the_full_aid_and_returns_no_version_string() {
+        let selected = select_fido_with(&FirmwareType::PicoFido, |command| {
+            assert_eq!(&command[5..13], FIDO_AID);
+            Ok(vec![0x90, 0])
+        });
+        assert!(selected.unwrap());
+        assert!(select_fido_with(&FirmwareType::RSKey, |_| Ok(vec![0x90, 0])).is_err());
+        for kind in [
+            FirmwareType::PicoOpenPgp,
+            FirmwareType::PicoHsm,
+            FirmwareType::Unknown,
+        ] {
+            assert!(!select_fido_with(&kind, |_| panic!("unexpected FIDO command")).unwrap());
+        }
+    }
+
+    #[test]
+    fn pico_ctap_error_encoding_is_scoped_to_pico_fido() {
+        assert_eq!(
+            ctap_response(&FirmwareType::PicoFido, vec![0x64, 0x31]),
+            [0x31, 0x90, 0]
+        );
+        assert_eq!(
+            ctap_response(&FirmwareType::RSKey, vec![0x64, 0x31]),
+            [0x64, 0x31]
+        );
+        assert_eq!(
+            ctap_response(&FirmwareType::PicoFido, vec![0x64, 0]),
+            [0x64, 0]
+        );
+    }
+
+    #[test]
     fn fido_selection_works_when_windows_reserves_the_fido_aid() {
         let mut commands = Vec::new();
-        let selected = select_fido_with(|command| {
+        let selected = select_fido_with(&FirmwareType::RSKey, |command| {
             commands.push(command.to_vec());
             let aid = &command[5..5 + usize::from(command[4])];
             if aid.starts_with(&[0xA0, 0, 0, 6, 0x47]) {

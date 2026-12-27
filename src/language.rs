@@ -228,6 +228,10 @@ pub(crate) fn device_label(label: &str) -> &str {
 
 // Keep unrecognized device diagnostics intact, including status codes.
 pub(crate) fn diagnostic(message: &str) -> String {
+    if let Some(prefix) = message.strip_suffix(&crate::error::PFError::HidAccessDenied.to_string())
+    {
+        return format!("{prefix}{}", tr!("errors.hid_access_denied"));
+    }
     for (prefix, key) in [
         ("Device Error: ", "errors.device"),
         ("PCSC Error: ", "errors.pcsc"),

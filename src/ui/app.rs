@@ -200,19 +200,16 @@ impl ApplicationRoot {
         open_modal(window, cx, move |dialog, window, cx| {
             // A hot-plug can replace the inventory while the picker is open.
             let device = app.read(cx).models.device.read(cx);
-            let selected_serial = device.selected_key_serial.as_deref();
-            let can_cancel = selected_serial.is_some();
+            let selected = device.selected_key.as_ref();
+            let can_cancel = selected.is_some();
             let choices = device
                 .connected_keys
                 .iter()
                 .enumerate()
                 .map(|(index, key)| {
-                    let serial = key.serial.clone();
-                    let firmware_name = match &key.firmware_type {
-                        crate::hal::types::FirmwareType::RSKey => "RS-Key",
-                        _ => "PicoFido",
-                    };
-                    let current = selected_serial == Some(key.serial.as_str());
+                    let identity = key.identity();
+                    let firmware_name = &key.firmware_type;
+                    let current = selected == Some(&identity);
                     let label = if current {
                         rust_i18n::t!(
                             "nav.current",
@@ -231,7 +228,7 @@ impl ApplicationRoot {
                                 this.device_picker_open = false;
                                 this.models
                                     .device
-                                    .update(cx, |repo, cx| repo.select_key(serial.clone(), cx));
+                                    .update(cx, |repo, cx| repo.select_key(identity.clone(), cx));
                             });
                             window.close_dialog(cx);
                         })

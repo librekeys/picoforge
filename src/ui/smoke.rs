@@ -91,7 +91,7 @@ fn check_warning_wrap(window: &mut Window, cx: &mut App) {
                 let account_narrow = measure_warning(220., account_warning, window, cx);
                 assert!(
                     account_narrow.height > account_full.height,
-                    "OATH warning in {}: {account_narrow:?} vs {account_full:?}",
+                    "OATH warning should wrap onto more lines at 220 px in locale {}",
                     &*rust_i18n::locale()
                 );
                 let short = measure_warning(400., "Warning", window, cx);
@@ -173,6 +173,7 @@ fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut 
     };
     window.resize(size(px(w), px(h)));
     window.bounds_changed(cx);
+    let device = view.read(cx).models.device.clone();
     for destination in [
         Destination::Home,
         Destination::Passkeys,
@@ -198,12 +199,26 @@ fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut 
             cx.notify();
         });
         window.draw(cx).clear(cx);
+        if matches!(
+            destination,
+            Destination::Home | Destination::Passkeys | Destination::Configuration
+        ) {
+            device.update(cx, |repo, cx| {
+                repo.error = Some(crate::error::PFError::HidAccessDenied);
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+            assert!(!window.has_active_dialog(cx));
+            device.update(cx, |repo, cx| {
+                repo.error = None;
+                cx.notify();
+            });
+        }
     }
     // About overflows the compact viewport in light mode.
     if !mode.is_dark() {
         drag_scrollbar(window, cx);
     }
-    let device = view.read(cx).models.device.clone();
     device.update(cx, |repo, cx| {
         repo.status = Some(connected_device());
         repo.loading = true;
@@ -323,6 +338,9 @@ fn adwaita_modes_and_pin_dialogs() {
                                 assert!(pin_error.contains("0x32"));
                                 assert!(pin_error.contains(tr!("errors.pin_blocked")));
                                 assert_eq!(crate::language::diagnostic("transport 0xAB"), "transport 0xAB");
+                                let denied = crate::error::PFError::HidAccessDenied.to_string();
+                                assert_eq!(crate::language::diagnostic(&denied), tr!("errors.hid_access_denied"));
+                                assert_eq!(crate::language::diagnostic(&format!("CCID 0xAB; {denied}")), format!("CCID 0xAB; {}", tr!("errors.hid_access_denied")));
                                 let uri_error = crate::hal::applets::oath::parse_otpauth("otpauth://totp/demo").unwrap_err();
                                 assert_eq!(crate::language::diagnostic(&uri_error), tr!("errors.missing_secret"));
                                 check_warning_wrap(window, cx);

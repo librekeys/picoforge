@@ -37,7 +37,7 @@ fn prompt_if_pin_unset(device: &Entity<DeviceRepo>, window: &mut Window, cx: &mu
 
 fn open_pin_setup(device: &Entity<DeviceRepo>, required: bool, window: &mut Window, cx: &mut App) {
     let device = device.clone();
-    let serial = device.read(cx).selected_key_serial.clone();
+    let selected = device.read(cx).selected_key.clone();
     let description = if required {
         rust_i18n::t!("pin.required").into_owned()
     } else {
@@ -45,19 +45,19 @@ fn open_pin_setup(device: &Entity<DeviceRepo>, required: bool, window: &mut Wind
     };
     dialog::open_setup_pin(description, window, cx, move |pin, handle, cx| {
         let repo = device.read(cx);
-        if repo.status.is_none() || repo.selected_key_serial != serial {
+        if repo.status.is_none() || repo.selected_key != selected {
             let _ = handle.update(cx, |d, cx| {
                 d.set_error(rust_i18n::t!("pin.changed").into_owned(), cx)
             });
             return;
         }
         let device = device.clone();
-        let serial = serial.clone();
+        let selected = selected.clone();
         cx.spawn(async move |cx| {
             let result =
                 blocking::unblock(move || DeviceRepo::change_fido_pin_blocking(None, pin)).await;
             cx.update(|cx| {
-                if result.is_ok() && device.read(cx).selected_key_serial == serial {
+                if result.is_ok() && device.read(cx).selected_key == selected {
                     device.update(cx, |repo, cx| repo.update_fido_info(cx));
                 }
                 let _ = handle.update(cx, |d, cx| match result {

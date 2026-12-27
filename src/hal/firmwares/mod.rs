@@ -17,6 +17,10 @@ use crate::hal::types::*;
 pub enum AnyFirmware {
     PicoFido(PicoFidoFirmware),
     RSKey(RSKeyFirmware),
+    #[doc = "A Rescue device without a FIDO transport."]
+    SmartCard(FirmwareType, FirmwareVersion),
+    #[doc = "Unidentified devices have no vendor capabilities."]
+    Unknown(FirmwareVersion),
 }
 
 /// Capability gating per firmware variant.
@@ -56,14 +60,7 @@ impl AnyFirmware {
 
     /// Construct an `AnyFirmware` from a known firmware type and version string.
     pub fn new(firmware_variant: FirmwareType, version: &str) -> Self {
-        let firmware_version = FirmwareVersion::parse(version).unwrap_or_default();
-        match firmware_variant {
-            FirmwareType::PicoFido => Self::PicoFido(PicoFidoFirmware::new(firmware_version)),
-            FirmwareType::RSKey => Self::RSKey(RSKeyFirmware::new(firmware_version)),
-            FirmwareType::LkOne | FirmwareType::Unknown => {
-                Self::PicoFido(PicoFidoFirmware::new(firmware_version))
-            }
-        }
+        Self::new_with_legacy(firmware_variant, version, false)
     }
 
     /// Construct an `AnyFirmware` with an explicit legacy-vendor flag for pico-fido.
@@ -74,13 +71,14 @@ impl AnyFirmware {
     ) -> Self {
         let firmware_version = FirmwareVersion::parse(version).unwrap_or_default();
         match firmware_variant {
-            FirmwareType::PicoFido => Self::PicoFido(
+            FirmwareType::PicoFido | FirmwareType::LkOne => Self::PicoFido(
                 PicoFidoFirmware::new(firmware_version).with_legacy_vendor(has_legacy_vendor),
             ),
             FirmwareType::RSKey => Self::RSKey(RSKeyFirmware::new(firmware_version)),
-            FirmwareType::LkOne | FirmwareType::Unknown => {
-                Self::PicoFido(PicoFidoFirmware::new(firmware_version))
+            FirmwareType::PicoHsm | FirmwareType::PicoOpenPgp => {
+                Self::SmartCard(firmware_variant, firmware_version)
             }
+            FirmwareType::Unknown => Self::Unknown(firmware_version),
         }
     }
 
@@ -89,6 +87,7 @@ impl AnyFirmware {
         match self {
             Self::PicoFido(fw) => fw.version(),
             Self::RSKey(fw) => fw.version(),
+            Self::SmartCard(_, version) | Self::Unknown(version) => version,
         }
     }
 
@@ -97,6 +96,8 @@ impl AnyFirmware {
         match self {
             Self::PicoFido(_) => FirmwareType::PicoFido,
             Self::RSKey(_) => FirmwareType::RSKey,
+            Self::SmartCard(kind, _) => kind.clone(),
+            Self::Unknown(_) => FirmwareType::Unknown,
         }
     }
 
@@ -105,6 +106,7 @@ impl AnyFirmware {
         match self {
             Self::PicoFido(fw) => fw.supports_legacy_fido_hardware_config(),
             Self::RSKey(fw) => fw.supports_legacy_fido_hardware_config(),
+            Self::SmartCard(..) | Self::Unknown(_) => false,
         }
     }
 
@@ -113,6 +115,7 @@ impl AnyFirmware {
         match self {
             Self::PicoFido(fw) => fw.supports_fido_config_write(),
             Self::RSKey(fw) => fw.supports_fido_config_write(),
+            Self::SmartCard(..) | Self::Unknown(_) => false,
         }
     }
 
@@ -120,23 +123,20 @@ impl AnyFirmware {
     pub fn supports_new_fido_hardware_config(&self) -> bool {
         match self {
             Self::PicoFido(fw) => !fw.supports_legacy_fido_hardware_config(),
-            Self::RSKey(_) => false,
+            _ => false,
         }
     }
 
     /// Whether RS-Key-specific vendor commands are available on the inner firmware.
     pub fn supports_rs_key_vendor_command(&self) -> bool {
         match self {
-            Self::PicoFido(_) => false,
             Self::RSKey(fw) => fw.supports_rs_key_vendor_command(),
+            _ => false,
         }
     }
 
     /// Whether the PC/SC rescue channel can be used with the inner firmware.
     pub fn supports_rescue_channel(&self) -> bool {
-        match self {
-            Self::PicoFido(_) => true,
-            Self::RSKey(_) => true,
-        }
+        !matches!(self, Self::Unknown(_))
     }
 }

@@ -86,6 +86,7 @@ impl DeviceHandle {
                 return Ok((handle, identity));
             }
             Ok(None) => log::info!("No FIDO HID device found"),
+            Err(PFError::HidAccessDenied) => return Err(PFError::HidAccessDenied),
             Err(e) => log::warn!("FIDO HID discovery error: {}", e),
         }
 

@@ -24,6 +24,7 @@ impl ConfigViewModel {
         &self,
         theme: &Theme,
         is_fido: bool,
+        is_rskey: bool,
         hardware_config_disabled: bool,
     ) -> impl IntoElement {
         let content = v_flex()
@@ -65,7 +66,7 @@ impl ConfigViewModel {
                     )
                     .child(
                         Entry::new(&self.manufacturer_input)
-                            .disabled(is_fido)
+                            .disabled(!is_rskey || is_fido)
                             .label(rust_i18n::t!("home.manufacturer").into_owned()),
                     ),
             );
@@ -525,19 +526,18 @@ impl ConfigViewModel {
 
 impl Render for ConfigViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_device = self.device.read(cx).status.is_some();
+        let device = self.device.read(cx);
 
-        if !has_device {
+        if device.status.is_none() {
             let theme = cx.theme();
             return PageView::preferences(
                 rust_i18n::t!("nav.configuration").into_owned(),
                 rust_i18n::t!("pages.config").into_owned(),
-                no_device(theme),
+                no_device(theme, device.hid_access_denied()),
                 theme,
             );
         }
 
-        let device = self.device.read(cx);
         let status = device.status.clone();
         let is_fido = status.as_ref().map(|s| s.method.clone()) == Some(DeviceMethod::Fido);
         let is_rskey = status.as_ref().map(|s| &s.firmware_type) == Some(&FirmwareType::RSKey);
@@ -561,7 +561,12 @@ impl Render for ConfigViewModel {
             .into_any_element();
 
         let identity_card = self
-            .render_identity_card(cx.theme(), is_fido_no_rskey, hardware_config_disabled)
+            .render_identity_card(
+                cx.theme(),
+                is_fido_no_rskey,
+                is_rskey,
+                hardware_config_disabled,
+            )
             .into_any_element();
         let touch_card = self
             .render_touch_card(cx.theme(), is_fido_no_rskey)

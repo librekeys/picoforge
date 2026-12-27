@@ -1,9 +1,10 @@
 //! Device repository bridging the UI layer to the HAL.
 
+use crate::error::PFError;
 use crate::hal::fido::SupportedKey;
 use crate::hal::firmwares::AnyFirmware;
 use crate::hal::io;
-use crate::hal::types;
+use crate::hal::types::{self, KeyIdentity};
 use gpui_kit::*;
 use std::{rc::Rc, time::Duration};
 
@@ -48,14 +49,14 @@ impl EventEmitter<DeviceEvent> for DeviceRepo {}
 #[derive(Clone)]
 pub struct FreshDeviceState {
     pub status: types::FullDeviceStatus,
-    pub fido_info: Option<FidoDeviceInfo>,
+    pub fido_info: Option<Result<FidoDeviceInfo, PFError>>,
     pub led_status: Option<types::LedStatusConfig>,
     pub management_apps: Option<types::ManagementAppConfig>,
 }
 
 struct RefreshResult {
     keys: Vec<SupportedKey>,
-    selected: Option<String>,
+    selected: Option<KeyIdentity>,
     // No read until the user chooses between multiple keys.
     state: Option<Result<FreshDeviceState, crate::error::PFError>>,
 }
@@ -67,13 +68,11 @@ pub struct DeviceRepo {
     pub fido_info: Option<types::FidoDeviceInfo>,
     pub led_status: Option<types::LedStatusConfig>,
     pub management_apps: Option<types::ManagementAppConfig>,
-    /// Every attached PicoFido or RS-Key identified by its FIDO identity and serial.
     pub(crate) connected_keys: Vec<crate::hal::fido::SupportedKey>,
-    /// Serial used to pin all HID and PC/SC operations to the selected key.
-    pub(crate) selected_key_serial: Option<String>,
+    pub(crate) selected_key: Option<KeyIdentity>,
     /// Increments only when the discovered supported-key list changes.
     pub(crate) inventory_revision: u64,
-    pub error: Option<String>,
+    pub(crate) error: Option<PFError>,
     pub loading: bool,
     pub device_changed: bool,
     /// Handle to the hot-plug watcher task; dropped (cancelled) with the repo.
@@ -92,7 +91,7 @@ impl DeviceRepo {
             led_status: None,
             management_apps: None,
             connected_keys: Vec::new(),
-            selected_key_serial: None,
+            selected_key: None,
             inventory_revision: 0,
             error: None,
             loading: false,
@@ -476,8 +475,11 @@ impl DeviceRepo {
             (None, None)
         };
         Ok(FreshDeviceState {
+            fido_info: status
+                .firmware_type
+                .supports_fido()
+                .then(Self::get_fido_info_blocking),
             status: Self::complete_status(status, keys),
-            fido_info: Self::get_fido_info_blocking().ok(),
             led_status,
             management_apps,
         })
@@ -493,7 +495,7 @@ impl DeviceRepo {
         io::write_all_config(method, phy, led, apps, pin)
     }
 
-    pub fn get_fido_info_blocking() -> Result<types::FidoDeviceInfo, String> {
+    pub fn get_fido_info_blocking() -> Result<types::FidoDeviceInfo, PFError> {
         io::get_fido_info()
     }
 
@@ -615,8 +617,8 @@ impl DeviceRepo {
         io::offboard(serial)
     }
 
-    pub fn read_device_serial_blocking() -> Option<String> {
-        io::read_device_details().ok().map(|s| s.info.serial)
+    pub(crate) fn read_device_identity_blocking() -> Option<KeyIdentity> {
+        io::read_device_details().ok().map(|s| s.identity())
     }
 
     pub fn check_fido_available_blocking() -> bool {
@@ -676,15 +678,34 @@ impl DeviceRepo {
         self.device_changed = self
             .status
             .as_ref()
-            .is_none_or(|s| s.info.serial != state.status.info.serial);
+            .is_none_or(|s| s.identity() != state.status.identity());
         self.status = Some(state.status);
         self.led_status = state.led_status;
         self.management_apps = state.management_apps;
         self.fido_task = None;
-        self.fido_info = state.fido_info;
-        self.error = None;
+        if let Some(info) = state.fido_info {
+            self.apply_fido_info(info);
+        } else {
+            self.error = None;
+            self.fido_info = None;
+        }
         cx.emit(DeviceEvent::Updated);
         cx.notify();
+    }
+
+    pub(crate) fn hid_access_denied(&self) -> bool {
+        matches!(self.error, Some(PFError::HidAccessDenied))
+    }
+
+    fn apply_fido_info(&mut self, info: Result<FidoDeviceInfo, PFError>) {
+        self.error = None;
+        self.fido_info = match info {
+            Ok(info) => Some(info),
+            Err(error) => {
+                self.error = Some(error);
+                None
+            }
+        };
     }
 
     /// A PIN/credential change only invalidates FIDO metadata. Broadcasting a
@@ -693,7 +714,7 @@ impl DeviceRepo {
         self.fido_task = Some(cx.spawn(async move |repo, cx| {
             let info = blocking::unblock(Self::get_fido_info_blocking).await;
             let _ = repo.update(cx, |repo, cx| {
-                repo.fido_info = info.ok();
+                repo.apply_fido_info(info);
                 cx.notify();
             });
         }));
@@ -745,18 +766,25 @@ impl DeviceRepo {
         }));
     }
 
-    fn refresh_blocking(previous: Vec<SupportedKey>, selected: Option<String>) -> RefreshResult {
-        let keys = crate::hal::fido::discover_supported_keys().unwrap_or_else(|error| {
-            log::warn!("Could not refresh supported-key inventory: {error}");
-            previous
-        });
+    fn refresh_blocking(
+        previous: Vec<SupportedKey>,
+        selected: Option<KeyIdentity>,
+    ) -> RefreshResult {
+        let keys = match crate::hal::fido::discover_supported_keys() {
+            Ok(keys) => keys,
+            Err(crate::error::PFError::HidAccessDenied) => Vec::new(),
+            Err(error) => {
+                log::warn!("Could not refresh supported-key inventory: {error}");
+                previous
+            }
+        };
         let selected = selected
-            .filter(|serial| keys.iter().any(|key| &key.serial == serial))
+            .filter(|identity| keys.iter().any(|key| key.identity() == *identity))
             .or_else(|| match keys.as_slice() {
-                [only] => Some(only.serial.clone()),
+                [only] => Some(only.identity()),
                 _ => None,
             });
-        crate::hal::transport::pcsc::set_active_device_serial(selected.clone());
+        crate::hal::transport::pcsc::set_active_device(selected.clone());
         let state = (keys.len() <= 1 || selected.is_some()).then(|| Self::snapshot_blocking(&keys));
         RefreshResult {
             keys,
@@ -774,13 +802,13 @@ impl DeviceRepo {
     fn refresh_with(
         &mut self,
         cx: &mut Context<Self>,
-        read: impl FnOnce(Vec<SupportedKey>, Option<String>) -> RefreshResult + Send + 'static,
+        read: impl FnOnce(Vec<SupportedKey>, Option<KeyIdentity>) -> RefreshResult + Send + 'static,
     ) {
         if self.loading {
             return;
         }
         let previous = self.connected_keys.clone();
-        let selected = self.selected_key_serial.clone();
+        let selected = self.selected_key.clone();
         self.loading = true;
         self.error = None;
         cx.notify();
@@ -796,16 +824,16 @@ impl DeviceRepo {
             self.connected_keys = result.keys;
             self.inventory_revision = self.inventory_revision.wrapping_add(1);
         }
-        self.selected_key_serial = result.selected;
+        self.selected_key = result.selected;
         let error = match result.state {
             Some(Ok(state)) => return self.apply_fresh_state(state, cx),
-            Some(Err(error)) => Some(error.to_string()),
+            Some(Err(error)) => Some(error),
             None => None,
         };
         self.clear_device(error, cx);
     }
 
-    fn clear_device(&mut self, error: Option<String>, cx: &mut Context<Self>) {
+    fn clear_device(&mut self, error: Option<PFError>, cx: &mut Context<Self>) {
         self.device_changed = self.status.take().is_some();
         self.fido_task = None;
         self.fido_info = None;
@@ -817,19 +845,24 @@ impl DeviceRepo {
     }
 
     /// Keep serial pinning stable throughout a read.
-    pub(crate) fn select_key(&mut self, serial: String, cx: &mut Context<Self>) {
-        if self.loading || !self.connected_keys.iter().any(|key| key.serial == serial) {
+    pub(crate) fn select_key(&mut self, identity: KeyIdentity, cx: &mut Context<Self>) {
+        if self.loading
+            || !self
+                .connected_keys
+                .iter()
+                .any(|key| key.identity() == identity)
+        {
             return;
         }
         if self
             .status
             .as_ref()
-            .is_some_and(|s| s.info.serial != serial)
+            .is_some_and(|s| s.identity() != identity)
         {
             // Retire credentials before discovery can redirect the transports.
             self.clear_device(None, cx);
         }
-        self.selected_key_serial = Some(serial);
+        self.selected_key = Some(identity);
         self.refresh(cx);
     }
 }
@@ -913,6 +946,54 @@ mod tests {
                 release_number: Some(0x0BF6),
             }),
         }
+    }
+
+    #[test]
+    fn equal_serials_do_not_merge_different_firmware_families() {
+        let mut hid = status("12345");
+        hid.method = DeviceMethod::Fido;
+        let mut rescue = status("12345");
+        rescue.firmware_type = FirmwareType::PicoFido;
+        let result = crate::hal::io::merge_device_details(Ok(hid.clone()), Some(rescue), None);
+        assert_eq!(result.unwrap(), hid);
+    }
+
+    #[test]
+    fn ccid_status_survives_denied_hid_and_clears_stale_warning() {
+        use crate::error::PFError;
+        use crate::hal::io::merge_device_details;
+
+        let ccid = status("ccid");
+        let merged = merge_device_details(Err(PFError::HidAccessDenied), Some(ccid.clone()), None);
+        assert_eq!(merged.unwrap(), ccid);
+        let mut repo = DeviceRepo::new();
+        repo.status = Some(ccid.clone());
+        repo.apply_fido_info(Err(PFError::HidAccessDenied));
+        assert!(repo.hid_access_denied());
+        assert_eq!(repo.status, Some(ccid));
+        repo.apply_fido_info(Err(PFError::NoDevice));
+        assert!(!repo.hid_access_denied());
+    }
+
+    #[test]
+    fn without_ccid_distinguishes_hid_success_denial_and_absence() {
+        use crate::error::PFError;
+        use crate::hal::io::merge_device_details;
+
+        let mut hid = status("hid");
+        hid.method = DeviceMethod::Fido;
+        assert_eq!(
+            merge_device_details(Ok(hid.clone()), None, None).unwrap(),
+            hid
+        );
+        assert!(matches!(
+            merge_device_details(Err(PFError::HidAccessDenied), None, None),
+            Err(PFError::HidAccessDenied)
+        ));
+        assert!(matches!(
+            merge_device_details(Err(PFError::NoDevice), None, None),
+            Err(PFError::NoDevice)
+        ));
     }
 
     #[test]

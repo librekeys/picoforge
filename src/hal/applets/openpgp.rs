@@ -5,6 +5,7 @@
 use crate::error::PFError;
 use crate::hal::apdu::{Apdu, CLA_ISO, tlv};
 use crate::hal::transport::ccid::CcidSession;
+use crate::hal::types::FirmwareType;
 
 pub const OPENPGP_AID: &[u8] = &[0xD2, 0x76, 0x00, 0x01, 0x24, 0x01];
 
@@ -223,10 +224,12 @@ pub fn get_version(session: &CcidSession) -> Result<[u8; 3], PFError> {
     Ok(v)
 }
 
-/// Decode packed-BCD serial bytes into a decimal serial number.
-fn bcd_serial(b: &[u8]) -> u32 {
+fn card_serial(firmware: &FirmwareType, b: [u8; 4]) -> u32 {
+    if *firmware == FirmwareType::PicoOpenPgp {
+        return u32::from_be_bytes(b);
+    }
     let mut n = 0u32;
-    for &byte in b {
+    for byte in b {
         n = n * 100 + (byte >> 4) as u32 * 10 + (byte & 0x0F) as u32;
     }
     n
@@ -239,8 +242,8 @@ pub fn read_info(session: &CcidSession) -> Result<PgpInfo, PFError> {
     let app = tlv::find(&app, 0x6E).unwrap_or(&app);
 
     let serial = tlv::find(app, 0x4F)
-        .filter(|a| a.len() >= 14)
-        .map(|a| bcd_serial(&a[10..14]))
+        .and_then(|a| a.get(10..14)?.try_into().ok())
+        .map(|bytes| card_serial(&session.firmware_type, bytes))
         .unwrap_or(0);
 
     let disc = tlv::find(app, 0x73).unwrap_or(app);
@@ -484,9 +487,10 @@ mod tests {
     }
 
     #[test]
-    fn bcd_serial_decode() {
-        assert_eq!(bcd_serial(&[0x01, 0x23, 0x45, 0x67]), 1234567);
-        assert_eq!(bcd_serial(&[0x00, 0x00, 0x00, 0x00]), 0);
+    fn card_serial_encoding_depends_on_firmware() {
+        let serial = [0x01, 0x23, 0x45, 0x67];
+        assert_eq!(card_serial(&FirmwareType::RSKey, serial), 1234567);
+        assert_eq!(card_serial(&FirmwareType::PicoOpenPgp, serial), 0x01234567);
     }
 
     #[test]
@@ -507,7 +511,8 @@ mod tests {
         tlv::write(&mut full, 0x6E, &app);
 
         let a = tlv::find(&full, 0x6E).unwrap();
-        assert_eq!(bcd_serial(&tlv::find(a, 0x4F).unwrap()[10..14]), 123456);
+        let serial = tlv::find(a, 0x4F).unwrap()[10..14].try_into().unwrap();
+        assert_eq!(card_serial(&FirmwareType::RSKey, serial), 123456);
         let d = tlv::find(a, 0x73).unwrap();
         let c4 = tlv::find(d, 0xC4).unwrap();
         assert_eq!((c4[4], c4[5], c4[6]), (0x03, 0x00, 0x02)); // pw1/rc/pw3 retries

@@ -14,6 +14,7 @@ use crate::error::PFError;
 use crate::hal::{
     apdu::{Apdu, CLA_ISO, INS_SELECT},
     rescue::constants::ManagementInstruction,
+    types::{FirmwareType, KeyIdentity},
 };
 
 const DEFAULT_TIMEOUT_MS: i32 = 5000;
@@ -71,11 +72,11 @@ impl CtapIo for HidTransport {
 }
 
 pub(crate) enum CtapTransport<'a> {
-    Hid(HidTransport),
+    Hid(HidTransport, FirmwareType),
     Ccid {
         card: &'a pcsc::Card,
+        identity: KeyIdentity,
         management: Vec<u8>,
-        serial: String,
     },
 }
 
@@ -96,25 +97,41 @@ impl CtapTransport<'_> {
         mut read: impl FnMut(&CtapTransport<'_>) -> Result<T, CtapReadError>,
     ) -> Result<T, String> {
         let _guard = reader::session_guard();
-        let (result, serial) = Self::with_locked(|transport| {
-            let serial = match transport {
-                CtapTransport::Ccid { serial, .. } => Some(serial.clone()),
-                CtapTransport::Hid(_) => None,
+        let (result, identity) = Self::with_locked(|transport| {
+            let identity = match transport {
+                CtapTransport::Ccid { identity, .. } => Some(identity.clone()),
+                CtapTransport::Hid(..) => None,
             };
-            (read(transport), serial)
+            (read(transport), identity)
         })
         .map_err(|error| error.to_string())?;
 
-        finish_read(result, serial.as_deref(), |serial| {
-            let hid = HidTransport::open_for_serial(Some(serial))
+        finish_read(result, identity.as_ref(), |key| {
+            let (hid, firmware) = HidTransport::open_for_key(Some(key))
                 .map_err(|error| CtapReadError::Operation(error.to_string()))?;
-            read(&Self::Hid(hid))
+            read(&Self::Hid(hid, firmware))
         })
     }
 
     fn with_locked<T>(run: impl FnOnce(&CtapTransport<'_>) -> T) -> Result<T, PFError> {
-        match reader::open_rskey_card() {
-            Ok(Some((mut card, serial))) => {
+        let selected = reader::active_device();
+        let mut hid_failure = None;
+        let firmware = match selected.as_ref().map(|key| &key.firmware_type) {
+            Some(FirmwareType::PicoFido) => {
+                match HidTransport::open_for_key(selected.as_ref()) {
+                    Ok((hid, firmware)) => return Ok(run(&Self::Hid(hid, firmware))),
+                    Err(error @ (PFError::HidAccessDenied | PFError::NoDevice)) => {
+                        hid_failure = Some(error)
+                    }
+                    Err(error) => return Err(error),
+                }
+                FirmwareType::PicoFido
+            }
+            Some(FirmwareType::RSKey) | None => FirmwareType::RSKey,
+            _ => return Err(PFError::NoDevice),
+        };
+        match reader::open_ctap_card(&firmware, selected.as_ref()) {
+            Ok(Some((mut card, identity))) => {
                 let result = (|| {
                     let transaction = card.transaction()?;
                     // Cache DeviceInfo before SELECT FIDO, so reading it cannot
@@ -133,36 +150,44 @@ impl CtapTransport<'_> {
                         &transaction,
                         Apdu::read(0, ManagementInstruction::ReadConfig as u8, 0, 0, &[]),
                     )?;
-                    if !ctap_ccid::select_fido(&transaction)? {
+                    if !ctap_ccid::select_fido(&transaction, &firmware)? {
                         return Err(PFError::Device("FIDO applet is not available".into()));
                     }
-                    log::info!("Using CTAP over CCID");
-                    Ok(run(&CtapTransport::Ccid {
+                    let transport = CtapTransport::Ccid {
                         card: &transaction,
+                        identity: identity.clone(),
                         management,
-                        serial,
-                    }))
+                    };
+                    if identity.firmware_type == FirmwareType::PicoFido {
+                        crate::hal::fido::verify_identity(&transport, Some(&identity))?;
+                    }
+                    log::info!("Using CTAP over CCID");
+                    Ok(run(&transport))
                 })();
                 if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {
                     log::debug!("CCID disconnect: {error}");
                 }
                 result
             }
+            _ if hid_failure.is_some() => Err(hid_failure.unwrap_or(PFError::NoDevice)),
             Err(error @ PFError::Device(_)) => Err(error),
             ccid => {
                 if let Err(error) = &ccid {
                     log::debug!("CCID unavailable: {error}");
                 }
-                let hid =
-                    HidTransport::open().map_err(|hid_error| ccid.err().unwrap_or(hid_error))?;
-                Ok(run(&CtapTransport::Hid(hid)))
+                let (hid, firmware) =
+                    HidTransport::open_for_key(selected.as_ref()).map_err(|error| match error {
+                        PFError::HidAccessDenied => error,
+                        _ => ccid.err().unwrap_or(error),
+                    })?;
+                Ok(run(&CtapTransport::Hid(hid, firmware)))
             }
         }
     }
 
     pub(crate) fn read_usb_info(&self) -> super::usb::UsbDeviceInfo {
         match self {
-            Self::Hid(hid) => super::usb::UsbDeviceInfo::from(hid),
+            Self::Hid(hid, _) => super::usb::UsbDeviceInfo::from(hid),
             Self::Ccid { card, .. } => super::usb::UsbDeviceInfo::read_pcsc(card),
         }
     }
@@ -170,15 +195,15 @@ impl CtapTransport<'_> {
 
 fn finish_read<T>(
     result: Result<T, CtapReadError>,
-    ccid_serial: Option<&str>,
-    read_hid: impl FnOnce(&str) -> Result<T, CtapReadError>,
+    ccid_key: Option<&KeyIdentity>,
+    read_hid: impl FnOnce(&KeyIdentity) -> Result<T, CtapReadError>,
 ) -> Result<T, String> {
     // Issue #143: RS-Key 0.4.11 can read over CCID, but its response buffer
     // cannot hold a full audit journal. Reopen the same key over HID.
-    match (result, ccid_serial) {
-        (Err(CtapReadError::RetryOverHid(ccid_error)), Some(serial)) => {
+    match (result, ccid_key) {
+        (Err(CtapReadError::RetryOverHid(ccid_error)), Some(key)) => {
             log::warn!("CTAP read over CCID failed: {ccid_error}; retrying over HID");
-            match read_hid(serial) {
+            match read_hid(key) {
                 Ok(value) => {
                     log::info!("CTAP read succeeded over HID");
                     Ok(value)
@@ -213,10 +238,22 @@ impl CtapIo for CtapTransport<'_> {
         payload: &[u8],
         timeout_ms: i32,
     ) -> Result<Vec<u8>, PFError> {
+        let firmware = match self {
+            Self::Hid(_, firmware) => firmware,
+            Self::Ccid { identity, .. } => &identity.firmware_type,
+        };
+        if command == CTAPHID_CBOR
+            && payload.first() == Some(&crate::hal::fido::constants::RSKEY_CTAPHID_VENDOR_CMD)
+            && *firmware != FirmwareType::RSKey
+        {
+            return Err(PFError::Device(
+                "This command requires RS-Key firmware".into(),
+            ));
+        }
         match self {
-            Self::Hid(hid) => hid.send_raw_with_timeout(command, payload, timeout_ms),
-            Self::Ccid { card, .. } if command == CTAPHID_CBOR => {
-                ctap_ccid::exchange(card, payload, timeout_ms)
+            Self::Hid(hid, _) => hid.send_raw_with_timeout(command, payload, timeout_ms),
+            Self::Ccid { card, identity, .. } if command == CTAPHID_CBOR => {
+                ctap_ccid::exchange(card, &identity.firmware_type, payload, timeout_ms)
             }
             Self::Ccid { management, .. }
                 if command == crate::hal::fido::constants::CTAP_VENDOR_CONFIG_CMD
@@ -299,13 +336,20 @@ mod tests {
         assert_eq!(transport.commands.borrow().len(), 1);
     }
 
+    fn rskey() -> KeyIdentity {
+        KeyIdentity {
+            serial: "12345".into(),
+            firmware_type: FirmwareType::RSKey,
+        }
+    }
+
     #[test]
-    fn retryable_ccid_read_reopens_the_same_serial() {
+    fn retryable_ccid_read_reopens_the_same_key() {
         let result = finish_read(
             Err(CtapReadError::RetryOverHid("status 0x7f".into())),
-            Some("12345"),
-            |serial| {
-                assert_eq!(serial, "12345");
+            Some(&rskey()),
+            |key| {
+                assert_eq!(key, &rskey());
                 Ok("journal")
             },
         );
@@ -316,7 +360,7 @@ mod tests {
     fn failed_hid_retry_preserves_the_original_ccid_error() {
         let result = finish_read::<()>(
             Err(CtapReadError::RetryOverHid("status 0x7f".into())),
-            Some("12345"),
+            Some(&rskey()),
             |_| Err(CtapReadError::Operation("selected key unavailable".into())),
         );
         assert_eq!(
@@ -329,7 +373,7 @@ mod tests {
     fn read_failure_without_ccid_or_retry_permission_is_not_replayed() {
         let ccid = finish_read::<()>(
             Err(CtapReadError::Operation("PIN required".into())),
-            Some("12345"),
+            Some(&rskey()),
             |_| panic!("must not retry an authentication error"),
         );
         let hid = finish_read::<()>(

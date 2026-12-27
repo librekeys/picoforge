@@ -52,20 +52,7 @@ impl RescueOperations for PcscTransport {
         let version_major = select_resp[2];
         let version_minor = select_resp[3];
 
-        // If the firmware sends 14 bytes, we have a serial. If it sends 6, we don't.
-        // The 8-byte chip id sits at [4..12]; the user-facing serial is the 8-digit
-        // Yubico decimal (first 4 bytes, top 6 bits of byte 0 cleared, big-endian) —
-        // the same value the device reports over PIV/OTP/OpenPGP GET SERIAL and that
-        // ykman/YubiKey Manager display. See rsk_mgmt::serial4.
-        let serial_str = if select_resp.len() >= 14 {
-            let id = &select_resp[4..12];
-            u32::from_be_bytes([id[0] & 0x03, id[1], id[2], id[3]]).to_string()
-        } else {
-            log::warn!(
-                "Device did not return a Serial Number (Firmware mismatch?). Using placeholder."
-            );
-            "0".to_string()
-        };
+        let serial_str = self.serial.clone();
 
         log::info!("Device Version: {}.{}", version_major, version_minor);
         log::info!("Device Serial: {}", serial_str);
@@ -215,6 +202,9 @@ impl RescueOperations for PcscTransport {
                     PhyTag::LedDriver => {
                         if !field_data.is_empty() {
                             config.led_driver = Some(field_data[0]);
+                            if *fw_type != FirmwareType::RSKey {
+                                config.led_order = field_data.get(1).copied();
+                            }
                         }
                     }
                     PhyTag::LedOrder => {
@@ -407,7 +397,25 @@ impl RescueOperations for PcscTransport {
             return Ok("No changes to apply".into());
         }
 
-        log::debug!("TLV payload size: {} bytes", tlv.len());
+        if self.firmware_type != FirmwareType::RSKey {
+            let mut response = [0; 256];
+            let raw = self.transmit(
+                &[
+                    APDU_CLA_PROPRIETARY,
+                    RescueInstruction::Read as u8,
+                    ReadParam::PhyConfig as u8,
+                    1,
+                    0,
+                ],
+                &mut response,
+            )?;
+            let current = raw
+                .strip_suffix(&SW_SUCCESS)
+                .ok_or_else(|| PFError::Device("Could not read current PHY settings".into()))?;
+            tlv = super::phy::sdk_config(current, &tlv)?;
+        }
+        let length = u8::try_from(tlv.len())
+            .map_err(|_| PFError::Io("PHY configuration too large".into()))?;
 
         // APDU: 80 1C 01 00 [Lc] [Data]
         let mut apdu = vec![
@@ -415,7 +423,7 @@ impl RescueOperations for PcscTransport {
             RescueInstruction::Write as u8,
             WriteParam::PhyConfig as u8,
             P2_UNUSED,
-            tlv.len() as u8, // Lc
+            length,
         ];
         apdu.extend_from_slice(&tlv);
 

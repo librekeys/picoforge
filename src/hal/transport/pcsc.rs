@@ -1,19 +1,25 @@
 //! PC/SC transport for the Rescue applet.
 
 use crate::error::PFError;
-use crate::hal::{rescue::constants::*, types::FirmwareType};
+use crate::hal::{
+    rescue::constants::*,
+    types::{FirmwareType, KeyIdentity},
+};
 use pcsc::{Context, Protocols, Scope, ShareMode};
 use std::{
     ffi::CString,
-    sync::{Mutex, MutexGuard, OnceLock, RwLock},
+    sync::{Mutex, MutexGuard, RwLock},
 };
 
-const RESCUE_PRODUCT_FIDO: u8 = 2;
+const PRODUCT_HSM: u8 = 1;
+const PRODUCT_FIDO: u8 = 2;
+const PRODUCT_OPENPGP: u8 = 3;
+const RSKEY_RESCUE_HEADER: [u8; 4] = [1, PRODUCT_FIDO, 8, 6];
 /// Minimum Rescue SELECT payload: MCU, product, version major/minor, and 8-byte chip id; longer payloads are accepted.
 const RESCUE_IDENTITY_LEN: usize = 12;
 const RESCUE_MCU_CODES: [u8; 5] = [0, 1, 2, 3, 4];
 
-static ACTIVE_DEVICE_SERIAL: OnceLock<RwLock<Option<String>>> = OnceLock::new();
+static ACTIVE_DEVICE: RwLock<Option<KeyIdentity>> = RwLock::new(None);
 static SESSION: Mutex<()> = Mutex::new(());
 
 pub(crate) fn session_guard() -> MutexGuard<'static, ()> {
@@ -22,57 +28,125 @@ pub(crate) fn session_guard() -> MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct PcscDeviceIdentity {
-    pub serial: String,
-    pub firmware_type: FirmwareType,
-}
-
-pub(crate) fn set_active_device_serial(serial: Option<String>) {
-    let serial = serial.filter(|value| !value.is_empty() && value != "Unknown");
-    *ACTIVE_DEVICE_SERIAL
-        .get_or_init(|| RwLock::new(None))
+pub(crate) fn set_active_device(device: Option<KeyIdentity>) {
+    *ACTIVE_DEVICE
         .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = serial;
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        device.filter(|key| !key.serial.is_empty() && key.serial != "Unknown");
 }
 
-pub(crate) fn active_device_serial() -> Option<String> {
-    ACTIVE_DEVICE_SERIAL
-        .get_or_init(|| RwLock::new(None))
+pub(crate) fn active_device() -> Option<KeyIdentity> {
+    ACTIVE_DEVICE
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
 }
 
-/// Probe the firmware-specific Rescue identity response on an already-open PC/SC card.
-pub(crate) fn probe_device_identity(
-    card: &pcsc::Card,
-) -> Result<Option<PcscDeviceIdentity>, String> {
-    let response = select_aid(card, RESCUE_AID)?;
-    if response.len() < RESCUE_IDENTITY_LEN + 2 || !response.ends_with(&SW_SUCCESS) {
-        return Ok(None);
-    }
-    let data = &response[..RESCUE_IDENTITY_LEN];
-    if !RESCUE_MCU_CODES.contains(&data[0])
-        || data[1] != RESCUE_PRODUCT_FIDO
-        || data[2] == 0
-        || data[4..12].iter().all(|byte| *byte == 0)
-    {
-        return Ok(None);
+impl KeyIdentity {
+    fn from_legacy_rescue(header: &[u8], response: &[u8]) -> Option<Self> {
+        let data = response.strip_suffix(&SW_SUCCESS)?;
+        if data.len() != usize::from(*data.first()?) + 1 {
+            return None;
+        }
+        let info = crate::hal::fido::parse_management_info(data).ok()?;
+        let caps = info.usb_supported?;
+        let serial = info.serial?;
+        if serial == "0" {
+            return None;
+        }
+        let firmware_type = match header {
+            [_, PRODUCT_FIDO, 7, 0]
+                if caps & USB_CAP_FIDO2 != 0 && info.firmware_version.as_deref() == Some("7.0") =>
+            {
+                FirmwareType::PicoFido
+            }
+            [_, PRODUCT_OPENPGP, 4, 0] if caps & USB_CAP_OPENPGP != 0 => FirmwareType::PicoOpenPgp,
+            _ => return None,
+        };
+        Some(Self {
+            serial,
+            firmware_type,
+        })
     }
 
-    let serial = u32::from_be_bytes([data[4] & 0x03, data[5], data[6], data[7]]).to_string();
-    // The Yubico-compatible Management AID exists on RS-Key, while PicoFido
-    // exposes its management response over CTAPHID instead.
-    let firmware_type = if select_aid(card, MANAGEMENT_AID)?.ends_with(&SW_SUCCESS) {
-        FirmwareType::RSKey
-    } else {
-        FirmwareType::PicoFido
-    };
-    Ok(Some(PcscDeviceIdentity {
-        serial,
-        firmware_type,
-    }))
+    fn from_rescue(response: &[u8], management: &[u8]) -> Option<Self> {
+        let body = response.strip_suffix(&SW_SUCCESS)?;
+        let data = if body.first() == Some(&3) && body.len() == 20 {
+            body
+        } else {
+            body.get(..RESCUE_IDENTITY_LEN)?
+        };
+        if !RESCUE_MCU_CODES.contains(&data[0]) || data[2] == 0 || data[4..].iter().all(|&b| b == 0)
+        {
+            return None;
+        }
+        let firmware_type = match data[1] {
+            PRODUCT_HSM => FirmwareType::PicoHsm,
+            PRODUCT_OPENPGP => FirmwareType::PicoOpenPgp,
+            PRODUCT_FIDO if data.starts_with(&RSKEY_RESCUE_HEADER) => {
+                let version = management.strip_suffix(&SW_SUCCESS)?;
+                if version == b"8.6.0" {
+                    return None;
+                }
+                let version = version
+                    .strip_prefix(b"Virtual mgr - FW version ")
+                    .unwrap_or(version);
+                let mut parts = std::str::from_utf8(version).ok()?.split('.');
+                for _ in 0..3 {
+                    parts.next()?.parse::<u8>().ok()?;
+                }
+                if parts.next().is_some() {
+                    return None;
+                }
+                FirmwareType::RSKey
+            }
+            PRODUCT_FIDO => FirmwareType::PicoFido,
+            _ => return None,
+        };
+        let serial = if firmware_type.supports_fido() {
+            u32::from_be_bytes([data[4] & 0x03, data[5], data[6], data[7]]).to_string()
+        } else {
+            hex::encode_upper(&data[4..])
+        };
+        Some(Self {
+            serial,
+            firmware_type,
+        })
+    }
+}
+
+/// Probe the firmware-specific Rescue identity response on an already-open PC/SC card.
+pub(crate) fn probe_device_identity(card: &pcsc::Card) -> Result<Option<KeyIdentity>, String> {
+    let response = select_aid(card, RESCUE_AID)?;
+    if let Some(header @ [mcu, PRODUCT_FIDO, 7, 0] | header @ [mcu, PRODUCT_OPENPGP, 4, 0]) =
+        response.strip_suffix(&SW_SUCCESS)
+        && RESCUE_MCU_CODES.contains(mcu)
+    {
+        if !select_aid(card, MANAGEMENT_AID)?.ends_with(&SW_SUCCESS) {
+            return Ok(None);
+        }
+        let mut buffer = [0; 258];
+        let config = card
+            .transmit(
+                &[
+                    APDU_CLA_ISO,
+                    ManagementInstruction::ReadConfig as u8,
+                    0,
+                    0,
+                    0,
+                ],
+                &mut buffer,
+            )
+            .map_err(|error| error.to_string())?;
+        return Ok(KeyIdentity::from_legacy_rescue(header, config));
+    }
+    let management =
+        if response.starts_with(&RSKEY_RESCUE_HEADER) && response.ends_with(&SW_SUCCESS) {
+            select_aid(card, MANAGEMENT_AID)?
+        } else {
+            Vec::new()
+        };
+    Ok(KeyIdentity::from_rescue(&response, &management))
 }
 
 fn select_aid(card: &pcsc::Card, aid: &[u8]) -> Result<Vec<u8>, String> {
@@ -112,6 +186,7 @@ pub(crate) fn ordered_readers(ctx: &Context) -> Result<Vec<CString>, PFError> {
 
 /// PC/SC transport wrapping a connected ISO 7816-4 smart card.
 pub struct PcscTransport {
+    pub(crate) serial: String,
     /// The connected PC/SC card handle.
     pub card: pcsc::Card,
     /// Firmware type determined during the SELECT AID exchange.
@@ -140,7 +215,7 @@ impl PcscTransport {
             log::info!("No Smart Card Reader found");
             return Err(PFError::NoDevice);
         }
-        let expected_serial = active_device_serial();
+        let expected = active_device();
         let mut last_error = None;
         for reader in readers {
             let reader_name = reader.to_string_lossy();
@@ -160,9 +235,8 @@ impl PcscTransport {
                     continue;
                 }
             };
-            if expected_serial
-                .as_deref()
-                .is_some_and(|serial| serial != identity.serial)
+            if expected.as_ref().is_some_and(|key| key != &identity)
+                || (aid != RESCUE_AID && identity.firmware_type != FirmwareType::RSKey)
             {
                 continue;
             }
@@ -182,6 +256,7 @@ impl PcscTransport {
             return Ok(Self {
                 _session: session,
                 card,
+                serial: identity.serial,
                 firmware_type: identity.firmware_type,
                 select_resp: rx,
             });
@@ -191,7 +266,7 @@ impl PcscTransport {
             .map(|error| format!(" Last reader error: {error}."))
             .unwrap_or_default();
         Err(PFError::Device(format!(
-            "No PicoFido or RS-Key reader exposes the requested applet.{detail}"
+            "No supported reader exposes the requested applet.{detail}"
         )))
     }
 
@@ -201,7 +276,7 @@ impl PcscTransport {
 }
 
 /// Discover applet-capable keys without opening their FIDO HID interface.
-pub(crate) fn discover_keys() -> Result<Vec<PcscDeviceIdentity>, PFError> {
+pub(crate) fn discover_keys() -> Result<Vec<KeyIdentity>, PFError> {
     let _guard = session_guard();
     let ctx = match Context::establish(Scope::User) {
         Ok(ctx) => ctx,
@@ -230,9 +305,11 @@ pub(crate) fn discover_keys() -> Result<Vec<PcscDeviceIdentity>, PFError> {
 }
 
 /// Caller owns the session guard until all PIN/MSE commands have finished.
-pub(crate) fn open_rskey_card() -> Result<Option<(pcsc::Card, String)>, PFError> {
+pub(crate) fn open_ctap_card(
+    firmware: &FirmwareType,
+    expected: Option<&KeyIdentity>,
+) -> Result<Option<(pcsc::Card, KeyIdentity)>, PFError> {
     let ctx = Context::establish(Scope::User)?;
-    let expected = active_device_serial();
     for reader in ordered_readers(&ctx)? {
         let Ok(mut card) = ctx.connect(&reader, ShareMode::Shared, Protocols::ANY) else {
             continue;
@@ -242,18 +319,16 @@ pub(crate) fn open_rskey_card() -> Result<Option<(pcsc::Card, String)>, PFError>
             Err(error) => Err(error.to_string()),
         };
         if let Ok(Some(identity)) = identity
-            && identity.firmware_type == FirmwareType::RSKey
-            && expected
-                .as_deref()
-                .is_none_or(|serial| serial == identity.serial)
+            && &identity.firmware_type == firmware
+            && expected.is_none_or(|key| key == &identity)
         {
             // Older RS-Key firmware exposes Management but has no CCID FIDO AID.
             let available = {
                 let transaction = card.transaction()?;
-                super::ctap_ccid::select_fido(&transaction)?
+                super::ctap_ccid::select_fido(&transaction, firmware)?
             };
             if available {
-                return Ok(Some((card, identity.serial)));
+                return Ok(Some((card, identity)));
             }
         }
         if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {
@@ -298,8 +373,83 @@ pub(crate) fn fingerprint() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::card_fingerprint;
+    use super::{FirmwareType, KeyIdentity, card_fingerprint};
     use pcsc::State;
+
+    fn rescue(header: [u8; 4]) -> Vec<u8> {
+        [header.as_slice(), &[0x81, 2, 3, 4, 5, 6, 7, 8], &[0x90, 0]].concat()
+    }
+
+    #[test]
+    fn short_rescue_requires_matching_management_capabilities_and_version() {
+        let fido = [15, 1, 2, 2, 0x27, 2, 4, 1, 2, 3, 4, 5, 3, 7, 0, 0, 0x90, 0];
+        let pgp = [14, 1, 1, 0x18, 2, 4, 0x81, 2, 3, 4, 5, 3, 5, 7, 0, 0x90, 0];
+        let key = KeyIdentity::from_legacy_rescue(&[1, 2, 7, 0], &fido).unwrap();
+        assert_eq!(key.serial, "16909060");
+        let card = KeyIdentity::from_legacy_rescue(&[1, 3, 4, 0], &pgp).unwrap();
+        assert_eq!(card.firmware_type, FirmwareType::PicoOpenPgp);
+        assert_eq!(card.serial, 0x81020304u32.to_string());
+        assert!(KeyIdentity::from_legacy_rescue(&[1, 2, 7, 0], &pgp).is_none());
+        assert!(KeyIdentity::from_legacy_rescue(&[1, 1, 6, 0], &fido).is_none());
+        let mut old_sdk = fido;
+        old_sdk[13] = 6;
+        assert!(KeyIdentity::from_legacy_rescue(&[1, 2, 7, 0], &old_sdk).is_none());
+        assert!(KeyIdentity::from_legacy_rescue(&[1, 2, 7, 0], &fido[..15]).is_none());
+    }
+
+    #[test]
+    fn management_success_alone_does_not_identify_rskey() {
+        for (major, minor) in [(7, 2), (7, 4), (7, 6), (8, 0), (8, 2)] {
+            let response = rescue([1, 2, major, minor]);
+            let key = KeyIdentity::from_rescue(&response, b"8.0.0\x90\0").unwrap();
+            assert_eq!(key.firmware_type, FirmwareType::PicoFido);
+            assert_eq!(key.serial, "16909060");
+        }
+    }
+
+    #[test]
+    fn rskey_accepts_legacy_and_prefixed_management_versions() {
+        let response = rescue([1, 2, 8, 6]);
+        for version in ["5.7.4", "5.8.0", "Virtual mgr - FW version 5.8.0"] {
+            let management = [version.as_bytes(), &[0x90, 0]].concat();
+            let key = KeyIdentity::from_rescue(&response, &management).unwrap();
+            assert_eq!(key.firmware_type, FirmwareType::RSKey);
+        }
+        for invalid in [&[0x6a, 0x82][..], b"\x90\0", b"other\x90\0", b"8.6.0\x90\0"] {
+            assert!(KeyIdentity::from_rescue(&response, invalid).is_none());
+        }
+    }
+
+    #[test]
+    fn smart_cards_keep_their_chip_identity_and_do_not_use_fido() {
+        let hsm = KeyIdentity::from_rescue(&rescue([0, 1, 6, 6]), &[]).unwrap();
+        let pgp = KeyIdentity::from_rescue(&rescue([1, 3, 5, 0]), &[]).unwrap();
+        assert_eq!(hsm.firmware_type, FirmwareType::PicoHsm);
+        assert_eq!(pgp.firmware_type, FirmwareType::PicoOpenPgp);
+        assert_eq!(pgp.serial, "8102030405060708");
+        assert_ne!(hsm, pgp);
+        assert!(!hsm.firmware_type.supports_fido());
+        assert!(!pgp.firmware_type.supports_fido());
+    }
+
+    #[test]
+    fn desktop_sdk_smart_card_keeps_all_sixteen_identity_bytes() {
+        let mut response = rescue([3, 3, 5, 0]);
+        response.splice(12..12, [9, 10, 11, 12, 13, 14, 15, 16]);
+        let key = KeyIdentity::from_rescue(&response, &[]).unwrap();
+        assert_eq!(key.serial, "8102030405060708090A0B0C0D0E0F10");
+    }
+
+    #[test]
+    fn rejects_invalid_or_unknown_rescue_identities() {
+        for header in [[1, 4, 8, 0], [9, 1, 6, 6], [1, 3, 0, 1]] {
+            assert!(KeyIdentity::from_rescue(&rescue(header), &[]).is_none());
+        }
+        let mut response = rescue([1, 2, 8, 0]);
+        assert!(KeyIdentity::from_rescue(&response[..11], &[]).is_none());
+        response[4..12].fill(0);
+        assert!(KeyIdentity::from_rescue(&response, &[]).is_none());
+    }
 
     #[test]
     fn opening_a_session_does_not_signal_a_hotplug() {

@@ -7,6 +7,7 @@ use crate::error::PFError;
 use crate::hal::transport::pcsc::PcscTransport;
 use crate::hal::types::*;
 use ops::RescueOperations;
+mod phy;
 
 /// Read full device status via the Rescue applet (PC/SC transport).
 pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {

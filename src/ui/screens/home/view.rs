@@ -211,7 +211,11 @@ impl HomeViewModel {
             )
     }
 
-    fn render_fido_info(fido: Option<&FidoDeviceInfo>, theme: &Theme) -> impl IntoElement {
+    fn render_fido_info(
+        fido: Option<&FidoDeviceInfo>,
+        hid_access_denied: bool,
+        theme: &Theme,
+    ) -> impl IntoElement {
         Card::new()
             .title(rust_i18n::t!("home.fido").into_owned())
             .icon(Icon::default().path("icons/shield.svg"))
@@ -353,7 +357,11 @@ impl HomeViewModel {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(rust_i18n::t!("home.no_fido").into_owned())
+                    .child(if hid_access_denied {
+                        rust_i18n::t!("errors.hid_access_denied").into_owned()
+                    } else {
+                        rust_i18n::t!("home.no_fido").into_owned()
+                    })
                     .into_any_element()
             })
     }
@@ -590,7 +598,7 @@ impl Render for HomeViewModel {
                     .child(rust_i18n::t!("home.reading").into_owned())
                     .into_any_element()
             } else if !connected {
-                no_device(cx.theme()).into_any_element()
+                no_device(cx.theme(), device.hid_access_denied()).into_any_element()
             } else {
                 let status = device.status.as_ref().unwrap();
                 div()
@@ -598,10 +606,13 @@ impl Render for HomeViewModel {
                     .grid_cols(columns)
                     .gap_6()
                     .child(Self::render_device_info(status, cx.theme()))
-                    .child(Self::render_fido_info(
-                        device.fido_info.as_ref(),
-                        cx.theme(),
-                    ))
+                    .when(status.firmware_type.supports_fido(), |grid| {
+                        grid.child(Self::render_fido_info(
+                            device.fido_info.as_ref(),
+                            device.hid_access_denied(),
+                            cx.theme(),
+                        ))
+                    })
                     .child(Self::render_led_config(status, cx.theme()))
                     .child(Self::render_security_status(status, cx.theme()))
                     .into_any_element()

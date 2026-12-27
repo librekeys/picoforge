@@ -15,8 +15,7 @@ use crate::{
         firmwares::AnyFirmware,
         types::{
             AppConfig, AppConfigInput, DeviceInfo, DeviceMethod, FidoDeviceInfo, FirmwareType,
-            FullDeviceStatus, LKONE_AAGUID, LedStatusConfig, PICOFIDO_AAGUID, RSKEY_AAGUID,
-            StoredCredential,
+            FullDeviceStatus, KeyIdentity, LedStatusConfig, StoredCredential,
         },
     },
 };
@@ -33,6 +32,15 @@ pub(crate) struct SupportedKey {
     pub serial: String,
     pub firmware_type: FirmwareType,
     pub usb_info: Option<crate::hal::transport::usb::UsbDeviceInfo>,
+}
+
+impl SupportedKey {
+    pub(crate) fn identity(&self) -> KeyIdentity {
+        KeyIdentity {
+            serial: self.serial.clone(),
+            firmware_type: self.firmware_type.clone(),
+        }
+    }
 }
 
 const LEGACY_PHY_OPT_DIMMABLE: u16 = 0x02;
@@ -67,21 +75,10 @@ const RSKEY_OPT_LED_STEADY: u16 = 0x08;
 
 // Fido functions that require pin:
 
-pub(crate) fn get_fido_info() -> Result<FidoDeviceInfo, String> {
+pub(crate) fn get_fido_info() -> Result<FidoDeviceInfo, PFError> {
     log::info!("Reading FIDO device info via custom GetInfo...");
 
-    CtapTransport::with(|transport| {
-        let info_payload = [CtapCommand::GetInfo as u8];
-        let info_response = transport
-            .send_cbor(CTAPHID_CBOR, &info_payload)
-            .map_err(|e| format!("GetInfo CTAP command failed: {}", e))?;
-
-        let info_value: Value = from_slice(&info_response)
-            .map_err(|e| format!("Failed to parse GetInfo CBOR: {}", e))?;
-
-        parse_fido_get_info(&info_value)
-    })
-    .map_err(|e| e.to_string())?
+    CtapTransport::with(|transport| read_device_info(transport))?
 }
 
 fn format_firmware_version(raw: i128) -> String {
@@ -574,7 +571,6 @@ pub(crate) fn read_rskey_management_info(
         .ok_or_else(|| PFError::Device("Failed to read management info over FIDO".to_string()))
 }
 
-/// Discover every attached PicoFido or RS-Key and identify it by its firmware AAGUID and board-derived Management serial.
 pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
     let mut keys: Vec<_> = crate::hal::transport::pcsc::discover_keys()?
         .into_iter()
@@ -586,6 +582,7 @@ pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
         .collect();
     let transports = match HidTransport::open_all() {
         Ok(transports) => transports,
+        Err(PFError::HidAccessDenied) if keys.is_empty() => return Err(PFError::HidAccessDenied),
         Err(error) => {
             log::debug!("HID discovery unavailable: {error}");
             Vec::new()
@@ -594,17 +591,16 @@ pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
 
     for transport in transports {
         let firmware_type = match read_device_info(&transport) {
-            Ok(info) if info.aaguid == RSKEY_AAGUID => FirmwareType::RSKey,
-            Ok(info) if info.aaguid == PICOFIDO_AAGUID || info.aaguid == LKONE_AAGUID => {
-                FirmwareType::PicoFido
-            }
-            Ok(_) => continue,
+            Ok(info) => AnyFirmware::detect_by_aaguid(&info.aaguid),
             Err(error) => {
                 log::debug!("Skipping FIDO interface without GetInfo identity: {error}");
                 continue;
             }
         };
 
+        if !firmware_type.supports_fido() {
+            continue;
+        }
         let Some(serial) = read_rskey_management_info(&transport)
             .ok()
             .and_then(|info| info.serial)
@@ -629,9 +625,19 @@ pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
         }
     }
 
-    keys.sort_by(|left, right| left.serial.cmp(&right.serial));
-    keys.dedup_by(|left, right| left.serial == right.serial);
+    deduplicate_keys(&mut keys);
     Ok(keys)
+}
+
+fn deduplicate_keys(keys: &mut Vec<SupportedKey>) {
+    keys.sort_by(|left, right| {
+        left.serial
+            .cmp(&right.serial)
+            .then_with(|| left.firmware_type.cmp(&right.firmware_type))
+    });
+    keys.dedup_by(|left, right| {
+        left.serial == right.serial && left.firmware_type == right.firmware_type
+    });
 }
 
 /// Read full device status (info, config, security flags) over the selected CTAP transport.
@@ -647,13 +653,10 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
             fido_info.firmware_version
         );
 
-        let firmware_type = if fido_info.aaguid == RSKEY_AAGUID {
-            FirmwareType::RSKey
-        } else if fido_info.aaguid == PICOFIDO_AAGUID || fido_info.aaguid == LKONE_AAGUID {
-            FirmwareType::PicoFido
-        } else {
-            FirmwareType::Unknown
-        };
+        let firmware_type = AnyFirmware::detect_by_aaguid(&fido_info.aaguid);
+        if !firmware_type.supports_fido() {
+            return Err(PFError::NoDevice);
+        }
         let has_legacy_vendor =
             firmware_type == FirmwareType::PicoFido && probe_legacy_vendor_support(transport);
         let firmware = AnyFirmware::new_with_legacy(
@@ -724,6 +727,29 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
     })?
 }
 
+pub(crate) fn verify_identity(
+    transport: &impl CtapIo,
+    expected: Option<&KeyIdentity>,
+) -> Result<FirmwareType, PFError> {
+    let info = read_device_info(transport)?;
+    let firmware = AnyFirmware::detect_by_aaguid(&info.aaguid);
+    if !firmware.supports_fido() {
+        return Err(PFError::NoDevice);
+    }
+    if let Some(expected) = expected
+        && (firmware != expected.firmware_type
+            || read_management_info(transport)
+                .and_then(|info| info.serial)
+                .as_ref()
+                != Some(&expected.serial))
+    {
+        return Err(PFError::Device(
+            "FIDO identity does not match the selected key".into(),
+        ));
+    }
+    Ok(firmware)
+}
+
 fn read_device_info(transport: &impl CtapIo) -> Result<FidoDeviceInfo, PFError> {
     log::debug!("Sending GetInfo command (0x04)...");
     let info_payload = [CtapCommand::GetInfo as u8];
@@ -731,7 +757,10 @@ fn read_device_info(transport: &impl CtapIo) -> Result<FidoDeviceInfo, PFError> 
         .send_cbor(CTAPHID_CBOR, &info_payload[..])
         .map_err(|e| {
             log::error!("GetInfo CTAP command failed: {}", e);
-            PFError::Device(format!("GetInfo failed: {}", e))
+            match e {
+                PFError::HidAccessDenied => e,
+                _ => PFError::Device(format!("GetInfo failed: {e}")),
+            }
         })?;
 
     log::debug!("GetInfo response received ({} bytes)", info_res.len());
@@ -772,7 +801,7 @@ fn read_management_info(transport: &impl CtapIo) -> Option<ManagementInfo> {
     }
 }
 
-fn parse_management_info(raw: &[u8]) -> Result<ManagementInfo, String> {
+pub(crate) fn parse_management_info(raw: &[u8]) -> Result<ManagementInfo, String> {
     let data = if raw.first().map(|len| *len as usize) == Some(raw.len().saturating_sub(1)) {
         &raw[1..]
     } else {
@@ -1188,13 +1217,10 @@ pub fn write_config(config: AppConfigInput, pin: Option<String>) -> Result<Strin
 
     CtapTransport::with(|transport| {
         let fido_info = read_device_info(transport)?;
-        let firmware_type = if fido_info.aaguid == RSKEY_AAGUID {
-            FirmwareType::RSKey
-        } else if fido_info.aaguid == PICOFIDO_AAGUID || fido_info.aaguid == LKONE_AAGUID {
-            FirmwareType::PicoFido
-        } else {
-            FirmwareType::Unknown
-        };
+        let firmware_type = AnyFirmware::detect_by_aaguid(&fido_info.aaguid);
+        if !firmware_type.supports_fido() {
+            return Err(PFError::NoDevice);
+        }
         let has_legacy_vendor =
             firmware_type == FirmwareType::PicoFido && probe_legacy_vendor_support(transport);
         let firmware = AnyFirmware::new_with_legacy(
@@ -1256,32 +1282,13 @@ fn validate_fido_config_changes(
     config: &AppConfigInput,
     firmware: &AnyFirmware,
 ) -> Result<(), PFError> {
-    let allow_write = firmware.supports_legacy_fido_hardware_config()
-        || firmware.supports_rs_key_vendor_command();
-    if !allow_write {
-        if config.vid.is_some()
-            || config.pid.is_some()
-            || config.product_name.is_some()
-            || config.manufacturer_name.is_some()
-            || config.led_gpio.is_some()
-            || config.led_brightness.is_some()
-            || config.touch_timeout.is_some()
-            || config.led_driver.is_some()
-            || config.led_dimmable.is_some()
-            || config.power_cycle_on_reset.is_some()
-            || config.led_steady.is_some()
-            || config.enable_secp256k1.is_some()
-        {
-            return Err(PFError::Device(
-                "This firmware does not support hardware configuration over FIDO. \
-                 Use rescue mode for hardware changes."
-                    .into(),
-            ));
-        }
-        return Ok(());
+    if !firmware.supports_fido_config_write() && !is_empty_config_input(config) {
+        return Err(PFError::Device(
+            "This firmware does not support hardware configuration over FIDO. \
+             Use rescue mode for hardware changes."
+                .into(),
+        ));
     }
-
-    // RS-Key: 0x41 CONFIG_WRITE supports the full PHY TLV — no field restrictions.
     Ok(())
 }
 
@@ -2096,6 +2103,61 @@ mod tests {
 
     struct JournalReply(u8);
 
+    #[test]
+    fn identical_serials_from_different_families_remain_selectable() {
+        let key = |firmware_type| SupportedKey {
+            serial: "12345".into(),
+            firmware_type,
+            usb_info: None,
+        };
+        let mut keys = vec![
+            key(FirmwareType::RSKey),
+            key(FirmwareType::PicoFido),
+            key(FirmwareType::RSKey),
+        ];
+        deduplicate_keys(&mut keys);
+        assert_eq!(keys.len(), 2);
+        assert_ne!(keys[0].identity(), keys[1].identity());
+    }
+
+    struct PicoFidoReply;
+
+    impl CtapIo for PicoFidoReply {
+        fn send_raw_with_timeout(
+            &self,
+            command: u8,
+            payload: &[u8],
+            _: i32,
+        ) -> Result<Vec<u8>, PFError> {
+            match (command, payload) {
+                (CTAPHID_CBOR, [4]) => {
+                    let mut response = vec![0, 0xa1, 3, 0x50];
+                    response.extend(hex::decode(crate::hal::types::PICOFIDO_AAGUID).unwrap());
+                    Ok(response)
+                }
+                (CTAP_VENDOR_CONFIG_CMD, []) => Ok(vec![6, 2, 4, 1, 2, 3, 4]),
+                _ => panic!("Unexpected identity command"),
+            }
+        }
+    }
+
+    #[test]
+    fn selected_ctap_key_requires_matching_aaguid_and_management_serial() {
+        let mut key = KeyIdentity {
+            serial: "16909060".into(),
+            firmware_type: FirmwareType::PicoFido,
+        };
+        assert_eq!(
+            verify_identity(&PicoFidoReply, Some(&key)).unwrap(),
+            FirmwareType::PicoFido
+        );
+        key.firmware_type = FirmwareType::RSKey;
+        assert!(verify_identity(&PicoFidoReply, Some(&key)).is_err());
+        key.firmware_type = FirmwareType::PicoFido;
+        key.serial = "12345".into();
+        assert!(verify_identity(&PicoFidoReply, Some(&key)).is_err());
+    }
+
     impl CtapIo for JournalReply {
         fn send_raw_with_timeout(
             &self,
@@ -2280,12 +2342,8 @@ mod tests {
 
     #[test]
     fn test_firmware_supports_legacy_fido_hardware_config() {
-        let check = |v: &str| -> bool {
-            let ver = match crate::hal::common::FirmwareVersion::parse(v) {
-                Some(ver) => ver,
-                None => return false,
-            };
-            ver.major < 7 || (ver.major == 7 && ver.minor <= 2)
+        let check = |v: &str| {
+            AnyFirmware::new(FirmwareType::PicoFido, v).supports_legacy_fido_hardware_config()
         };
         assert!(check("6.6"));
         assert!(check("7.0"));
@@ -2293,6 +2351,13 @@ mod tests {
         assert!(!check("7.4"));
         assert!(!check("7.6"));
         assert!(!check("Unknown"));
+        for version in ["7.4", "7.6", "8.0", "8.2", "Unknown"] {
+            let fw = AnyFirmware::new(FirmwareType::PicoFido, version);
+            assert!(!fw.supports_fido_config_write());
+            let mut config = empty_config_input();
+            config.led_num = Some(2);
+            assert!(validate_fido_config_changes(&config, &fw).is_err());
+        }
     }
 
     #[test]
