@@ -91,7 +91,7 @@ fn check_warning_wrap(window: &mut Window, cx: &mut App) {
                 let account_narrow = measure_warning(220., account_warning, window, cx);
                 assert!(
                     account_narrow.height > account_full.height,
-                    "OATH warning in {}: {account_narrow:?} vs {account_full:?}",
+                    "OATH warning should wrap onto more lines at 220 px in locale {}",
                     &*rust_i18n::locale()
                 );
                 let short = measure_warning(400., "Warning", window, cx);
