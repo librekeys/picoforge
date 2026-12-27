@@ -153,8 +153,10 @@ impl CtapTransport<'_> {
                 if let Err(error) = &ccid {
                     log::debug!("CCID unavailable: {error}");
                 }
-                let hid =
-                    HidTransport::open().map_err(|hid_error| ccid.err().unwrap_or(hid_error))?;
+                let hid = HidTransport::open().map_err(|error| match error {
+                    PFError::HidAccessDenied => error,
+                    _ => ccid.err().unwrap_or(error),
+                })?;
                 Ok(run(&CtapTransport::Hid(hid)))
             }
         }

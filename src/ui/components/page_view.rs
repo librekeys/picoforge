@@ -109,7 +109,15 @@ pub(crate) fn empty_state(heading: &str, body: String, theme: &Theme) -> AnyElem
     status_page("icons/info.svg", heading, body, theme).into_any_element()
 }
 
-pub(crate) fn no_device(theme: &Theme) -> Div {
+pub(crate) fn no_device(theme: &Theme, hid_access_denied: bool) -> Div {
+    if hid_access_denied {
+        return status_page(
+            "icons/key-round.svg",
+            "FIDO HID",
+            rust_i18n::t!("errors.hid_access_denied").into_owned(),
+            theme,
+        );
+    }
     status_page(
         "icons/key-round.svg",
         tr!("common.empty"),

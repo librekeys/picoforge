@@ -276,10 +276,6 @@ impl PasskeysViewModel {
             .child(header)
     }
 
-    fn render_no_device(&self, theme: &Theme) -> impl IntoElement {
-        no_device(theme).into_any_element()
-    }
-
     fn render_not_supported(&self, theme: &Theme) -> impl IntoElement {
         empty_state(
             tr!("passkeys.passkeys_unavailable"),
@@ -717,7 +713,7 @@ impl Render for PasskeysViewModel {
                 if device.loading {
                     div().child(tr!("home.reading")).into_any_element()
                 } else {
-                    self.render_no_device(theme).into_any_element()
+                    no_device(theme, device.hid_access_denied()).into_any_element()
                 },
                 theme,
             )
@@ -736,7 +732,11 @@ impl Render for PasskeysViewModel {
             return PageView::build(
                 rust_i18n::t!("nav.passkeys").into_owned(),
                 rust_i18n::t!("pages.passkeys").into_owned(),
-                self.render_not_supported(theme).into_any_element(),
+                if device.hid_access_denied() {
+                    no_device(theme, true).into_any_element()
+                } else {
+                    self.render_not_supported(theme).into_any_element()
+                },
                 theme,
             )
             .into_any_element();

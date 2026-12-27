@@ -67,21 +67,10 @@ const RSKEY_OPT_LED_STEADY: u16 = 0x08;
 
 // Fido functions that require pin:
 
-pub(crate) fn get_fido_info() -> Result<FidoDeviceInfo, String> {
+pub(crate) fn get_fido_info() -> Result<FidoDeviceInfo, PFError> {
     log::info!("Reading FIDO device info via custom GetInfo...");
 
-    CtapTransport::with(|transport| {
-        let info_payload = [CtapCommand::GetInfo as u8];
-        let info_response = transport
-            .send_cbor(CTAPHID_CBOR, &info_payload)
-            .map_err(|e| format!("GetInfo CTAP command failed: {}", e))?;
-
-        let info_value: Value = from_slice(&info_response)
-            .map_err(|e| format!("Failed to parse GetInfo CBOR: {}", e))?;
-
-        parse_fido_get_info(&info_value)
-    })
-    .map_err(|e| e.to_string())?
+    CtapTransport::with(|transport| read_device_info(transport))?
 }
 
 fn format_firmware_version(raw: i128) -> String {
@@ -586,6 +575,7 @@ pub(crate) fn discover_supported_keys() -> Result<Vec<SupportedKey>, PFError> {
         .collect();
     let transports = match HidTransport::open_all() {
         Ok(transports) => transports,
+        Err(PFError::HidAccessDenied) if keys.is_empty() => return Err(PFError::HidAccessDenied),
         Err(error) => {
             log::debug!("HID discovery unavailable: {error}");
             Vec::new()
@@ -731,7 +721,10 @@ fn read_device_info(transport: &impl CtapIo) -> Result<FidoDeviceInfo, PFError> 
         .send_cbor(CTAPHID_CBOR, &info_payload[..])
         .map_err(|e| {
             log::error!("GetInfo CTAP command failed: {}", e);
-            PFError::Device(format!("GetInfo failed: {}", e))
+            match e {
+                PFError::HidAccessDenied => e,
+                _ => PFError::Device(format!("GetInfo failed: {e}")),
+            }
         })?;
 
     log::debug!("GetInfo response received ({} bytes)", info_res.len());

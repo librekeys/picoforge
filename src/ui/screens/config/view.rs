@@ -525,19 +525,18 @@ impl ConfigViewModel {
 
 impl Render for ConfigViewModel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_device = self.device.read(cx).status.is_some();
+        let device = self.device.read(cx);
 
-        if !has_device {
+        if device.status.is_none() {
             let theme = cx.theme();
             return PageView::preferences(
                 rust_i18n::t!("nav.configuration").into_owned(),
                 rust_i18n::t!("pages.config").into_owned(),
-                no_device(theme),
+                no_device(theme, device.hid_access_denied()),
                 theme,
             );
         }
 
-        let device = self.device.read(cx);
         let status = device.status.clone();
         let is_fido = status.as_ref().map(|s| s.method.clone()) == Some(DeviceMethod::Fido);
         let is_rskey = status.as_ref().map(|s| &s.firmware_type) == Some(&FirmwareType::RSKey);

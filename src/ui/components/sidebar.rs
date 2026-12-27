@@ -104,7 +104,7 @@ impl Render for AppSidebar {
 
         let state = self.device.read(cx);
         let status_owned = state.status.clone();
-        let error_owned = state.error.clone();
+        let has_error = state.error.is_some();
         let refreshing = state.loading;
 
         let sidebar_bg = cx.theme().sidebar;
@@ -258,7 +258,7 @@ impl Render for AppSidebar {
                 theme.success,
                 theme.success_foreground,
             ),
-            None if error_owned.is_some() => (
+            None if has_error => (
                 rust_i18n::t!("nav.error").into_owned(),
                 theme.danger,
                 theme.danger_foreground,

@@ -1,11 +1,14 @@
 //! Application-wide error types and user-facing error formatting.
 
 /// Custom error types for PicoForge operations.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum PFError {
     /// No compatible FIDO device could be detected on any transport.
     #[error("No device found")]
     NoDevice,
+    #[doc = "Windows denied access to a FIDO HID interface."]
+    #[error("Windows denied direct FIDO HID access. Administrator rights may be required.")]
+    HidAccessDenied,
     /// Wrapped error from the PC/SC smart card subsystem.
     #[error("PCSC Error: {0}")]
     Pcsc(#[from] pcsc::Error),
@@ -25,6 +28,10 @@ impl serde::Serialize for PFError {
         use serde::ser::SerializeStruct;
         let mut state = serializer.serialize_struct("PFError", 2)?;
         match self {
+            PFError::HidAccessDenied => {
+                state.serialize_field("type", "HidAccessDenied")?;
+                state.serialize_field("message", &self.to_string())?;
+            }
             PFError::NoDevice => {
                 state.serialize_field("type", "NoDevice")?;
                 state.serialize_field("message", "No device found")?;

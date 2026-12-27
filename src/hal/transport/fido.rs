@@ -52,6 +52,41 @@ pub struct HidTransport {
     pub release_number: u16,
 }
 
+fn collect_interfaces<T>(
+    interfaces: impl Iterator<Item = Result<T, PFError>>,
+) -> Result<Vec<T>, PFError> {
+    let mut opened = Vec::new();
+    let mut failure = PFError::NoDevice;
+    for interface in interfaces {
+        match interface {
+            Ok(transport) => opened.push(transport),
+            Err(error) if !matches!(failure, PFError::HidAccessDenied) => failure = error,
+            Err(_) => {}
+        }
+    }
+    if opened.is_empty() {
+        Err(failure)
+    } else {
+        Ok(opened)
+    }
+}
+
+fn windows_access_denied(error: &hidapi::HidError) -> bool {
+    match error {
+        hidapi::HidError::IoError { error } => error.raw_os_error() == Some(5),
+        hidapi::HidError::HidApiError { message } => message.contains(": (0x00000005)"),
+        _ => false,
+    }
+}
+
+fn hid_error(error: hidapi::HidError, context: &str) -> PFError {
+    if cfg!(windows) && windows_access_denied(&error) {
+        PFError::HidAccessDenied
+    } else {
+        PFError::Io(format!("{context}: {error}"))
+    }
+}
+
 impl HidTransport {
     /// Open the active FIDO HID device and negotiate a Channel ID.
     pub fn open() -> Result<Self, PFError> {
@@ -116,30 +151,21 @@ impl HidTransport {
             return Err(PFError::NoDevice);
         }
 
-        let mut transports = Vec::with_capacity(infos.len());
-        let mut last_error = None;
-        for info in infos {
-            match Self::open_info(&api, info) {
-                Ok(transport) => transports.push(transport),
-                Err(error) => last_error = Some(error.to_string()),
-            }
-        }
-
-        if transports.is_empty() {
-            Err(PFError::Device(last_error.unwrap_or_else(|| {
-                "Could not establish a FIDO HID connection".to_string()
-            })))
-        } else {
-            Ok(transports)
-        }
+        collect_interfaces(infos.into_iter().map(|info| Self::open_info(&api, info)))
     }
 
     fn open_info(api: &hidapi::HidApi, info: &hidapi::DeviceInfo) -> Result<Self, PFError> {
-        let device = info
-            .open_device(api)
-            .map_err(|e| PFError::Device(format!("Failed to open HID device: {e}")))?;
-        let cid = Self::init_channel(&device)
-            .map_err(|e| PFError::Device(format!("Failed to negotiate Channel ID: {e}")))?;
+        let device = info.open_device(api).map_err(|e| {
+            if cfg!(windows) && windows_access_denied(&e) {
+                PFError::HidAccessDenied
+            } else {
+                PFError::Device(format!("Failed to open HID device: {e}"))
+            }
+        })?;
+        let cid = Self::init_channel(&device).map_err(|e| match e {
+            PFError::HidAccessDenied => e,
+            _ => PFError::Device(format!("Failed to negotiate Channel ID: {e}")),
+        })?;
         Ok(Self {
             device,
             cid,
@@ -220,38 +246,30 @@ impl HidTransport {
         log::trace!("Sending CTAPHID_INIT broadcast with nonce: {:02X?}", nonce);
         device.write(&report[..]).map_err(|e| {
             log::error!("Failed to write INIT packet: {}", e);
-            PFError::Io(format!("Failed to write INIT packet: {}", e))
+            hid_error(e, "Failed to write INIT packet")
         })?;
 
         // Read Response until we find our nonce
         let start = std::time::Instant::now();
         while start.elapsed() < Duration::from_secs(1) {
             let mut init_buf = [0u8; HID_REPORT_SIZE];
-            if device
-                .read_timeout(&mut init_buf[..], HID_INIT_READ_TIMEOUT_MS)
-                .is_ok()
-            {
-                // Check if response matches our broadcast and nonce
-                if init_buf[0..4] == CTAPHID_CID_BROADCAST.to_be_bytes()
-                    && init_buf[4] == CTAPHID_INIT
-                    && init_buf[7..15] == nonce
-                {
-                    // New CID is at bytes 16..20
-                    let new_cid = u32::from_be_bytes([
-                        init_buf[15],
-                        init_buf[16],
-                        init_buf[17],
-                        init_buf[18],
-                    ]);
-                    log::debug!("Channel negotiation successful. New CID: 0x{:08X}", new_cid);
-                    return Ok(new_cid);
-                } else {
-                    log::trace!(
-                        "Received ignoreable HID packet during CID negotiation: {:02X?}",
-                        &init_buf[0..16]
-                    );
+            match device.read_timeout(&mut init_buf[..], HID_INIT_READ_TIMEOUT_MS) {
+                Err(e) if cfg!(windows) && windows_access_denied(&e) => {
+                    return Err(PFError::HidAccessDenied);
                 }
+                Err(_) | Ok(0) => continue,
+                Ok(_) => {}
             }
+            if init_buf[0..4] == CTAPHID_CID_BROADCAST.to_be_bytes()
+                && init_buf[4] == CTAPHID_INIT
+                && init_buf[7..15] == nonce
+            {
+                let new_cid =
+                    u32::from_be_bytes([init_buf[15], init_buf[16], init_buf[17], init_buf[18]]);
+                log::debug!("Channel negotiation successful. New CID: 0x{:08X}", new_cid);
+                return Ok(new_cid);
+            }
+            log::trace!("Ignoring unrelated HID packet during CID negotiation");
         }
         log::error!("Timeout waiting for CTAPHID_INIT response.");
         Err(PFError::Device(
@@ -295,10 +313,7 @@ impl HidTransport {
         // log::trace!("Writing Init Packet (Sent: {}/{})", sent, total_len);
         if let Err(e) = self.device.write(&report[..]) {
             log::error!("Failed to write initial HID packet: {}", e);
-            return Err(PFError::Io(format!(
-                "Failed to write initial HID packet: {}",
-                e,
-            )));
+            return Err(hid_error(e, "Failed to write initial HID packet"));
         } else {
             log::trace!("Successfully sent initial HID packet");
         }
@@ -321,10 +336,7 @@ impl HidTransport {
                     sequence - 1,
                     e
                 );
-                return Err(PFError::Io(format!(
-                    "Failed to write continuation HID packet: {}",
-                    e,
-                )));
+                return Err(hid_error(e, "Failed to write continuation HID packet"));
             } else {
                 log::trace!(
                     "Successfully sent continuation HID packet (Seq {})",
@@ -363,10 +375,7 @@ impl HidTransport {
                 .read_timeout(&mut packet_buf[..], HID_RESP_READ_TIMEOUT_MS)
             {
                 log::error!("Timeout reading response packet: {}", e);
-                return Err(PFError::Io(format!(
-                    "Timeout reading response packet: {}",
-                    e
-                )));
+                return Err(hid_error(e, "Timeout reading response packet"));
             }
 
             // Check CID mismatch
@@ -426,10 +435,7 @@ impl HidTransport {
                 .read_timeout(&mut packet_buf[..], HID_CONT_READ_TIMEOUT_MS)
             {
                 log::error!("Timeout reading continuation packet: {}", e);
-                return Err(PFError::Io(format!(
-                    "Timeout reading continuation packet: {}",
-                    e
-                )));
+                return Err(hid_error(e, "Timeout reading continuation packet"));
             }
 
             if u32::from_be_bytes([packet_buf[0], packet_buf[1], packet_buf[2], packet_buf[3]])
@@ -455,5 +461,51 @@ impl HidTransport {
         }
 
         Ok(response_data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_denial_is_identified_by_code_across_locales() {
+        for (message, denied) in [
+            ("open_device: (0x00000005) Access is denied.", true),
+            ("WriteFile: (0x00000005) Zugriff verweigert.", true),
+            ("ReadFile: (0x00000020) Sharing violation.", false),
+            ("Timeout waiting for FIDO Init response", false),
+        ] {
+            let error = hidapi::HidError::HidApiError {
+                message: message.into(),
+            };
+            assert_eq!(windows_access_denied(&error), denied);
+            assert_eq!(
+                matches!(hid_error(error, "INIT"), PFError::HidAccessDenied),
+                cfg!(windows) && denied
+            );
+        }
+    }
+
+    #[test]
+    fn usable_hid_interfaces_survive_other_denials_in_order() {
+        let interfaces = [Ok(1), Err(PFError::HidAccessDenied), Ok(2)];
+        assert_eq!(collect_interfaces(interfaces.into_iter()).unwrap(), [1, 2]);
+    }
+
+    #[test]
+    fn denial_survives_later_failures_only_when_no_interface_opens() {
+        let failures = [
+            Err(PFError::HidAccessDenied),
+            Err(PFError::Io("timeout".into())),
+        ];
+        assert!(matches!(
+            collect_interfaces::<()>(failures.into_iter()),
+            Err(PFError::HidAccessDenied)
+        ));
+        assert!(matches!(
+            collect_interfaces::<()>(std::iter::empty()),
+            Err(PFError::NoDevice)
+        ));
     }
 }

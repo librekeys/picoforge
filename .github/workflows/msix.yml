@@ -1,0 +1,50 @@
+name: Build Microsoft Store packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install Rust target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Build PicoForge with static CRT
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --locked --release --target ${{ matrix.target }}
+
+      - name: Check Windows DLL imports
+        shell: pwsh
+        run: |
+          $imports = llvm-readobj --coff-imports "target/${{ matrix.target }}/release/picoforge.exe"
+          if ($LASTEXITCODE) { throw "Could not inspect PicoForge imports" }
+          $dlls = $imports -match '^\s*Name: .+\.dll$'
+          if (!$dlls) { throw "No imported DLLs found" }
+          $dlls
+          if ($dlls -match 'Name: (vcruntime|msvcp|concrt)140.*\.dll$') {
+            throw "PicoForge still imports the Visual C++ runtime"
+          }
+
+      - name: Package MSIX
+        id: msix
+        shell: pwsh
+        run: ./.github/scripts/package_msix.ps1 -Target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: msix-${{ matrix.target }}
+          path: ${{ steps.msix.outputs.package }}
+          if-no-files-found: error
