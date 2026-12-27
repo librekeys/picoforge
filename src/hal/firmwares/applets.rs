@@ -2,6 +2,7 @@
 
 use crate::hal::applets::{OathFeatures, OpenPgpFeatures, OtpFeatures, PivFeatures};
 use crate::hal::firmwares::{AnyFirmware, PicoFidoFirmware, RSKeyFirmware};
+use crate::hal::types::FirmwareType;
 
 /// Feature answers per applet; `None` means the firmware does not expose the applet and screens show an empty state.
 pub trait AppletProfile {
@@ -91,6 +92,7 @@ impl AnyFirmware {
         match self {
             Self::PicoFido(fw) => fw.oath(),
             Self::RSKey(fw) => fw.oath(),
+            _ => None,
         }
     }
 
@@ -99,6 +101,7 @@ impl AnyFirmware {
         match self {
             Self::PicoFido(fw) => fw.otp(),
             Self::RSKey(fw) => fw.otp(),
+            _ => None,
         }
     }
 
@@ -107,6 +110,13 @@ impl AnyFirmware {
         match self {
             Self::PicoFido(fw) => fw.piv(),
             Self::RSKey(fw) => fw.piv(),
+            Self::SmartCard(FirmwareType::PicoOpenPgp, _) => Some(PivFeatures {
+                generate: true,
+                import_cert: true,
+                attestation: true,
+                retired_slots: true,
+            }),
+            _ => None,
         }
     }
 
@@ -115,6 +125,46 @@ impl AnyFirmware {
         match self {
             Self::PicoFido(fw) => fw.openpgp(),
             Self::RSKey(fw) => fw.openpgp(),
+            Self::SmartCard(FirmwareType::PicoOpenPgp, _) => Some(OpenPgpFeatures {
+                generate: true,
+                touch: true,
+                reset_code: true,
+                ecc: true,
+            }),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn applets_are_scoped_to_their_firmware() {
+        for (kind, version, expected) in [
+            (FirmwareType::RSKey, "5.8.0", [true; 4]),
+            (FirmwareType::PicoFido, "8.0", [true, true, false, false]),
+            (FirmwareType::PicoOpenPgp, "5.0", [false, false, true, true]),
+            (FirmwareType::PicoHsm, "6.6", [false; 4]),
+            (FirmwareType::Unknown, "0.0", [false; 4]),
+        ] {
+            let firmware = AnyFirmware::new(kind.clone(), version);
+            assert_eq!(firmware.firmware_type(), kind);
+            assert_eq!(
+                firmware.supports_rs_key_vendor_command(),
+                kind == FirmwareType::RSKey
+            );
+            assert_eq!(
+                [
+                    firmware.oath_features().is_some(),
+                    firmware.otp_features().is_some(),
+                    firmware.piv_features().is_some(),
+                    firmware.openpgp_features().is_some(),
+                ],
+                expected,
+                "{kind}"
+            );
         }
     }
 }

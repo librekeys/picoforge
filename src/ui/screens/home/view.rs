@@ -606,11 +606,13 @@ impl Render for HomeViewModel {
                     .grid_cols(columns)
                     .gap_6()
                     .child(Self::render_device_info(status, cx.theme()))
-                    .child(Self::render_fido_info(
-                        device.fido_info.as_ref(),
-                        device.hid_access_denied(),
-                        cx.theme(),
-                    ))
+                    .when(status.firmware_type.supports_fido(), |grid| {
+                        grid.child(Self::render_fido_info(
+                            device.fido_info.as_ref(),
+                            device.hid_access_denied(),
+                            cx.theme(),
+                        ))
+                    })
                     .child(Self::render_led_config(status, cx.theme()))
                     .child(Self::render_security_status(status, cx.theme()))
                     .into_any_element()

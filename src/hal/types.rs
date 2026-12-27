@@ -83,7 +83,7 @@ pub struct AppConfig {
 }
 
 /// Partial config update; `None` fields are left unchanged on the device.
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfigInput {
     pub vid: Option<String>,
@@ -133,10 +133,14 @@ pub enum DeviceMethod {
 }
 
 /// Recognized firmware variants. Gates UI features, connection methods, and compatibility checks throughout the application.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum FirmwareType {
     /// Pol Henarejos' pico-fido / pico-keys-sdk based firmware.
     PicoFido,
+    #[doc = "Pico HSM smart card."]
+    PicoHsm,
+    #[doc = "Pico OpenPGP smart card with OpenPGP and PIV applets."]
+    PicoOpenPgp,
     /// TheMaxMur's RS-Key firmware (SDK 5.x+).
     RSKey,
     /// LibreKeys LK-ONE (pico-fido fork, same AAGUID as pico-fido).
@@ -146,10 +150,33 @@ pub enum FirmwareType {
     Unknown,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct KeyIdentity {
+    pub serial: String,
+    pub firmware_type: FirmwareType,
+}
+
+impl FullDeviceStatus {
+    pub(crate) fn identity(&self) -> KeyIdentity {
+        KeyIdentity {
+            serial: self.info.serial.clone(),
+            firmware_type: self.firmware_type.clone(),
+        }
+    }
+}
+
+impl FirmwareType {
+    pub(crate) fn supports_fido(&self) -> bool {
+        matches!(self, Self::RSKey | Self::PicoFido | Self::LkOne)
+    }
+}
+
 impl fmt::Display for FirmwareType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PicoFido => write!(f, "pico-fido"),
+            Self::PicoHsm => write!(f, "Pico HSM"),
+            Self::PicoOpenPgp => write!(f, "Pico OpenPGP"),
             Self::RSKey => write!(f, "RS-Key"),
             Self::LkOne => write!(f, "LK-ONE"),
             Self::Unknown => write!(f, "Unknown"),

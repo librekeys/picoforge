@@ -4,6 +4,7 @@ use rand::RngExt;
 use std::time::Duration;
 
 use crate::error::PFError;
+use crate::hal::types::{FirmwareType, KeyIdentity};
 
 /// Size of a single USB HID report in bytes (CTAP2 §11.2 mandates 64-byte reports).
 const HID_REPORT_SIZE: usize = 64;
@@ -90,37 +91,25 @@ fn hid_error(error: hidapi::HidError, context: &str) -> PFError {
 impl HidTransport {
     /// Open the active FIDO HID device and negotiate a Channel ID.
     pub fn open() -> Result<Self, PFError> {
-        let expected_serial = super::pcsc::active_device_serial();
-        Self::open_for_serial(expected_serial.as_deref())
+        Self::open_for_key(super::pcsc::active_device().as_ref()).map(|(hid, _)| hid)
     }
 
-    pub(super) fn open_for_serial(expected_serial: Option<&str>) -> Result<Self, PFError> {
+    pub(super) fn open_for_key(
+        expected: Option<&KeyIdentity>,
+    ) -> Result<(Self, FirmwareType), PFError> {
+        if expected.is_some_and(|key| !key.firmware_type.supports_fido()) {
+            return Err(PFError::NoDevice);
+        }
         log::info!("Attempting to open HID transport for FIDO device...");
         let transports = Self::open_all()?;
         for transport in transports {
-            let Some(expected_serial) = expected_serial else {
-                return Ok(transport);
-            };
-            let actual_serial = crate::hal::fido::read_rskey_management_info(&transport)
-                .ok()
-                .and_then(|identity| identity.serial);
-            if actual_serial.as_deref() == Some(expected_serial) {
-                return Ok(transport);
+            match crate::hal::fido::verify_identity(&transport, expected) {
+                Ok(firmware) => return Ok((transport, firmware)),
+                Err(PFError::HidAccessDenied) => return Err(PFError::HidAccessDenied),
+                Err(error) => log::debug!("Skipping FIDO interface: {error}"),
             }
-            log::debug!(
-                "Skipping FIDO interface with serial {:?}; active key serial is {}",
-                actual_serial,
-                expected_serial
-            );
         }
-        if let Some(serial) = expected_serial {
-            return Err(PFError::Device(format!(
-                "The selected FIDO key (serial {serial}) is not available"
-            )));
-        }
-        Err(PFError::Device(
-            "Could not establish a FIDO HID connection".to_string(),
-        ))
+        Err(PFError::NoDevice)
     }
 
     /// Open every enumerated FIDO HID interface in stable path order.

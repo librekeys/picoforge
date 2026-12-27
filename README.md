@@ -4,7 +4,7 @@
 
 <img src="static/appIcons/in.suyogtandel.picoforge.svg" width="512" height="512" alt="PicoForge Logo">
 
-**A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware.**
+**A desktop utility for configuring RS-Key, Pico FIDO, Pico HSM and Pico OpenPGP devices.**
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![GitHub issues](https://img.shields.io/github/issues/librekeys/picoforge)](https://github.com/librekeys/picoforge/issues)
@@ -22,7 +22,11 @@
 > **Supported Firmwares:**
 > - **[RS-Key](https://github.com/TheMaxMur/RS-Key)**: v0.2.X, v0.3.X, v0.4.X, v0.5.X
 > - **[LibreKeys One](https://github.com/librekeys/pico-fido-firmwares/releases)**: v7.4.2
-> - **[pico-fido](https://github.com/polhenarejos/pico-fido)**: v7.0, v7.2, v7.4, v7.6
+> - **[pico-fido](https://github.com/polhenarejos/pico-fido)**: v7.0, v7.2, v7.4, v7.6; initial support for v8.0
+> - **[Pico HSM](https://github.com/polhenarejos/pico-hsm)**: initial Rescue support for v6.2–v6.6. Use OpenSC for HSM key management.
+> - **[Pico OpenPGP](https://github.com/polhenarejos/pico-openpgp)**: initial Rescue, OpenPGP and PIV support for v4.0–v5.0.
+>
+> See [firmware compatibility](docs/Firmware-compatibility.md) for hardware testing status, required USB interfaces and version limits.
 
 ## Screenshots
 

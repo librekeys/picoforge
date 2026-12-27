@@ -1,9 +1,9 @@
 # Welcome to the PicoForge Wiki
 
-**PicoForge** is a modern desktop application for configuring and managing **pico-fido** and **rs-key** security keys. Built with Rust and GPUI.
+**PicoForge** configures RS-Key, Pico FIDO, Pico HSM and Pico OpenPGP devices. See [firmware compatibility](Firmware-compatibility.md) for the features available on each family.
 
 > [!WARNING]
-> **Beta Status**: This application is currently under active development and in beta stage. Users should expect bugs and are encouraged to report them. The app has been tested on Linux and Windows 10/11 with the official Raspberry Pi Pico2, WaveShare RP2350 One & ESP32-S3 and, currently targets Pico FIDO firmware version 7.6. FIDO-only hardware configuration is available only for legacy 7.0/7.2 firmware; 7.4/7.6 require rescue/PCSC mode for hardware configuration.
+> **Beta status**: Earlier builds were tested on Linux and Windows 10/11 with Raspberry Pi Pico 2, WaveShare RP2350 One and ESP32-S3 boards. The new firmware paths still need hardware testing. For Pico FIDO 7.4 and later, enable CCID for hardware configuration.
 >
 > It does not support all the features exposed by the `pico-fido` firmware and `pico-hsm`.
 

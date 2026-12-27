@@ -1,5 +1,6 @@
 //! High-level device I/O dispatching across FIDO and Rescue protocols.
 
+use crate::hal::transport::pcsc::{active_device, set_active_device};
 use crate::{
     error::PFError,
     hal::{
@@ -10,6 +11,9 @@ use crate::{
 
 /// Read full device status by merging FIDO and Rescue data where available.
 pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
+    if active_device().is_some_and(|key| !key.firmware_type.supports_fido()) {
+        return rescue::read_device_details();
+    }
     let mut fido_status = fido::read_device_details();
     let mut rescue_status: Option<FullDeviceStatus> = None;
     let mut rescue_fw_type: Option<FirmwareType> = None;
@@ -17,14 +21,8 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
     // Start from the firmware's FIDO model identity (AAGUID), not a USB name.
     match &fido_status {
         Ok(status) => {
-            let supported = matches!(
-                status.firmware_type,
-                FirmwareType::RSKey | FirmwareType::PicoFido
-            );
-            if supported {
-                crate::hal::transport::pcsc::set_active_device_serial(Some(
-                    status.info.serial.clone(),
-                ));
+            if status.firmware_type.supports_fido() && active_device().is_none() {
+                set_active_device(Some(status.identity()));
             }
         }
         Err(e) => log::info!("FIDO device details unavailable: {}", e),
@@ -39,9 +37,10 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
             match rescue::read_device_details() {
                 Ok(status) => {
                     log::info!("Rescue device details read successfully");
-                    crate::hal::transport::pcsc::set_active_device_serial(Some(
-                        status.info.serial.clone(),
-                    ));
+                    set_active_device(Some(status.identity()));
+                    if !status.firmware_type.supports_fido() {
+                        return Ok(status);
+                    }
                     rescue_status = Some(status);
                 }
                 Err(e) => log::warn!("Rescue read_device_details failed: {}", e),
@@ -57,10 +56,10 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
         && fido_status
             .as_ref()
             .ok()
-            .is_none_or(|fido| fido.info.serial != rescue.info.serial)
+            .is_none_or(|fido| fido.identity() != rescue.identity())
     {
         match fido::read_device_details() {
-            Ok(status) if status.info.serial == rescue.info.serial => {
+            Ok(status) if status.identity() == rescue.identity() => {
                 fido_status = Ok(status);
             }
             Ok(status) => log::debug!(
@@ -84,7 +83,7 @@ pub(crate) fn merge_device_details(
         return Err(PFError::HidAccessDenied);
     }
     match (fido_status.ok(), rescue_status) {
-        (Some(fido), Some(rescue)) if fido.info.serial == rescue.info.serial => {
+        (Some(fido), Some(rescue)) if fido.identity() == rescue.identity() => {
             log::info!("Merging FIDO and Rescue device details");
             Ok(FullDeviceStatus {
                 info: DeviceInfo {

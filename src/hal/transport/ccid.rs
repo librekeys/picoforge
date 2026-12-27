@@ -3,11 +3,13 @@
 // `send_chained` is consumed by the PIV/OpenPGP import stages, not by OATH.
 #![allow(dead_code)]
 
-use super::pcsc::{active_device_serial, ordered_readers, probe_device_identity};
+use super::pcsc::{active_device, ordered_readers, probe_device_identity};
 use crate::error::PFError;
 use crate::hal::apdu::{
     Apdu, CLA_CHAIN, CLA_ISO, INS_GET_RESPONSE, INS_SELECT, INS_SEND_REMAINING, StatusWord,
 };
+use crate::hal::applets::{oath::OATH_AID, openpgp::OPENPGP_AID, otp::OTP_AID, piv::PIV_AID};
+use crate::hal::types::FirmwareType;
 use pcsc::{Context, Protocols, Scope, ShareMode};
 
 /// Largest single PC/SC response chunk we read before assembling via GET RESPONSE.
@@ -17,6 +19,7 @@ const CHAIN_CHUNK: usize = 255;
 
 /// An open PC/SC card bound to one applet (selected by AID).
 pub struct CcidSession {
+    pub(crate) firmware_type: FirmwareType,
     card: pcsc::Card,
     /// The applet's `SELECT` response (FCI / version block), parsed per applet.
     pub select_resp: Vec<u8>,
@@ -24,7 +27,16 @@ pub struct CcidSession {
 }
 
 impl CcidSession {
-    /// Find a PicoFido or RS-Key reader, then `SELECT` the given applet AID.
+    fn supports_applet(firmware: &FirmwareType, aid: &[u8]) -> bool {
+        match aid {
+            OATH_AID | OTP_AID => firmware.supports_fido(),
+            OPENPGP_AID | PIV_AID => {
+                matches!(firmware, FirmwareType::RSKey | FirmwareType::PicoOpenPgp)
+            }
+            _ => false,
+        }
+    }
+
     pub fn open(aid: &[u8]) -> Result<Self, PFError> {
         let session_guard = super::pcsc::session_guard();
         let ctx = Context::establish(Scope::User).map_err(PFError::Pcsc)?;
@@ -34,7 +46,7 @@ impl CcidSession {
         }
 
         let select = Apdu::read(CLA_ISO, INS_SELECT, 0x04, 0x00, aid);
-        let expected_serial = active_device_serial();
+        let expected = active_device();
         let mut last_error = None;
         for reader in readers {
             let reader_name = reader.to_string_lossy();
@@ -54,14 +66,14 @@ impl CcidSession {
                     continue;
                 }
             };
-            if expected_serial
-                .as_deref()
-                .is_some_and(|serial| serial != identity.serial)
+            if expected.as_ref().is_some_and(|key| key != &identity)
+                || !Self::supports_applet(&identity.firmware_type, aid)
             {
                 continue;
             }
 
             let mut session = Self {
+                firmware_type: identity.firmware_type.clone(),
                 _session: session_guard,
                 card,
                 select_resp: Vec::new(),
@@ -86,7 +98,7 @@ impl CcidSession {
             .map(|error| format!(" ({error})"))
             .unwrap_or_default();
         Err(PFError::Device(format!(
-            "Applet not available on any PicoFido or RS-Key reader — enable it and CCID in Configuration{detail}"
+            "Applet not available on the selected smart card.{detail}"
         )))
     }
 

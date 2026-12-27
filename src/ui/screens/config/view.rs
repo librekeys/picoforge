@@ -24,6 +24,7 @@ impl ConfigViewModel {
         &self,
         theme: &Theme,
         is_fido: bool,
+        is_rskey: bool,
         hardware_config_disabled: bool,
     ) -> impl IntoElement {
         let content = v_flex()
@@ -65,7 +66,7 @@ impl ConfigViewModel {
                     )
                     .child(
                         Entry::new(&self.manufacturer_input)
-                            .disabled(is_fido)
+                            .disabled(!is_rskey || is_fido)
                             .label(rust_i18n::t!("home.manufacturer").into_owned()),
                     ),
             );
@@ -560,7 +561,12 @@ impl Render for ConfigViewModel {
             .into_any_element();
 
         let identity_card = self
-            .render_identity_card(cx.theme(), is_fido_no_rskey, hardware_config_disabled)
+            .render_identity_card(
+                cx.theme(),
+                is_fido_no_rskey,
+                is_rskey,
+                hardware_config_disabled,
+            )
             .into_any_element();
         let touch_card = self
             .render_touch_card(cx.theme(), is_fido_no_rskey)

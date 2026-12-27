@@ -37,13 +37,11 @@ impl FirmwareTrait for PicoFidoFirmware {
     }
 
     fn supports_legacy_fido_hardware_config(&self) -> bool {
-        self.has_legacy_vendor
-            || self.version.major < 7
-            || (self.version.major == 7 && self.version.minor <= 2)
+        self.has_legacy_vendor || self.version.is_between(1, 0, 7, 2)
     }
 
     fn supports_fido_config_write(&self) -> bool {
-        self.has_legacy_vendor || self.version.major >= 7
+        self.has_legacy_vendor || self.version.is_between(7, 0, 7, 2)
     }
 
     fn supports_rs_key_vendor_command(&self) -> bool {
