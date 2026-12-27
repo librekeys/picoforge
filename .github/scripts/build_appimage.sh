@@ -72,10 +72,13 @@ setup_update_info() {
 }
 
 build_release() {
-    echo "Updating the stable Rust toolchain..."
-    rustup update stable --no-self-update
+    echo "Preparing the project Rust toolchain..."
+    rustup show active-toolchain || rustup toolchain install
+    rustc --version
+    cargo --version
+
     echo "Building release binary with Cargo..."
-    cargo +stable build --release --locked
+    cargo build --release --locked
 }
 
 verify_assets() {
