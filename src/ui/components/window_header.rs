@@ -1,20 +1,51 @@
 //! Flat application header with Adwaita-style client-side controls.
 
-use gpui_kit::component::{
-    ActiveTheme, TitleBar,
-    button::{Button, ButtonCustomVariant, ButtonVariants},
-    h_flex,
-};
+#[cfg(not(windows))]
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_kit::component::{ActiveTheme, TitleBar, h_flex};
+#[cfg(not(windows))]
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 // Match libadwaita's flat headerbar and GtkWindowControls in logical pixels.
 // The visible 24px disc is inset 5px inside the clickable button.
 pub(crate) const HEADER_HEIGHT: Pixels = px(46.);
+#[cfg(not(windows))]
 const HIT_SIZE: Pixels = px(34.);
+#[cfg(not(windows))]
 const DISC_SIZE: Pixels = px(24.);
 const HEADER_INSET: Pixels = px(6.);
 
+#[cfg(windows)]
+pub(crate) use windows_header as window_header;
+
+#[cfg(any(windows, test))]
+pub(crate) fn windows_header(
+    toggle: impl IntoElement,
+    switcher: AnyElement,
+    window: &Window,
+    cx: &App,
+) -> TitleBar {
+    // Win32 hit-tests the caption before delivering clicks. Occlude the
+    // underlying drag hitbox only under the application controls.
+    TitleBar::new()
+        .window_controls(!window.is_fullscreen())
+        .bg(cx.theme().background)
+        .border_b_0()
+        .h(HEADER_HEIGHT)
+        .pl(HEADER_INSET)
+        .child(
+            h_flex()
+                .w_full()
+                .gap(HEADER_INSET)
+                .child(div().occlude().child(toggle))
+                .child(div().flex_1())
+                .child(div().occlude().child(switcher))
+                .child(div().occlude().child(crate::language::picker())),
+        )
+}
+
+#[cfg(not(windows))]
 pub(crate) fn window_header(
     toggle: impl IntoElement,
     switcher: AnyElement,
@@ -33,10 +64,7 @@ pub(crate) fn window_header(
         Decorations::Client { tiling } => Some(tiling),
         Decorations::Server => None,
     };
-    // macOS keeps its native traffic lights and TitleBar's left padding.
-    let show_controls = !cfg!(target_os = "macos")
-        && !window.is_fullscreen()
-        && (tiling.is_some() || cfg!(target_os = "windows"));
+    let show_controls = !cfg!(target_os = "macos") && !window.is_fullscreen() && tiling.is_some();
     // GPUI already draws a 1px frame on each untiled edge. Count that
     // towards the inset so the disc starts 11px from the visible edge.
     let top_border = tiling.is_some_and(|edges| !edges.top);
@@ -70,6 +98,7 @@ pub(crate) fn window_header(
         )
 }
 
+#[cfg(not(windows))]
 fn window_buttons(
     buttons: [Option<WindowButton>; MAX_BUTTONS_PER_SIDE],
     window: &Window,

@@ -3,6 +3,7 @@
 use crate::ui::app::Destination;
 use crate::ui::components::button::{busy_button, labeled_button, refresh_button, square_button};
 use crate::ui::models::device::{DeviceMethod, DeviceRepo};
+use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::{
     ActiveTheme, Icon, IconName, Side, button::ButtonVariants, h_flex, sidebar::*, v_flex,
 };
@@ -354,7 +355,10 @@ impl Render for AppSidebar {
             })
             .relative()
             .w(sidebar_width)
-            .child(header)
+            .when(
+                !cfg!(target_os = "macos") || sidebar_width > px(120.),
+                |column| column.child(header),
+            )
             .child(
                 div()
                     .flex_1()
@@ -377,6 +381,7 @@ impl Render for AppSidebar {
 
         div()
             .id("sidebar-section")
+            .test_support()
             .h_full()
             .w(sidebar_width)
             .flex_shrink_0()

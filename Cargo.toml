@@ -1,6 +1,6 @@
 [package]
 name = "picoforge"
-version = "0.11.0"
+version = "0.12.0"
 description = "A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware."
 authors = ["Suyog Tandel", "PicoForge Contributers"]
 license = "AGPL-3.0"
@@ -39,6 +39,9 @@ gpui-kit = "1"
 rust-i18n = "4.2"
 sys-locale = "0.3"
 rust-embed = "8.14"
+
+[dev-dependencies]
+gpui-kit = { version = "1", features = ["test-support"] }
 
 [profile.dev]
 incremental = true  # Compile your binary in smaller steps.

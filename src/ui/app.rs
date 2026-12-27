@@ -23,6 +23,9 @@ use gpui_kit::*;
 
 gpui_kit::actions!(picoforge, [ToggleSidebar]);
 
+#[cfg(test)]
+mod window_tests;
+
 /// Shared reactive models accessible to every screen view-model.
 pub struct AppModels {
     pub device: Entity<DeviceRepo>,
@@ -478,7 +481,10 @@ impl Render for ApplicationRoot {
         let content_area = scrollbar::vertical("page-scroll", content, window, cx)
             .flex_1()
             .min_w_0();
-        let content_column = v_flex().size_full().child(title_bar).child(content_area);
+        let content_column = v_flex().size_full();
+        #[cfg(not(target_os = "macos"))]
+        let content_column = content_column.child(title_bar);
+        let content_column = content_column.child(content_area);
 
         let main_area = h_flex()
             .id("main-area")
@@ -487,6 +493,12 @@ impl Render for ApplicationRoot {
             .size_full()
             .child(self.sidebar.clone().into_any_element())
             .child(content_column.h_full().flex_1().w_0());
+
+        #[cfg(target_os = "macos")]
+        let main_area = v_flex()
+            .size_full()
+            .child(title_bar)
+            .child(main_area.flex_1().min_h_0());
 
         div()
             .id("application-root")
