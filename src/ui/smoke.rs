@@ -271,7 +271,7 @@ fn check_pin_fields(multiple_fields: bool, window: &mut Window, cx: &mut App) {
 }
 
 #[test]
-fn adwaita_modes_and_pin_dialogs() {
+fn default_theme_modes_and_pin_dialogs() {
     gpui_kit::platform::headless()
         .with_assets(super::assets::Assets)
         .run(|cx| {
@@ -300,7 +300,7 @@ fn adwaita_modes_and_pin_dialogs() {
                         .unwrap();
                 })
                 .await;
-                let set: ThemeSet = serde_json::from_str(super::theme::ADWAITA_THEME).unwrap();
+                let set: ThemeSet = serde_json::from_str(super::theme::DEFAULT_THEME).unwrap();
                 for config in set.themes {
                     let mode = config.mode;
                     let name = config.name.clone();

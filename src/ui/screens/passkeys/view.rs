@@ -777,7 +777,7 @@ mod tests {
 
     #[test]
     fn only_dark_credentials_layer_over_the_group() {
-        let set: ThemeSet = serde_json::from_str(crate::ui::theme::ADWAITA_THEME).unwrap();
+        let set: ThemeSet = serde_json::from_str(crate::ui::theme::DEFAULT_THEME).unwrap();
         for config in set.themes {
             let mut theme = Theme::default();
             theme.apply_config(&Rc::new(config));
