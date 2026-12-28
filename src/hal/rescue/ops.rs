@@ -40,7 +40,7 @@ pub trait RescueOperations {
     fn write_management_config(&self, enabled_mask: u16) -> Result<String, PFError>;
 }
 
-impl RescueOperations for PcscTransport {
+impl RescueOperations for PcscTransport<'_> {
     /// Reads comprehensive device details including identity, flash usage, secure boot status, and PHY configuration.
     fn read_device_details(&self) -> Result<FullDeviceStatus, PFError> {
         log::info!("Reading full device details");
@@ -123,7 +123,7 @@ impl RescueOperations for PcscTransport {
         }
 
         // Parse TLV
-        let usb = crate::hal::transport::usb::UsbDeviceInfo::read_pcsc(&self.card);
+        let usb = crate::hal::transport::usb::UsbDeviceInfo::read_pcsc(self.card);
         let mut config = AppConfig {
             vid: usb.vid.map(|vid| format!("{vid:04X}")).unwrap_or_default(),
             pid: usb.pid.map(|pid| format!("{pid:04X}")).unwrap_or_default(),

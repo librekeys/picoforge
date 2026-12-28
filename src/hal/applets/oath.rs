@@ -175,11 +175,12 @@ pub fn parse_select(resp: &[u8]) -> OathInfo {
     }
 }
 
-/// Open an OATH session (SELECT the applet).
-pub fn open() -> Result<(CcidSession, OathInfo), PFError> {
-    let session = CcidSession::open(OATH_AID)?;
-    let info = parse_select(&session.select_resp);
-    Ok((session, info))
+pub fn with<T>(
+    run: impl FnOnce(&CcidSession, OathInfo) -> Result<T, PFError>,
+) -> Result<T, PFError> {
+    CcidSession::with(OATH_AID, |session| {
+        run(session, parse_select(&session.select_resp))
+    })
 }
 
 /// Derive the 16-byte access key from a password and the device id (salt).

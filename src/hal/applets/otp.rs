@@ -364,9 +364,8 @@ pub fn random_yubico() -> Result<YubicoKeyMaterial, PFError> {
     Ok((public_id, private_id, key))
 }
 
-/// Open the OTP applet (SELECT).
-pub fn open() -> Result<CcidSession, PFError> {
-    CcidSession::open(OTP_AID)
+pub fn with<T>(run: impl FnOnce(&CcidSession) -> Result<T, PFError>) -> Result<T, PFError> {
+    CcidSession::with(OTP_AID, run)
 }
 
 /// Read per-slot status via EXTENDED STATUS (`0x14`). Always returns four entries (slots 1-4); absent slots are `SlotType::Empty`.

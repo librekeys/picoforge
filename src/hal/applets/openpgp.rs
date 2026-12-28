@@ -208,8 +208,8 @@ fn curve_label(oid: &[u8]) -> String {
 
 // ── Session + reads ─────────────────────────────────────────────────────────
 
-pub fn open() -> Result<CcidSession, PFError> {
-    CcidSession::open(OPENPGP_AID)
+pub fn with<T>(run: impl FnOnce(&CcidSession) -> Result<T, PFError>) -> Result<T, PFError> {
+    CcidSession::with(OPENPGP_AID, run)
 }
 
 fn get_data(session: &CcidSession, tag: u16) -> Result<Vec<u8>, PFError> {

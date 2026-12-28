@@ -169,6 +169,43 @@ impl CtapIo for Emulator {
 
 #[test]
 #[ignore = "needs RSK_EMU; runs an isolated, in-memory RS-Key over loopback"]
+fn native_openpgp_restoration_clears_admin_verification() {
+    use crate::hal::{applets::openpgp, rescue::constants::RESCUE_AID, transport::pcsc};
+
+    let emu = Emulator::ccid();
+    let select = |aid: &[u8]| {
+        let command = Apdu::write(CLA_ISO, INS_SELECT, 4, 0, aid);
+        emu.exchange(0x6f, &command.encode()).ends_with(&[0x90, 0])
+    };
+    let read = || {
+        response_with(
+            Apdu::read(CLA_ISO, 0xca, 0, 0x6e, &[]),
+            Instant::now() + Duration::from_secs(2),
+            |command| Ok(emu.exchange(0x6f, command)),
+        )
+    };
+    assert!(select(openpgp::OPENPGP_AID));
+    let initial = read().unwrap();
+    assert!(initial.len() > 256);
+    assert!(select(RESCUE_AID));
+    assert!(read().is_err());
+    assert!(pcsc::restore_applet(&FirmwareType::RSKey, false, select));
+    assert_eq!(read().unwrap(), initial);
+
+    let verify = |pin: &[u8]| {
+        let command = Apdu::write(CLA_ISO, 0x20, 0, openpgp::PW3, pin);
+        emu.exchange(0x6f, &command.encode())
+    };
+    assert_eq!(verify(openpgp::DEFAULT_PW3.as_bytes()), [0x90, 0]);
+    assert!(select(openpgp::OPENPGP_AID));
+    assert_eq!(verify(&[]), [0x90, 0]);
+    assert!(pcsc::restore_applet(&FirmwareType::RSKey, true, select));
+    assert_eq!(verify(&[]), [0x63, 0xc3]);
+    assert_eq!(read().unwrap(), initial);
+}
+
+#[test]
+#[ignore = "needs RSK_EMU; runs an isolated, in-memory RS-Key over loopback"]
 fn native_ccid_consent() {
     let emu = Emulator::ccid();
     emu.register("first.example");

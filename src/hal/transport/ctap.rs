@@ -213,59 +213,74 @@ impl CtapTransport<'_> {
             Some(FirmwareType::RSKey) | None => FirmwareType::RSKey,
             _ => return Err(PFError::NoDevice),
         };
-        match reader::open_ctap_card(&firmware, selected.as_ref()) {
-            Ok(Some((mut card, identity))) => {
-                let result = (|| {
-                    let transaction = card.transaction()?;
-                    // Cache DeviceInfo before SELECT FIDO, so reading it cannot
-                    // deselect an applet during PIN/MSE authentication.
-                    card_response(
-                        &transaction,
-                        Apdu::read(
-                            CLA_ISO,
-                            INS_SELECT,
-                            4,
-                            0,
-                            crate::hal::rescue::constants::MANAGEMENT_AID,
-                        ),
-                    )?;
-                    let management = card_response(
-                        &transaction,
-                        Apdu::read(0, ManagementInstruction::ReadConfig as u8, 0, 0, &[]),
-                    )?;
-                    if !ctap_ccid::select_fido(&transaction, &firmware)? {
-                        return Err(PFError::Device("FIDO applet is not available".into()));
-                    }
-                    let transport = CtapTransport::Ccid {
-                        card: &transaction,
-                        identity: identity.clone(),
-                        management,
-                    };
-                    if identity.firmware_type == FirmwareType::PicoFido {
-                        crate::hal::fido::verify_identity(&transport, Some(&identity))?;
-                    }
-                    log::info!("Using CTAP over CCID");
-                    Ok(run(&transport))
-                })();
-                if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {
-                    log::debug!("CCID disconnect: {error}");
+        let ccid_error = 'probe: {
+            let cards = match reader::cards() {
+                Ok(cards) => cards,
+                Err(error) => break 'probe Some(error),
+            };
+            for mut card in cards {
+                let Some(session) = card.identify() else {
+                    continue;
+                };
+                let identity = &session.identity;
+                if identity.firmware_type != firmware
+                    || selected.as_ref().is_some_and(|key| key != identity)
+                {
+                    continue;
                 }
-                result
-            }
-            _ if hid_failure.is_some() => Err(hid_failure.unwrap_or(PFError::NoDevice)),
-            Err(error @ PFError::Device(_)) => Err(error),
-            ccid => {
-                if let Err(error) = &ccid {
-                    log::debug!("CCID unavailable: {error}");
+                let transaction = session.card();
+                match ctap_ccid::select_fido(transaction, &firmware) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(error) => break 'probe Some(error),
                 }
-                let (hid, firmware) =
-                    HidTransport::open_for_key(selected.as_ref()).map_err(|error| match error {
-                        PFError::HidAccessDenied => error,
-                        _ => ccid.err().unwrap_or(error),
-                    })?;
-                Ok(run(&CtapTransport::Hid(hid, firmware)))
+                // Cache DeviceInfo before SELECT FIDO, so reading it cannot
+                // deselect an applet during PIN/MSE authentication.
+                card_response(
+                    transaction,
+                    Apdu::read(
+                        CLA_ISO,
+                        INS_SELECT,
+                        4,
+                        0,
+                        crate::hal::rescue::constants::MANAGEMENT_AID,
+                    ),
+                )?;
+                let management = card_response(
+                    transaction,
+                    Apdu::read(0, ManagementInstruction::ReadConfig as u8, 0, 0, &[]),
+                )?;
+                if !ctap_ccid::select_fido(transaction, &firmware)? {
+                    return Err(PFError::Device("FIDO applet is not available".into()));
+                }
+                let transport = CtapTransport::Ccid {
+                    card: transaction,
+                    identity: identity.clone(),
+                    management,
+                };
+                if identity.firmware_type == FirmwareType::PicoFido {
+                    crate::hal::fido::verify_identity(&transport, Some(identity))?;
+                }
+                log::info!("Using CTAP over CCID");
+                return Ok(run(&transport));
             }
+            None
+        };
+        if let Some(error) = hid_failure {
+            return Err(error);
         }
+        if let Some(error @ PFError::Device(_)) = ccid_error {
+            return Err(error);
+        }
+        if let Some(error) = &ccid_error {
+            log::debug!("CCID unavailable: {error}");
+        }
+        let (hid, firmware) =
+            HidTransport::open_for_key(selected.as_ref()).map_err(|error| match error {
+                PFError::HidAccessDenied => error,
+                _ => ccid_error.unwrap_or(error),
+            })?;
+        Ok(run(&CtapTransport::Hid(hid, firmware)))
     }
 
     pub(crate) fn read_usb_info(&self) -> super::usb::UsbDeviceInfo {

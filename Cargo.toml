@@ -1,11 +1,11 @@
 [package]
 name = "picoforge"
 version = "0.12.0"
-description = "A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware."
+description = "A desktop utility for configuring and managing hardware security keys running RS-Key firmware."
 authors = ["Suyog Tandel", "PicoForge Contributers"]
 license = "AGPL-3.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 build = "build.rs"
 
 [dependencies]

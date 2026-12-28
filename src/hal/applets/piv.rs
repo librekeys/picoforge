@@ -188,8 +188,8 @@ pub fn cert_object_id(slot: u8) -> [u8; 3] {
 
 // ── SELECT + open ───────────────────────────────────────────────────────────
 
-pub fn open() -> Result<CcidSession, PFError> {
-    CcidSession::open(PIV_AID)
+pub fn with<T>(run: impl FnOnce(&CcidSession) -> Result<T, PFError>) -> Result<T, PFError> {
+    CcidSession::with(PIV_AID, run)
 }
 
 // ── Simple reads (no auth) ──────────────────────────────────────────────────

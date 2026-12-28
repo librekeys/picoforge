@@ -8,14 +8,13 @@
 // `send_chained` is consumed by the PIV/OpenPGP import stages, not by OATH.
 #![allow(dead_code)]
 
-use super::pcsc::{active_device, ordered_readers, probe_device_identity};
+use super::pcsc::{active_device, cards, session_guard};
 use crate::error::PFError;
 use crate::hal::apdu::{
     Apdu, CLA_CHAIN, CLA_ISO, INS_GET_RESPONSE, INS_SELECT, INS_SEND_REMAINING, StatusWord,
 };
 use crate::hal::applets::{oath::OATH_AID, openpgp::OPENPGP_AID, otp::OTP_AID, piv::PIV_AID};
 use crate::hal::types::FirmwareType;
-use pcsc::{Context, Protocols, Scope, ShareMode};
 
 /// Largest single PC/SC response chunk we read before assembling via GET RESPONSE.
 const RX_BUF: usize = 4096;
@@ -23,15 +22,14 @@ const RX_BUF: usize = 4096;
 const CHAIN_CHUNK: usize = 255;
 
 /// An open PC/SC card bound to one applet (selected by AID).
-pub struct CcidSession {
+pub struct CcidSession<'a> {
     pub(crate) firmware_type: FirmwareType,
-    card: pcsc::Card,
+    card: &'a pcsc::Card,
     /// The applet's `SELECT` response (FCI / version block), parsed per applet.
     pub select_resp: Vec<u8>,
-    _session: std::sync::MutexGuard<'static, ()>,
 }
 
-impl CcidSession {
+impl CcidSession<'_> {
     fn supports_applet(firmware: &FirmwareType, aid: &[u8]) -> bool {
         match aid {
             OATH_AID | OTP_AID => firmware.supports_fido(),
@@ -42,69 +40,33 @@ impl CcidSession {
         }
     }
 
-    pub fn open(aid: &[u8]) -> Result<Self, PFError> {
-        let session_guard = super::pcsc::session_guard();
-        let ctx = Context::establish(Scope::User).map_err(PFError::Pcsc)?;
-        let readers = ordered_readers(&ctx)?;
-        if readers.is_empty() {
-            return Err(PFError::NoDevice);
-        }
-
+    pub fn with<T>(
+        aid: &[u8],
+        run: impl FnOnce(&CcidSession<'_>) -> Result<T, PFError>,
+    ) -> Result<T, PFError> {
+        let _guard = session_guard();
         let select = Apdu::read(CLA_ISO, INS_SELECT, 0x04, 0x00, aid);
         let expected = active_device();
-        let mut last_error = None;
-        for reader in readers {
-            let reader_name = reader.to_string_lossy();
-            let card = match ctx.connect(reader.as_c_str(), ShareMode::Shared, Protocols::ANY) {
-                Ok(card) => card,
-                Err(error) => {
-                    last_error = Some(error.to_string());
-                    continue;
-                }
+        for mut card in cards()? {
+            let Some(mut key) = card.identify() else {
+                continue;
             };
-            let identity = match probe_device_identity(&card) {
-                Ok(Some(identity)) => identity,
-                Ok(None) => continue,
-                Err(error) => {
-                    log::debug!("Could not identify PC/SC reader {reader_name}: {error}");
-                    last_error = Some(error);
-                    continue;
-                }
-            };
-            if expected.as_ref().is_some_and(|key| key != &identity)
+            let identity = &key.identity;
+            if expected.as_ref().is_some_and(|key| key != identity)
                 || !Self::supports_applet(&identity.firmware_type, aid)
             {
                 continue;
             }
 
-            let mut session = Self {
+            let mut session = CcidSession {
                 firmware_type: identity.firmware_type.clone(),
-                _session: session_guard,
-                card,
+                card: key.applet_card(),
                 select_resp: Vec::new(),
             };
-            match session.transceive_full(&select) {
-                Ok(response) => {
-                    session.select_resp = response;
-                    log::info!(
-                        "Opened {:?} applet on reader {reader_name}",
-                        identity.firmware_type
-                    );
-                    return Ok(session);
-                }
-                Err(error) => {
-                    log::debug!("Applet unavailable on reader {reader_name}: {error}");
-                    return Err(error);
-                }
-            }
+            session.select_resp = session.transceive_full(&select)?;
+            return run(&session);
         }
-
-        let detail = last_error
-            .map(|error| format!(" ({error})"))
-            .unwrap_or_default();
-        Err(PFError::Device(format!(
-            "Applet not available on the selected smart card.{detail}"
-        )))
+        Err(PFError::NoDevice)
     }
 
     /// Send one APDU, returning `(response_data, status_word)`.

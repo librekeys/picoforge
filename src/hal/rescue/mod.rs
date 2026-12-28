@@ -15,27 +15,27 @@ mod phy;
 
 /// Read full device status via the Rescue applet (PC/SC transport).
 pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
-    PcscTransport::open()?.read_device_details()
+    PcscTransport::with(constants::RESCUE_AID, |card| card.read_device_details())
 }
 
 /// Write PHY configuration to the device via the Rescue applet.
 pub fn write_config(config: AppConfigInput) -> Result<String, PFError> {
-    PcscTransport::open()?.write_config(config)
+    PcscTransport::with(constants::RESCUE_AID, |card| card.write_config(config))
 }
 
 /// Reboot the device (normal or BOOTSEL mode) via the Rescue applet.
 pub fn reboot_device(to_bootsel: bool) -> Result<String, PFError> {
-    PcscTransport::open()?.reboot_device(to_bootsel)
+    PcscTransport::with(constants::RESCUE_AID, |card| card.reboot_device(to_bootsel))
 }
 
 /// Enable or lock secure boot via the Rescue applet.
 pub fn enable_secure_boot(lock: bool) -> Result<String, PFError> {
-    PcscTransport::open()?.enable_secure_boot(lock)
+    PcscTransport::with(constants::RESCUE_AID, |card| card.enable_secure_boot(lock))
 }
 
 /// Read LED status configuration from the vendor LED applet (RS-Key only).
 pub fn read_led_config() -> Result<LedStatusConfig, PFError> {
-    PcscTransport::open_with_aid(constants::VENDOR_LED_AID)?.read_led_config()
+    PcscTransport::with(constants::VENDOR_LED_AID, |card| card.read_led_config())
 }
 
 /// Write a single LED status (color + brightness) via the vendor LED applet (RS-Key only).
@@ -45,16 +45,21 @@ pub fn write_led_status(
     brightness: u8,
     steady: bool,
 ) -> Result<String, PFError> {
-    PcscTransport::open_with_aid(constants::VENDOR_LED_AID)?
-        .write_led_status(status, color, brightness, steady)
+    PcscTransport::with(constants::VENDOR_LED_AID, |card| {
+        card.write_led_status(status, color, brightness, steady)
+    })
 }
 
 /// Read USB interface configuration from the Management applet (RS-Key only).
 pub fn read_management_config() -> Result<ManagementAppConfig, PFError> {
-    PcscTransport::open_with_aid(constants::MANAGEMENT_AID)?.read_management_config()
+    PcscTransport::with(constants::MANAGEMENT_AID, |card| {
+        card.read_management_config()
+    })
 }
 
 /// Write USB interface enable mask to the Management applet (RS-Key only).
 pub fn write_management_config(enabled_mask: u16) -> Result<String, PFError> {
-    PcscTransport::open_with_aid(constants::MANAGEMENT_AID)?.write_management_config(enabled_mask)
+    PcscTransport::with(constants::MANAGEMENT_AID, |card| {
+        card.write_management_config(enabled_mask)
+    })
 }

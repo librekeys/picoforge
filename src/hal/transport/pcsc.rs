@@ -6,14 +6,15 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! PC/SC transport for the Rescue applet.
+//! Shared PC/SC connections and the Rescue transport.
 
 use crate::error::PFError;
 use crate::hal::{
+    applets::openpgp::OPENPGP_AID,
     rescue::constants::*,
     types::{FirmwareType, KeyIdentity},
 };
-use pcsc::{Context, Protocols, Scope, ShareMode};
+use pcsc::{Card, Context, Disposition, Protocols, Scope, ShareMode, Transaction};
 use std::{
     ffi::CString,
     sync::{Mutex, MutexGuard, RwLock},
@@ -124,7 +125,7 @@ impl KeyIdentity {
 }
 
 /// Probe the firmware-specific Rescue identity response on an already-open PC/SC card.
-pub(crate) fn probe_device_identity(card: &pcsc::Card) -> Result<Option<KeyIdentity>, String> {
+fn probe_device_identity(card: &Card) -> Result<Option<KeyIdentity>, String> {
     let response = select_aid(card, RESCUE_AID)?;
     if let Some(header @ [mcu, PRODUCT_FIDO, 7, 0] | header @ [mcu, PRODUCT_OPENPGP, 4, 0]) =
         response.strip_suffix(&SW_SUCCESS)
@@ -192,64 +193,144 @@ pub(crate) fn ordered_readers(ctx: &Context) -> Result<Vec<CString>, PFError> {
     Ok(readers)
 }
 
-/// PC/SC transport wrapping a connected ISO 7816-4 smart card.
-pub struct PcscTransport {
+/// A bare `pcsc::Card` resets the card for all clients on drop.
+pub(super) struct SharedCard(Option<Card>);
+
+impl Drop for SharedCard {
+    fn drop(&mut self) {
+        if let Some(card) = self.0.take()
+            && let Err((card, error)) = card.disconnect(Disposition::LeaveCard)
+        {
+            log::debug!("PC/SC disconnect failed: {error}; retrying");
+            if let Err((_, error)) = card.disconnect(Disposition::LeaveCard) {
+                log::warn!(
+                    "PC/SC disconnect failed twice, falling back to driver cleanup: {error}"
+                );
+            }
+        }
+    }
+}
+
+pub(super) fn cards() -> Result<impl Iterator<Item = SharedCard>, PFError> {
+    let ctx = Context::establish(Scope::User)?;
+    Ok(ordered_readers(&ctx)?
+        .into_iter()
+        .filter_map(
+            move |reader| match ctx.connect(&reader, ShareMode::Shared, Protocols::ANY) {
+                Ok(card) => Some(SharedCard(Some(card))),
+                Err(error) => {
+                    log::debug!("Cannot connect to {reader:?}: {error}");
+                    None
+                }
+            },
+        ))
+}
+
+/// Keep SELECT, all dependent commands and applet cleanup in one PC/SC transaction.
+pub(super) struct KeySession<'a> {
+    transaction: Option<Transaction<'a>>,
+    pub identity: KeyIdentity,
+    clear_applet: bool,
+}
+
+impl SharedCard {
+    pub(super) fn identify(&mut self) -> Option<KeySession<'_>> {
+        let transaction = self
+            .0
+            .as_mut()?
+            .transaction()
+            .inspect_err(|error| {
+                log::debug!("Cannot start PC/SC transaction: {error}");
+            })
+            .ok()?;
+        let identity = probe_device_identity(&transaction)
+            .inspect_err(|error| {
+                log::debug!("Cannot identify PC/SC card: {error}");
+            })
+            .ok()??;
+        Some(KeySession {
+            transaction: Some(transaction),
+            identity,
+            clear_applet: false,
+        })
+    }
+}
+
+impl KeySession<'_> {
+    pub(super) fn card(&self) -> &Card {
+        self.transaction
+            .as_deref()
+            .expect("transaction ends on drop")
+    }
+
+    pub(super) fn applet_card(&mut self) -> &Card {
+        self.clear_applet = true;
+        self.card()
+    }
+}
+
+impl Drop for KeySession<'_> {
+    fn drop(&mut self) {
+        let Some(transaction) = self.transaction.take() else {
+            return;
+        };
+        let clean = restore_applet(&self.identity.firmware_type, self.clear_applet, |aid| {
+            select_aid(&transaction, aid).is_ok_and(|reply| reply.ends_with(&SW_SUCCESS))
+        });
+        if !clean {
+            log::warn!("Cannot clear applet authorization; resetting the card");
+            if let Err((_, error)) = transaction.end(Disposition::ResetCard) {
+                log::error!("Failed to reset the card after applet cleanup failed: {error}");
+            }
+        }
+    }
+}
+
+pub(super) fn restore_applet(
+    firmware: &FirmwareType,
+    clear_applet: bool,
+    mut select: impl FnMut(&[u8]) -> bool,
+) -> bool {
+    // Re-selecting OpenPGP alone keeps PW3 verified on RS-Key. Switch away first.
+    if clear_applet && !select(RESCUE_AID) {
+        return false;
+    }
+    if matches!(firmware, FirmwareType::RSKey | FirmwareType::PicoOpenPgp) && !select(OPENPGP_AID) {
+        log::debug!("OpenPGP unavailable after PC/SC operation");
+    }
+    true
+}
+
+pub struct PcscTransport<'a> {
     pub(crate) serial: String,
     /// The connected PC/SC card handle.
-    pub card: pcsc::Card,
+    pub card: &'a Card,
     /// Firmware type determined during the SELECT AID exchange.
     pub firmware_type: FirmwareType,
     /// Raw response bytes from the SELECT AID command.
     pub select_resp: Vec<u8>,
-    _session: MutexGuard<'static, ()>,
 }
 
-impl PcscTransport {
-    /// Open the rescue channel using the default Rescue AID.
-    pub fn open() -> Result<Self, PFError> {
-        Self::open_with_aid(RESCUE_AID)
-    }
-
-    /// Open the rescue channel using a custom AID.
-    pub fn open_with_aid(aid: &[u8]) -> Result<Self, PFError> {
-        let session = session_guard();
-        let ctx = Context::establish(Scope::User).map_err(|e| {
-            log::error!("Failed to establish PCSC context: {}", e);
-            PFError::Pcsc(e)
-        })?;
-
-        let readers = ordered_readers(&ctx)?;
-        if readers.is_empty() {
-            log::info!("No Smart Card Reader found");
-            return Err(PFError::NoDevice);
-        }
+impl PcscTransport<'_> {
+    pub(crate) fn with<T>(
+        aid: &[u8],
+        run: impl FnOnce(&PcscTransport<'_>) -> Result<T, PFError>,
+    ) -> Result<T, PFError> {
+        let _session = session_guard();
         let expected = active_device();
         let mut last_error = None;
-        for reader in readers {
-            let reader_name = reader.to_string_lossy();
-            let card = match ctx.connect(reader.as_c_str(), ShareMode::Shared, Protocols::ANY) {
-                Ok(card) => card,
-                Err(error) => {
-                    last_error = Some(error.to_string());
-                    continue;
-                }
+        for mut card in cards()? {
+            let Some(session) = card.identify() else {
+                continue;
             };
-            let identity = match probe_device_identity(&card) {
-                Ok(Some(identity)) => identity,
-                Ok(None) => continue,
-                Err(error) => {
-                    log::debug!("Could not identify PC/SC reader {reader_name}: {error}");
-                    last_error = Some(error);
-                    continue;
-                }
-            };
-            if expected.as_ref().is_some_and(|key| key != &identity)
+            let identity = &session.identity;
+            if expected.as_ref().is_some_and(|key| key != identity)
                 || (aid != RESCUE_AID && identity.firmware_type != FirmwareType::RSKey)
             {
                 continue;
             }
 
-            let rx = match select_aid(&card, aid) {
+            let rx = match select_aid(session.card(), aid) {
                 Ok(response) if response.ends_with(&SW_SUCCESS) => response,
                 Ok(_) => continue,
                 Err(error) => {
@@ -257,25 +338,18 @@ impl PcscTransport {
                     continue;
                 }
             };
-            log::info!(
-                "Selected {:?} on PC/SC reader {reader_name}",
-                identity.firmware_type
-            );
-            return Ok(Self {
-                _session: session,
-                card,
-                serial: identity.serial,
-                firmware_type: identity.firmware_type,
+            return run(&PcscTransport {
+                card: session.card(),
+                serial: identity.serial.clone(),
+                firmware_type: identity.firmware_type.clone(),
                 select_resp: rx,
             });
         }
 
-        let detail = last_error
-            .map(|error| format!(" Last reader error: {error}."))
-            .unwrap_or_default();
-        Err(PFError::Device(format!(
-            "No supported reader exposes the requested applet.{detail}"
-        )))
+        match last_error {
+            Some(error) => Err(PFError::Device(format!("Cannot select applet: {error}"))),
+            None => Err(PFError::NoDevice),
+        }
     }
 
     pub fn transmit<'a>(&self, apdu: &[u8], rx_buf: &'a mut [u8]) -> Result<&'a [u8], PFError> {
@@ -286,64 +360,20 @@ impl PcscTransport {
 /// Discover applet-capable keys without opening their FIDO HID interface.
 pub(crate) fn discover_keys() -> Result<Vec<KeyIdentity>, PFError> {
     let _guard = session_guard();
-    let ctx = match Context::establish(Scope::User) {
-        Ok(ctx) => ctx,
+    let cards = match cards() {
+        Ok(cards) => cards,
         Err(error) => {
             log::debug!("PC/SC inventory unavailable: {error}");
             return Ok(Vec::new());
         }
     };
     let mut keys = Vec::new();
-    for reader in ordered_readers(&ctx)? {
-        let Ok(mut card) = ctx.connect(&reader, ShareMode::Shared, Protocols::ANY) else {
-            continue;
-        };
-        let identity = match card.transaction() {
-            Ok(transaction) => probe_device_identity(&transaction),
-            Err(error) => Err(error.to_string()),
-        };
-        if let Ok(Some(identity)) = identity {
-            keys.push(identity);
-        }
-        if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {
-            log::debug!("Inventory disconnect: {error}");
+    for mut card in cards {
+        if let Some(session) = card.identify() {
+            keys.push(session.identity.clone());
         }
     }
     Ok(keys)
-}
-
-/// Caller owns the session guard until all PIN/MSE commands have finished.
-pub(crate) fn open_ctap_card(
-    firmware: &FirmwareType,
-    expected: Option<&KeyIdentity>,
-) -> Result<Option<(pcsc::Card, KeyIdentity)>, PFError> {
-    let ctx = Context::establish(Scope::User)?;
-    for reader in ordered_readers(&ctx)? {
-        let Ok(mut card) = ctx.connect(&reader, ShareMode::Shared, Protocols::ANY) else {
-            continue;
-        };
-        let identity = match card.transaction() {
-            Ok(transaction) => probe_device_identity(&transaction),
-            Err(error) => Err(error.to_string()),
-        };
-        if let Ok(Some(identity)) = identity
-            && &identity.firmware_type == firmware
-            && expected.is_none_or(|key| key == &identity)
-        {
-            // Older RS-Key firmware exposes Management but has no CCID FIDO AID.
-            let available = {
-                let transaction = card.transaction()?;
-                super::ctap_ccid::select_fido(&transaction, firmware)?
-            };
-            if available {
-                return Ok(Some((card, identity)));
-            }
-        }
-        if let Err((_, error)) = card.disconnect(pcsc::Disposition::LeaveCard) {
-            log::debug!("Discovery disconnect: {error}");
-        }
-    }
-    Ok(None)
 }
 
 // Opening a session changes INUSE/EXCLUSIVE and the PC/SC event counter.
@@ -383,6 +413,125 @@ pub(crate) fn fingerprint() -> Option<String> {
 mod tests {
     use super::{FirmwareType, KeyIdentity, card_fingerprint};
     use pcsc::State;
+
+    #[test]
+    fn restore_only_on_openpgp_capable_firmware() {
+        for firmware in [
+            FirmwareType::Unknown,
+            FirmwareType::PicoFido,
+            FirmwareType::PicoHsm,
+        ] {
+            assert!(super::restore_applet(&firmware, false, |_| unreachable!()));
+        }
+        for firmware in [FirmwareType::RSKey, FirmwareType::PicoOpenPgp] {
+            let mut selected = Vec::new();
+            assert!(super::restore_applet(&firmware, true, |aid| {
+                selected.push(aid.to_vec());
+                true
+            }));
+            assert_eq!(selected, [super::RESCUE_AID, super::OPENPGP_AID]);
+        }
+    }
+
+    #[test]
+    fn only_failed_authorization_cleanup_requires_reset() {
+        assert!(!super::restore_applet(&FirmwareType::RSKey, true, |aid| {
+            assert_eq!(aid, super::RESCUE_AID);
+            false
+        }));
+        assert!(super::restore_applet(&FirmwareType::RSKey, true, |aid| aid == super::RESCUE_AID));
+        assert!(super::restore_applet(&FirmwareType::RSKey, false, |aid| {
+            assert_eq!(aid, super::OPENPGP_AID);
+            false
+        }));
+    }
+
+    #[test]
+    #[ignore = "set PICOFORGE_TEST_READER to the only reader on an isolated PC/SC service (fresh RS-Key emulator with default PW3)"]
+    fn shared_openpgp_connection_survives_picoforge() {
+        use crate::error::PFError;
+        use crate::hal::{
+            apdu::Apdu,
+            applets::{openpgp, piv},
+            io, rescue,
+            transport::{
+                ctap::{CtapIo, CtapTransport},
+                ctap_ccid,
+                fido::CTAPHID_CBOR,
+            },
+        };
+        use pcsc::{Context, Disposition, Protocols, Scope, ShareMode};
+        use std::time::{Duration, Instant};
+
+        let expected = std::env::var("PICOFORGE_TEST_READER")
+            .expect("set PICOFORGE_TEST_READER to the isolated emulator's reader name");
+        let ctx = Context::establish(Scope::User).unwrap();
+        let readers = ctx.list_readers_owned().unwrap();
+        assert_eq!(readers.len(), 1, "isolate the emulator before testing");
+        assert_eq!(readers[0].to_bytes(), expected.as_bytes());
+        assert!(expected.to_ascii_lowercase().contains("emu"));
+        let other = ctx
+            .connect(&readers[0], ShareMode::Shared, Protocols::ANY)
+            .unwrap();
+        let read = || {
+            ctap_ccid::response_with(
+                Apdu::read(0, 0xca, 0, 0x6e, &[]),
+                Instant::now() + Duration::from_secs(2),
+                |command| ctap_ccid::transmit(&other, command),
+            )
+            .unwrap()
+        };
+        assert!(
+            super::select_aid(&other, openpgp::OPENPGP_AID)
+                .unwrap()
+                .ends_with(&[0x90, 0])
+        );
+        let initial = read();
+        assert!(
+            initial.len() > 256,
+            "expected chained OpenPGP application data"
+        );
+        rescue::read_management_config().unwrap();
+        assert_eq!(read(), initial);
+        rescue::read_device_details().unwrap();
+        assert_eq!(read(), initial);
+        let keys = super::discover_keys().unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(read(), initial);
+        io::piv_read_info().unwrap();
+        assert_eq!(read(), initial);
+        io::oath_initial_accounts().unwrap();
+        assert_eq!(read(), initial);
+        io::otp_read_info().unwrap();
+        assert_eq!(read(), initial);
+        io::openpgp_read_info().unwrap();
+        assert_eq!(read(), initial);
+        let result = piv::with(|_| Err::<(), _>(PFError::Cancelled));
+        assert!(matches!(result, Err(PFError::Cancelled)));
+        assert_eq!(read(), initial);
+        let status = Apdu::write(0, 0x20, 0, openpgp::PW3, &[]);
+        let result = openpgp::with(|session| {
+            openpgp::verify_pin(session, openpgp::PW3, openpgp::DEFAULT_PW3)?;
+            assert!(session.transceive(&status)?.1.is_ok());
+            Err::<(), _>(PFError::Cancelled)
+        });
+        assert!(matches!(result, Err(PFError::Cancelled)));
+        assert_eq!(
+            ctap_ccid::transmit(&other, &status.encode()).unwrap(),
+            [0x63, 0xc3]
+        );
+        assert_eq!(read(), initial);
+        CtapTransport::with(|transport| {
+            assert!(matches!(transport, CtapTransport::Ccid { .. }));
+            transport.send_cbor(CTAPHID_CBOR, &[4]).unwrap();
+        })
+        .unwrap();
+        assert_eq!(read(), initial);
+        other
+            .disconnect(Disposition::LeaveCard)
+            .map_err(|(_, e)| e)
+            .unwrap();
+    }
 
     fn rescue(header: [u8; 4]) -> Vec<u8> {
         [header.as_slice(), &[0x81, 2, 3, 4, 5, 6, 7, 8], &[0x90, 0]].concat()

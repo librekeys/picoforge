@@ -7,7 +7,7 @@
   <name>PicoForge</name>
   <summary>Security keys configuration tool</summary>
   <description>
-    <p>A desktop utility for configuring and managing hardware security keys running RS-Key or pico-fido firmware.</p>
+    <p>A desktop utility for configuring and managing hardware security keys running RS-Key firmware.</p>
   </description>
 
   <developer id="in.suyogtandel">

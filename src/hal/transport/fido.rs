@@ -98,11 +98,6 @@ fn hid_error(error: hidapi::HidError, context: &str) -> PFError {
 }
 
 impl HidTransport {
-    /// Open the active FIDO HID device and negotiate a Channel ID.
-    pub fn open() -> Result<Self, PFError> {
-        Self::open_for_key(super::pcsc::active_device().as_ref()).map(|(hid, _)| hid)
-    }
-
     pub(super) fn open_for_key(
         expected: Option<&KeyIdentity>,
     ) -> Result<(Self, FirmwareType), PFError> {

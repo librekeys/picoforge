@@ -12,7 +12,8 @@ use crate::{
     error::PFError,
     hal::{
         applets::oath, applets::openpgp, applets::otp, applets::piv, fido, rescue,
-        transport::DeviceHandle, transport::ccid::CcidSession, types::*,
+        rescue::ops::RescueOperations, transport::ccid::CcidSession,
+        transport::pcsc::PcscTransport, types::*,
     },
 };
 
@@ -37,23 +38,19 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
 
     // PC/SC readers are accepted only after the Rescue AID returns the
     // firmware's expected product identity block; reader names only prioritize.
-    match DeviceHandle::try_rescue() {
-        Ok(Some((handle, _identity))) => {
-            rescue_fw_type = Some(handle.firmware_type());
-            drop(handle);
-            match rescue::read_device_details() {
-                Ok(status) => {
-                    log::info!("Rescue device details read successfully");
-                    set_active_device(Some(status.identity()));
-                    if !status.firmware_type.supports_fido() {
-                        return Ok(status);
-                    }
-                    rescue_status = Some(status);
-                }
-                Err(e) => log::warn!("Rescue read_device_details failed: {}", e),
+    match PcscTransport::with(rescue::constants::RESCUE_AID, |card| {
+        rescue_fw_type = Some(card.firmware_type.clone());
+        card.read_device_details()
+    }) {
+        Ok(status) => {
+            log::info!("Rescue device details read successfully");
+            set_active_device(Some(status.identity()));
+            if !status.firmware_type.supports_fido() {
+                return Ok(status);
             }
+            rescue_status = Some(status);
         }
-        Ok(None) => log::info!("No Rescue PC/SC device found"),
+        Err(PFError::NoDevice) => log::info!("No Rescue PC/SC device found"),
         Err(e) => log::warn!("Rescue PC/SC discovery error: {}", e),
     }
 
@@ -569,33 +566,38 @@ pub fn offboard(serial: String) -> Result<crate::hal::offboard::OffboardReport, 
 // the same freshly-opened session.
 
 /// Open the OATH applet and unlock it with `password` when a code is set.
-fn oath_unlock(password: Option<&str>) -> Result<CcidSession, PFError> {
-    let (session, info) = oath::open()?;
-    if info.password_set() {
-        let pw = password.ok_or_else(|| {
-            PFError::Device("This device's OATH accounts are password-protected.".into())
-        })?;
-        let key = oath::derive_access_key(pw, &info.device_id);
-        let challenge = info.challenge.clone().unwrap_or_default();
-        oath::validate(&session, &key, &challenge)?;
-    }
-    Ok(session)
+fn with_oath<T>(
+    password: Option<&str>,
+    run: impl FnOnce(&CcidSession) -> Result<T, PFError>,
+) -> Result<T, PFError> {
+    oath::with(|session, info| {
+        if info.password_set() {
+            let pw = password.ok_or_else(|| {
+                PFError::Device("This device's OATH accounts are password-protected.".into())
+            })?;
+            let key = oath::derive_access_key(pw, &info.device_id);
+            let challenge = info.challenge.unwrap_or_default();
+            oath::validate(session, &key, &challenge)?;
+        }
+        run(session)
+    })
 }
 
 /// Probe and read an unprotected applet in one SELECT session.
 /// None means a password is required before any accounts can be read.
 pub fn oath_initial_accounts() -> Result<Option<Vec<oath::Account>>, PFError> {
-    let (session, info) = oath::open()?;
-    if info.password_set() {
-        Ok(None)
-    } else {
-        oath::calculate_all(&session).map(Some)
-    }
+    oath::with(|session, info| {
+        if info.password_set() {
+            Ok(None)
+        } else {
+            oath::calculate_all(session).map(Some)
+        }
+    })
 }
 
 /// List every account with its current code (one CALCULATE ALL round-trip).
 pub fn oath_list_accounts(password: Option<String>) -> Result<Vec<oath::Account>, PFError> {
-    oath::calculate_all(&oath_unlock(password.as_deref())?)
+    with_oath(password.as_deref(), oath::calculate_all)
 }
 
 /// Compute a single account's code (for HOTP or non-30 s / touch credentials).
@@ -604,17 +606,17 @@ pub fn oath_calculate(
     id: String,
     period: u32,
 ) -> Result<String, PFError> {
-    oath::calculate(&oath_unlock(password.as_deref())?, &id, period)
+    with_oath(password.as_deref(), |s| oath::calculate(s, &id, period))
 }
 
 /// Add or overwrite a credential.
 pub fn oath_add(password: Option<String>, cred: oath::NewCredential) -> Result<(), PFError> {
-    oath::put(&oath_unlock(password.as_deref())?, &cred)
+    with_oath(password.as_deref(), |s| oath::put(s, &cred))
 }
 
 /// Delete a credential by id.
 pub fn oath_delete(password: Option<String>, id: String) -> Result<(), PFError> {
-    oath::delete(&oath_unlock(password.as_deref())?, &id)
+    with_oath(password.as_deref(), |s| oath::delete(s, &id))
 }
 
 /// Rename a credential (change its issuer/account; YubiKey 5.3+ / RS-Key).
@@ -623,7 +625,7 @@ pub fn oath_rename(
     old_id: String,
     new_id: String,
 ) -> Result<(), PFError> {
-    oath::rename(&oath_unlock(password.as_deref())?, &old_id, &new_id)
+    with_oath(password.as_deref(), |s| oath::rename(s, &old_id, &new_id))
 }
 
 /// Set, change, or clear the applet access code. `new_password = None` clears it.
@@ -631,28 +633,26 @@ pub fn oath_set_password(
     current: Option<String>,
     new_password: Option<String>,
 ) -> Result<(), PFError> {
-    let session = oath_unlock(current.as_deref())?;
-    match new_password {
+    with_oath(current.as_deref(), |session| match new_password {
         Some(pw) if !pw.is_empty() => {
             let info = oath::parse_select(&session.select_resp);
             let key = oath::derive_access_key(&pw, &info.device_id);
-            oath::set_code(&session, &key)
+            oath::set_code(session, &key)
         }
-        _ => oath::clear_code(&session),
-    }
+        _ => oath::clear_code(session),
+    })
 }
 
 /// Factory-reset the OATH applet (wipes all accounts and the access code).
 pub fn oath_reset() -> Result<(), PFError> {
-    let (session, _) = oath::open()?;
-    oath::reset(&session)
+    oath::with(|session, _| oath::reset(session))
 }
 
 // ── OTP (Slots) ─────────────────────────────────────────────────────────────
 
 /// Read per-slot status (all four slots).
 pub fn otp_read_info() -> Result<[otp::SlotInfo; 4], PFError> {
-    otp::read_info(&otp::open()?)
+    otp::with(otp::read_info)
 }
 
 /// Program a slot for HMAC-SHA1 challenge-response.
@@ -663,12 +663,14 @@ pub fn otp_program_chalresp(
     new_acc: [u8; 6],
     current_acc: [u8; 6],
 ) -> Result<(), PFError> {
-    otp::configure(
-        &otp::open()?,
-        slot,
-        &otp::build_chalresp(&secret, touch, &new_acc),
-        &current_acc,
-    )
+    otp::with(|s| {
+        otp::configure(
+            s,
+            slot,
+            &otp::build_chalresp(&secret, touch, &new_acc),
+            &current_acc,
+        )
+    })
 }
 
 /// Program a slot for OATH-HOTP.
@@ -680,12 +682,14 @@ pub fn otp_program_hotp(
     new_acc: [u8; 6],
     current_acc: [u8; 6],
 ) -> Result<(), PFError> {
-    otp::configure(
-        &otp::open()?,
-        slot,
-        &otp::build_hotp(&secret, digits8, append_cr, &new_acc),
-        &current_acc,
-    )
+    otp::with(|s| {
+        otp::configure(
+            s,
+            slot,
+            &otp::build_hotp(&secret, digits8, append_cr, &new_acc),
+            &current_acc,
+        )
+    })
 }
 
 /// Program a slot for a static password (ASCII typed as HID scancodes).
@@ -696,12 +700,14 @@ pub fn otp_program_static(
     new_acc: [u8; 6],
     current_acc: [u8; 6],
 ) -> Result<(), PFError> {
-    otp::configure(
-        &otp::open()?,
-        slot,
-        &otp::build_static(&scancodes, append_cr, &new_acc),
-        &current_acc,
-    )
+    otp::with(|s| {
+        otp::configure(
+            s,
+            slot,
+            &otp::build_static(&scancodes, append_cr, &new_acc),
+            &current_acc,
+        )
+    })
 }
 
 /// Program a slot for Yubico OTP (public id ‖ private id ‖ AES key).
@@ -715,27 +721,29 @@ pub fn otp_program_yubico(
     new_acc: [u8; 6],
     current_acc: [u8; 6],
 ) -> Result<(), PFError> {
-    otp::configure(
-        &otp::open()?,
-        slot,
-        &otp::build_yubico_otp(&public_id, &private_id, &key, append_cr, &new_acc),
-        &current_acc,
-    )
+    otp::with(|s| {
+        otp::configure(
+            s,
+            slot,
+            &otp::build_yubico_otp(&public_id, &private_id, &key, append_cr, &new_acc),
+            &current_acc,
+        )
+    })
 }
 
 /// Delete a slot, presenting `current_acc` (all-zero for an unprotected slot).
 pub fn otp_delete(slot: u8, current_acc: [u8; 6]) -> Result<(), PFError> {
-    otp::delete_slot(&otp::open()?, slot, &current_acc)
+    otp::with(|s| otp::delete_slot(s, slot, &current_acc))
 }
 
 /// Swap slots 1 and 2, presenting `current_acc` (all-zero for unprotected slots).
 pub fn otp_swap(current_acc: [u8; 6]) -> Result<(), PFError> {
-    otp::swap(&otp::open()?, &current_acc)
+    otp::with(|s| otp::swap(s, &current_acc))
 }
 
 /// Run an HMAC-SHA1 challenge-response against a slot (returns the 20-byte MAC).
 pub fn otp_calculate(slot: u8, challenge: Vec<u8>) -> Result<Vec<u8>, PFError> {
-    otp::calculate_hmac(&otp::open()?, slot, &challenge)
+    otp::with(|s| otp::calculate_hmac(s, slot, &challenge))
 }
 
 // ── PIV ─────────────────────────────────────────────────────────────────────
@@ -750,34 +758,38 @@ pub enum MgmAuth {
 }
 
 /// Open the PIV applet and authenticate the management key on that session.
-fn piv_authed(auth: MgmAuth) -> Result<CcidSession, PFError> {
-    let s = piv::open()?;
-    match auth {
-        MgmAuth::Key { key, algo } => piv::authenticate_mgm(&s, &key, algo)?,
-        MgmAuth::Pin(pin) => {
-            // --protect: fetch the random key by PIN, then authenticate — one
-            // session, so the SELECT that would reset auth never intervenes.
-            let key = piv::read_protected_mgm(&s, &pin)?;
-            piv::authenticate_mgm(&s, &key, piv::mgm_algo_for_len(key.len()))?;
+fn with_piv_auth<T>(
+    auth: MgmAuth,
+    run: impl FnOnce(&CcidSession) -> Result<T, PFError>,
+) -> Result<T, PFError> {
+    piv::with(|s| {
+        match auth {
+            MgmAuth::Key { key, algo } => piv::authenticate_mgm(s, &key, algo)?,
+            MgmAuth::Pin(pin) => {
+                // --protect: fetch the random key by PIN, then authenticate — one
+                // session, so the SELECT that would reset auth never intervenes.
+                let key = piv::read_protected_mgm(s, &pin)?;
+                piv::authenticate_mgm(s, &key, piv::mgm_algo_for_len(key.len()))?;
+            }
         }
-    }
-    Ok(s)
+        run(s)
+    })
 }
 
 pub fn piv_read_info() -> Result<piv::PivInfo, PFError> {
-    piv::read_info(&piv::open()?)
+    piv::with(piv::read_info)
 }
 
 pub fn piv_change_pin(old: String, new: String) -> Result<(), PFError> {
-    piv::change_ref(&piv::open()?, piv::REF_PIN, &old, &new)
+    piv::with(|s| piv::change_ref(s, piv::REF_PIN, &old, &new))
 }
 
 pub fn piv_change_puk(old: String, new: String) -> Result<(), PFError> {
-    piv::change_ref(&piv::open()?, piv::REF_PUK, &old, &new)
+    piv::with(|s| piv::change_ref(s, piv::REF_PUK, &old, &new))
 }
 
 pub fn piv_unblock_pin(puk: String, new_pin: String) -> Result<(), PFError> {
-    piv::unblock_pin(&piv::open()?, &puk, &new_pin)
+    piv::with(|s| piv::unblock_pin(s, &puk, &new_pin))
 }
 
 pub fn piv_generate(
@@ -787,22 +799,21 @@ pub fn piv_generate(
     touch_policy: u8,
     auth: MgmAuth,
 ) -> Result<Vec<u8>, PFError> {
-    let s = piv_authed(auth)?;
-    piv::generate(&s, slot, algo, pin_policy, touch_policy)
+    with_piv_auth(auth, |s| {
+        piv::generate(s, slot, algo, pin_policy, touch_policy)
+    })
 }
 
 pub fn piv_export_cert(slot: u8) -> Result<Vec<u8>, PFError> {
-    piv::export_cert(&piv::open()?, slot)
+    piv::with(|s| piv::export_cert(s, slot))
 }
 
 pub fn piv_import_cert(slot: u8, der: Vec<u8>, auth: MgmAuth) -> Result<(), PFError> {
-    let s = piv_authed(auth)?;
-    piv::import_cert(&s, slot, &der)
+    with_piv_auth(auth, |s| piv::import_cert(s, slot, &der))
 }
 
 pub fn piv_delete_cert(slot: u8, auth: MgmAuth) -> Result<(), PFError> {
-    let s = piv_authed(auth)?;
-    piv::delete_cert(&s, slot)
+    with_piv_auth(auth, |s| piv::delete_cert(s, slot))
 }
 
 pub fn piv_set_mgm(
@@ -811,8 +822,7 @@ pub fn piv_set_mgm(
     new_key: Vec<u8>,
     touch: bool,
 ) -> Result<(), PFError> {
-    let s = piv_authed(current)?;
-    piv::set_mgm(&s, new_algo, &new_key, touch)
+    with_piv_auth(current, |s| piv::set_mgm(s, new_algo, &new_key, touch))
 }
 
 pub fn piv_set_retries(
@@ -821,74 +831,76 @@ pub fn piv_set_retries(
     pin_tries: u8,
     puk_tries: u8,
 ) -> Result<(), PFError> {
-    let s = piv_authed(auth)?;
-    piv::verify_pin(&s, &pin)?;
-    piv::set_retries(&s, pin_tries, puk_tries)
+    with_piv_auth(auth, |s| {
+        piv::verify_pin(s, &pin)?;
+        piv::set_retries(s, pin_tries, puk_tries)
+    })
 }
 
 pub fn piv_reset() -> Result<(), PFError> {
-    piv::reset(&piv::open()?)
+    piv::with(piv::reset)
 }
 
 /// Attestation certificate DER for a generated key.
 pub fn piv_attest(slot: u8) -> Result<Vec<u8>, PFError> {
-    piv::attest(&piv::open()?, slot)
+    piv::with(|s| piv::attest(s, slot))
 }
 
 pub fn piv_move_key(src: u8, dst: u8, auth: MgmAuth) -> Result<(), PFError> {
-    let s = piv_authed(auth)?;
-    piv::move_key(&s, src, dst)
+    with_piv_auth(auth, |s| piv::move_key(s, src, dst))
 }
 
 pub fn piv_delete_key(slot: u8, auth: MgmAuth) -> Result<(), PFError> {
-    let s = piv_authed(auth)?;
-    piv::delete_key(&s, slot)
+    with_piv_auth(auth, |s| piv::delete_key(s, slot))
 }
 
 /// Import a private key from PEM/DER (PKCS8 / PKCS1 / SEC1).
 pub fn piv_import_key(slot: u8, key_file: Vec<u8>, auth: MgmAuth) -> Result<(), PFError> {
     let (algo, material) = piv::parse_private_key(&key_file).map_err(PFError::Device)?;
-    let s = piv_authed(auth)?;
-    piv::import_key(&s, slot, algo, &material)
+    with_piv_auth(auth, |s| piv::import_key(s, slot, algo, &material))
 }
 
 // ── OpenPGP ───────────────────────────────────────────────────────────────────
 //
 // Admin-gated writes (cardholder, touch, reset code, generate) run VERIFY PW3
-// and the op on the SAME session — SELECT clears the verification latch.
+// and the operation in one transaction. Switching applets clears verification.
 
 /// Open the OpenPGP applet and verify the admin PIN (PW3) on that session.
-fn openpgp_admin(admin: &str) -> Result<CcidSession, PFError> {
-    let s = openpgp::open()?;
-    openpgp::verify_pin(&s, openpgp::PW3, admin)?;
-    Ok(s)
+fn with_openpgp_admin<T>(
+    admin: &str,
+    run: impl FnOnce(&CcidSession) -> Result<T, PFError>,
+) -> Result<T, PFError> {
+    openpgp::with(|s| {
+        openpgp::verify_pin(s, openpgp::PW3, admin)?;
+        run(s)
+    })
 }
 
 pub fn openpgp_read_info() -> Result<openpgp::PgpInfo, PFError> {
-    openpgp::read_info(&openpgp::open()?)
+    openpgp::with(openpgp::read_info)
 }
 
 pub fn openpgp_change_user_pin(old: String, new: String) -> Result<(), PFError> {
-    openpgp::change_pin(&openpgp::open()?, openpgp::PW1, &old, &new)
+    openpgp::with(|s| openpgp::change_pin(s, openpgp::PW1, &old, &new))
 }
 
 pub fn openpgp_change_admin_pin(old: String, new: String) -> Result<(), PFError> {
-    openpgp::change_pin(&openpgp::open()?, openpgp::PW3, &old, &new)
+    openpgp::with(|s| openpgp::change_pin(s, openpgp::PW3, &old, &new))
 }
 
 /// Unblock the user PIN with the resetting code.
 pub fn openpgp_unblock_with_code(rc: String, new_pin: String) -> Result<(), PFError> {
-    openpgp::unblock_with_rc(&openpgp::open()?, &rc, &new_pin)
+    openpgp::with(|s| openpgp::unblock_with_rc(s, &rc, &new_pin))
 }
 
 /// Unblock the user PIN with the admin PIN.
 pub fn openpgp_unblock_with_admin(admin: String, new_pin: String) -> Result<(), PFError> {
-    openpgp::unblock_with_admin(&openpgp_admin(&admin)?, &new_pin)
+    with_openpgp_admin(&admin, |s| openpgp::unblock_with_admin(s, &new_pin))
 }
 
 /// Set (or clear, if `new_rc` is empty) the resetting code.
 pub fn openpgp_set_reset_code(admin: String, new_rc: String) -> Result<(), PFError> {
-    openpgp::set_reset_code(&openpgp_admin(&admin)?, &new_rc)
+    with_openpgp_admin(&admin, |s| openpgp::set_reset_code(s, &new_rc))
 }
 
 pub fn openpgp_set_cardholder(
@@ -899,11 +911,13 @@ pub fn openpgp_set_cardholder(
     lang: String,
     sex: u8,
 ) -> Result<(), PFError> {
-    openpgp::set_cardholder(&openpgp_admin(&admin)?, &name, &login, &url, &lang, sex)
+    with_openpgp_admin(&admin, |s| {
+        openpgp::set_cardholder(s, &name, &login, &url, &lang, sex)
+    })
 }
 
 pub fn openpgp_set_touch(admin: String, slot: openpgp::PgpSlot, on: bool) -> Result<(), PFError> {
-    openpgp::set_touch(&openpgp_admin(&admin)?, slot, on)
+    with_openpgp_admin(&admin, |s| openpgp::set_touch(s, slot, on))
 }
 
 /// Generate a key in a slot with the given algorithm choice (see `GENERATE_ALGOS`).
@@ -914,10 +928,9 @@ pub fn openpgp_generate(admin: String, slot: openpgp::PgpSlot, choice: u8) -> Re
             slot.label()
         ))
     })?;
-    let s = openpgp_admin(&admin)?;
-    openpgp::generate(&s, slot, &attr).map(|_| ())
+    with_openpgp_admin(&admin, |s| openpgp::generate(s, slot, &attr).map(|_| ()))
 }
 
 pub fn openpgp_reset() -> Result<(), PFError> {
-    openpgp::reset(&openpgp::open()?)
+    openpgp::with(openpgp::reset)
 }
