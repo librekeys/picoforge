@@ -9,9 +9,13 @@
 
 use std::time::{Duration, Instant};
 
+use super::ctap::{self, Progress};
 use crate::error::PFError;
 use crate::hal::apdu::{Apdu, CLA_CHAIN, CLA_ISO, INS_GET_RESPONSE, INS_SELECT, StatusWord};
 use crate::hal::types::FirmwareType;
+
+#[cfg(test)]
+mod emu_tests;
 
 // Windows reserves the FIDO AID and its longer prefixes for WebAuthn.
 // This prefix selects the same applet unambiguously on an identified RS-Key.
@@ -82,7 +86,14 @@ pub(super) fn transmit(card: &pcsc::Card, command: &[u8]) -> Result<Vec<u8>, PFE
     let mut response = [0; RX_BUFFER];
     card.transmit(command, &mut response)
         .map(<[u8]>::to_vec)
-        .map_err(PFError::Pcsc)
+        .map_err(|error| match error {
+            pcsc::Error::Timeout => PFError::DeviceTimeout,
+            pcsc::Error::Cancelled
+            | pcsc::Error::CancelledByUser
+            | pcsc::Error::SystemCancelled => PFError::Cancelled,
+            pcsc::Error::NoSmartcard | pcsc::Error::RemovedCard => PFError::NoDevice,
+            other => PFError::Pcsc(other),
+        })
 }
 
 pub(super) fn exchange_with(
@@ -97,14 +108,25 @@ pub(super) fn exchange_with(
         )));
     }
     let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(1) as u64);
+    let interactive = timeout_ms == ctap::INTERACTIVE_TIMEOUT_MS;
     let mut chunks = payload.chunks(CHAIN_CHUNK).peekable();
     while let Some(chunk) = chunks.next() {
+        if Instant::now() >= deadline {
+            return Err(PFError::DeviceTimeout);
+        }
         if chunks.peek().is_none() {
-            return response_with(
+            if interactive {
+                ctap::report(Progress::CheckDevice);
+            }
+            let result = response_with(
                 Apdu::read(CLA_CTAP, INS_CTAP_MSG, 0, 0, chunk),
                 deadline,
                 transmit,
             );
+            if interactive {
+                ctap::report(Progress::Processing);
+            }
+            return result;
         }
         let command = Apdu::write(CLA_CTAP | CLA_CHAIN, INS_CTAP_MSG, 0, 0, chunk);
         let (body, status) = split_response(transmit(&command.encode())?)?;
@@ -129,7 +151,7 @@ pub(super) fn response_with(
     let mut corrected_le = false;
     for _ in 0..=MAX_MESSAGE {
         if Instant::now() >= deadline {
-            return Err(PFError::Device("CTAP over CCID timed out".into()));
+            return Err(PFError::DeviceTimeout);
         }
         let (body, status) = split_response(transmit(&command.encode())?)?;
         if let Some(le) = status.wrong_le() {

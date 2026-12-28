@@ -125,7 +125,7 @@ impl PasskeysViewModel {
                     tr!("passkeys.enable_enterprise_attestation_detail"),
                 )
                 .checked(enterprise_attestation_set)
-                .disabled(enterprise_attestation_set)
+                .disabled(enterprise_attestation_set || self.loading)
                 .on_click(enable_ea_listener),
             );
 
@@ -175,6 +175,7 @@ impl PasskeysViewModel {
                                         },
                                     )
                                     .when(is_loading, busy_button)
+                                    .disabled(self.loading)
                                     .on_click(request_listener),
                                 ),
                         ),
@@ -227,6 +228,7 @@ impl PasskeysViewModel {
             tr!("passkeys.upload_certificate"),
             tr!("passkeys.upload_the_signed_certificate_to_the"),
             labeled_button("upload-cert-btn", tr!("passkeys.upload_certificate"))
+                .disabled(self.loading)
                 .danger()
                 .on_click(upload_listener),
             theme,
@@ -304,6 +306,7 @@ impl PasskeysViewModel {
                 rust_i18n::t!("pin.setup").into_owned()
             },
         )
+        .disabled(self.loading)
         .on_click(cx.listener(move |this, _, window, cx| {
             if pin_set {
                 this.open_change_pin_dialog(window, cx);
@@ -313,7 +316,7 @@ impl PasskeysViewModel {
         }));
         let minimum = labeled_button("update-min-len-btn", tr!("passkeys.update_minimum_length"))
             .danger()
-            .disabled(!pin_set)
+            .disabled(!pin_set || self.loading)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_min_pin_length_dialog(window, cx);
             }));
@@ -394,6 +397,7 @@ impl PasskeysViewModel {
                     )
                     .child(
                         labeled_button("unlock-storage", tr!("passkeys.unlock_storage"))
+                            .disabled(self.loading)
                             .on_click(listener)
                             .primary(),
                     ),
@@ -462,6 +466,9 @@ impl PasskeysViewModel {
                                     .on_click(lock_listener),
                             ),
                     )
+                    .when_some(self.refresh_message, |column, message| {
+                        column.child(div().text_sm().child(message))
+                    })
                     .child(if self.credentials.is_empty() {
                         self.render_empty_credentials_with_theme(theme)
                             .into_any_element()
@@ -619,6 +626,7 @@ impl PasskeysViewModel {
                                 )
                                 .danger()
                                 .small()
+                                .disabled(self.loading)
                                 .on_click(delete_listener),
                             ),
                     ),

@@ -504,26 +504,35 @@ impl DeviceRepo {
         io::get_fido_info()
     }
 
-    pub fn get_credentials_blocking(pin: String) -> Result<Vec<types::StoredCredential>, String> {
-        io::get_credentials(pin)
+    pub(crate) fn get_credentials_blocking(
+        key: Option<KeyIdentity>,
+        pin: &str,
+    ) -> Result<Vec<types::StoredCredential>, PFError> {
+        io::get_credentials(key, pin)
     }
 
-    pub fn delete_credential_blocking(
-        pin: String,
+    pub(crate) fn delete_credential_blocking(
+        key: Option<KeyIdentity>,
+        pin: &str,
         credential_id: String,
-    ) -> Result<String, String> {
-        io::delete_credential(pin, credential_id)
+    ) -> Result<(), PFError> {
+        io::delete_credential(key, pin, credential_id)
     }
 
-    pub fn change_fido_pin_blocking(
-        current: Option<String>,
-        new: String,
-    ) -> Result<String, String> {
-        io::change_fido_pin(current, new)
+    pub(crate) fn change_fido_pin_blocking(
+        key: Option<KeyIdentity>,
+        current: Option<&str>,
+        new: &str,
+    ) -> Result<(), PFError> {
+        io::change_fido_pin(key, current, new)
     }
 
-    pub fn set_min_pin_length_blocking(pin: String, min_len: u8) -> Result<String, String> {
-        io::set_min_pin_length(pin, min_len)
+    pub(crate) fn set_min_pin_length_blocking(
+        key: Option<KeyIdentity>,
+        pin: &str,
+        min_len: u8,
+    ) -> Result<(), PFError> {
+        io::set_min_pin_length(key, pin, min_len)
     }
 
     pub fn get_enterprise_attestation_csr_blocking() -> Result<String, String> {
@@ -541,8 +550,8 @@ impl DeviceRepo {
         io::enable_enterprise_attestation(pin)
     }
 
-    pub fn reset_device_blocking() -> Result<String, String> {
-        io::reset_device()
+    pub(crate) fn reset_device_blocking(key: Option<KeyIdentity>) -> Result<(), PFError> {
+        io::reset_device(key)
     }
 
     // ── Audit journal blocking wrappers ───────────────────────────────────
@@ -684,6 +693,9 @@ impl DeviceRepo {
             .status
             .as_ref()
             .is_none_or(|s| s.identity() != state.status.identity());
+        if self.selected_key.is_none() && state.status.firmware_type.supports_fido() {
+            self.selected_key = Some(state.status.identity());
+        }
         self.status = Some(state.status);
         self.led_status = state.led_status;
         self.management_apps = state.management_apps;

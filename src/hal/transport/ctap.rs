@@ -22,6 +22,64 @@ use crate::hal::{
 };
 
 const DEFAULT_TIMEOUT_MS: i32 = 5000;
+pub(crate) const INTERACTIVE_TIMEOUT_MS: i32 = 65_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Progress {
+    Processing,
+    CheckDevice,
+    TouchRequired,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Cancel(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Cancel {
+    pub(crate) fn request(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(crate) fn requested(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+struct Observer {
+    sender: async_channel::Sender<Progress>,
+    cancel: Cancel,
+}
+
+thread_local! {
+    static PROGRESS: std::cell::RefCell<Option<Observer>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Scope notifications to one synchronous HAL call, even when the pool reuses its thread.
+pub(crate) fn with_progress<T>(
+    sender: async_channel::Sender<Progress>,
+    cancel: Cancel,
+    run: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<Observer>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PROGRESS.replace(self.0.take());
+        }
+    }
+    let _restore = Restore(PROGRESS.replace(Some(Observer { sender, cancel })));
+    run()
+}
+
+pub(super) fn report(progress: Progress) {
+    PROGRESS.with_borrow(|observer| {
+        if let Some(observer) = observer {
+            let _ = observer.sender.try_send(progress);
+        }
+    });
+}
+
+pub(super) fn cancelled() -> bool {
+    PROGRESS.with_borrow(|observer| observer.as_ref().is_some_and(|o| o.cancel.requested()))
+}
 
 /// A CTAP exchange, independent of the USB transport's framing.
 pub(crate) trait CtapIo {
@@ -46,20 +104,24 @@ pub(crate) trait CtapIo {
         payload: &[u8],
         timeout_ms: i32,
     ) -> Result<Vec<u8>, PFError> {
+        if cancelled() {
+            return Err(PFError::Cancelled);
+        }
         let raw = self.send_raw_with_timeout(command, payload, timeout_ms)?;
         let Some((&status, body)) = raw.split_first() else {
             return Err(PFError::Device("Empty CTAP response".into()));
         };
         if status != 0 {
-            return Err(PFError::Device(format!(
-                "FIDO Operation Failed with Status: 0x{status:02X}"
-            )));
+            if status == 0x27 && cancelled() {
+                return Err(PFError::Cancelled);
+            }
+            return Err(PFError::Ctap(status));
         }
         Ok(body.to_vec())
     }
 
     fn reset(&self) -> Result<(), PFError> {
-        self.send_cbor_with_timeout(CTAPHID_CBOR, &[7], 30_000)
+        self.send_cbor_with_timeout(CTAPHID_CBOR, &[7], INTERACTIVE_TIMEOUT_MS)
             .map(|_| ())
     }
 }
@@ -118,7 +180,24 @@ impl CtapTransport<'_> {
     }
 
     fn with_locked<T>(run: impl FnOnce(&CtapTransport<'_>) -> T) -> Result<T, PFError> {
-        let selected = reader::active_device();
+        Self::open(reader::active_device(), run)
+    }
+
+    pub(crate) fn for_key<T>(
+        selected: Option<KeyIdentity>,
+        run: impl FnOnce(&CtapTransport<'_>) -> Result<T, PFError>,
+    ) -> Result<T, PFError> {
+        let _guard = reader::session_guard();
+        if selected.is_none() || selected != reader::active_device() {
+            return Err(PFError::NoDevice);
+        }
+        Self::open(selected, run)?
+    }
+
+    fn open<T>(
+        selected: Option<KeyIdentity>,
+        run: impl FnOnce(&CtapTransport<'_>) -> T,
+    ) -> Result<T, PFError> {
         let mut hid_failure = None;
         let firmware = match selected.as_ref().map(|key| &key.firmware_type) {
             Some(FirmwareType::PicoFido) => {
@@ -242,6 +321,9 @@ impl CtapIo for CtapTransport<'_> {
         payload: &[u8],
         timeout_ms: i32,
     ) -> Result<Vec<u8>, PFError> {
+        if cancelled() {
+            return Err(PFError::Cancelled);
+        }
         let firmware = match self {
             Self::Hid(_, firmware) => firmware,
             Self::Ccid { identity, .. } => &identity.firmware_type,
@@ -330,14 +412,90 @@ mod tests {
     }
 
     #[test]
+    fn an_unidentified_key_cannot_receive_a_pin_or_reset() {
+        let result = CtapTransport::for_key(None, |_| -> Result<(), PFError> { unreachable!() });
+        assert!(matches!(result, Err(PFError::NoDevice)));
+    }
+
+    #[test]
     fn pin_failure_is_reported_once_and_never_replayed() {
         let transport = CcidTranscript {
             commands: RefCell::new(Vec::new()),
             replies: RefCell::new([vec![0x31, 0x90, 0]].into()),
         };
         let error = transport.send_cbor(CTAPHID_CBOR, &[6]).unwrap_err();
-        assert!(error.to_string().contains("0x31"));
+        assert!(matches!(error, PFError::Ctap(0x31)));
         assert_eq!(transport.commands.borrow().len(), 1);
+    }
+
+    #[test]
+    fn empty_storage_is_distinct_from_invalid_or_interrupted_enumeration() {
+        use serde_cbor_2::Value::{Bytes, Integer, Map, Text};
+        let list = |replies: Vec<Vec<u8>>| {
+            let transport = CcidTranscript {
+                commands: RefCell::new(Vec::new()),
+                replies: RefCell::new(replies.into()),
+            };
+            transport.credential_management_enumerate_rps(&[1; 32])
+        };
+        assert!(list(vec![vec![0x2e, 0x90, 0]]).unwrap().is_empty());
+        assert!(list(vec![vec![0, 0xf6, 0x90, 0]]).is_err());
+        let first = |total| {
+            let mut reply = vec![0];
+            reply.extend(
+                serde_cbor_2::to_vec(&Map([
+                    (
+                        Integer(3),
+                        Map([(Text("id".into()), Text("first.example".into()))].into()),
+                    ),
+                    (Integer(4), Bytes(vec![0; 32])),
+                    (Integer(5), Integer(total)),
+                ]
+                .into()))
+                .unwrap(),
+            );
+            reply.extend([0x90, 0]);
+            reply
+        };
+        assert!(list(vec![first(-1)]).is_err());
+        assert!(list(vec![first(2), vec![0, 0xf6, 0x90, 0]]).is_err());
+        for status in [0x2e, 0x38] {
+            assert!(
+                matches!(list(vec![first(2), vec![status, 0x90, 0]]), Err(PFError::Ctap(code)) if code == status)
+            );
+        }
+    }
+
+    #[test]
+    fn cancellation_stops_the_next_command_and_stays_scoped_to_its_request() {
+        let transport = CcidTranscript {
+            commands: RefCell::new(Vec::new()),
+            replies: RefCell::new([vec![0, 0x90, 0]].into()),
+        };
+        let (sender, events) = async_channel::bounded(2);
+        let cancel = Cancel::default();
+        cancel.request();
+        let result = with_progress(sender, cancel, || transport.reset());
+        assert!(matches!(result, Err(PFError::Cancelled)));
+        assert!(transport.commands.borrow().is_empty());
+        transport.send_cbor(CTAPHID_CBOR, &[4]).unwrap();
+        assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn invalid_pin_length_or_padding_is_rejected_before_transmission() {
+        let transport = CcidTranscript {
+            commands: RefCell::new(Vec::new()),
+            replies: RefCell::default(),
+        };
+        for pin in ["🔑🔑", "abcd\0ef", &"é".repeat(32)] {
+            assert!(matches!(transport.set_pin(pin), Err(PFError::Ctap(0x37))));
+            assert!(matches!(
+                transport.change_pin("oldpin", pin),
+                Err(PFError::Ctap(0x37))
+            ));
+        }
+        assert!(transport.commands.borrow().is_empty());
     }
 
     fn rskey() -> KeyIdentity {

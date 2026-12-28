@@ -17,13 +17,16 @@ use crate::ui::models::device::{DeviceEvent, DeviceRepo, StoredCredential};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::*;
+use zeroize::Zeroizing;
 
 /// Credential state, PIN management, and FIDO storage operations.
 pub struct PasskeysViewModel {
     pub(super) device: Entity<DeviceRepo>,
     pub(super) credentials: Vec<StoredCredential>,
     pub(super) unlocked: bool,
-    cached_pin: Option<String>,
+    cached_pin: Option<Zeroizing<String>>,
+    storage_revision: u64,
+    pub(super) refresh_message: Option<&'static str>,
     pub(super) loading: bool,
     pub(super) csr_loading: bool,
     pub(super) csr_pem: Option<String>,
@@ -55,6 +58,8 @@ impl PasskeysViewModel {
             credentials: Vec::new(),
             unlocked: false,
             cached_pin: None,
+            storage_revision: 0,
+            refresh_message: None,
             loading: false,
             csr_loading: false,
             csr_pem: None,
@@ -77,16 +82,35 @@ impl PasskeysViewModel {
 
         log::info!("Unlocking FIDO storage...");
         let weak_self = cx.entity().downgrade();
+        let selected = self.device.read(cx).selected_key.clone();
+        let revision = self.storage_revision;
+        let pin = Zeroizing::new(pin);
 
         self._task = Some(cx.spawn(async move |_, cx| {
             let pin_for_bg = pin.clone();
-            let result =
-                blocking::unblock(move || DeviceRepo::get_credentials_blocking(pin_for_bg)).await;
+            let key = selected.clone();
+            let result = dialog::pin_request(cx, &dialog_handle, move || {
+                DeviceRepo::get_credentials_blocking(key, &pin_for_bg)
+            })
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
+                if this.storage_revision != revision
+                    || this.device.read(cx).selected_key != selected
+                    || this.device.read(cx).status.is_none()
+                {
+                    let _ = dialog_handle
+                        .update(cx, |d, cx| d.set_error(tr!("pin.changed").into(), cx));
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(creds) => {
+                        if dialog_handle.upgrade().is_none() {
+                            cx.notify();
+                            return;
+                        }
                         log::info!("Storage unlocked. {} credentials found.", creds.len());
                         this.unlocked = true;
                         this.cached_pin = Some(pin);
@@ -101,7 +125,7 @@ impl PasskeysViewModel {
                             d.set_error(
                                 rust_i18n::t!(
                                     "passkeys.failed_to_unlock",
-                                    value = crate::language::diagnostic(&e.to_string())
+                                    value = crate::language::device_error(&e)
                                 )
                                 .into_owned(),
                                 cx,
@@ -115,8 +139,10 @@ impl PasskeysViewModel {
     }
 
     pub(super) fn lock_storage(&mut self, cx: &mut Context<Self>) {
+        self.storage_revision += 1;
         self.unlocked = false;
         self.cached_pin = None;
+        self.refresh_message = None;
         self.credentials.clear();
         cx.notify();
     }
@@ -124,7 +150,7 @@ impl PasskeysViewModel {
     pub(super) fn execute_delete(
         &mut self,
         credential_id: String,
-        pin: String,
+        pin: Zeroizing<String>,
         dialog_handle: WeakEntity<ConfirmContent>,
         cx: &mut Context<Self>,
     ) {
@@ -136,52 +162,104 @@ impl PasskeysViewModel {
 
         log::info!("Deleting credential...");
         let weak_self = cx.entity().downgrade();
+        let selected = self.device.read(cx).selected_key.clone();
+        let revision = self.storage_revision;
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = blocking::unblock(move || {
-                DeviceRepo::delete_credential_blocking(pin, credential_id)
-            })
+            let progress = dialog_handle.clone();
+            let id = credential_id.clone();
+            let key = selected.clone();
+            let result = dialog::device_request(
+                cx,
+                move || DeviceRepo::delete_credential_blocking(key, &pin, id),
+                move |msg, _, cx| {
+                    let _ = progress.update(cx, |d, cx| d.set_progress(msg, cx));
+                },
+            )
             .await;
 
-            let _ = weak_self.update(cx, |this, cx| match result {
-                Ok(_) => {
-                    log::info!("Credential deleted successfully.");
-                    let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_success(
-                            tr!("passkeys.credential_deleted_successfully").to_string(),
-                            cx,
-                        );
-                    });
-                    this.sync_fido_state(None, cx);
-                }
-                Err(e) => {
-                    log::error!("Error deleting credential: {}", e);
+            let _ = weak_self.update(cx, |this, cx| {
+                if this.storage_revision != revision
+                    || this.device.read(cx).selected_key != selected
+                {
                     this.loading = false;
-                    let _ = dialog_handle.update(cx, |d, cx| {
-                        d.set_error(
-                            rust_i18n::t!(
-                                "passkeys.error_deleting",
-                                value = crate::language::diagnostic(&e.to_string())
-                            )
-                            .into_owned(),
-                            cx,
-                        );
-                    });
+                    let _ = dialog_handle
+                        .update(cx, |d, cx| d.set_error(tr!("pin.changed").into(), cx));
                     cx.notify();
+                    return;
+                }
+                match result {
+                    Ok(_) => {
+                        log::info!("Credential deleted successfully.");
+                        let _ = dialog_handle.update(cx, |d, cx| {
+                            d.set_success(
+                                tr!("passkeys.credential_deleted_successfully").to_string(),
+                                cx,
+                            );
+                        });
+                        this.credentials
+                            .retain(|cred| cred.credential_id != credential_id);
+                        this.sync_fido_state(None, cx);
+                    }
+                    Err(e) => {
+                        log::error!("Error deleting credential: {}", e);
+                        this.loading = false;
+                        if matches!(e, crate::error::PFError::Ctap(0x31..=0x36 | 0x38)) {
+                            this.lock_storage(cx);
+                        }
+                        let _ = dialog_handle.update(cx, |d, cx| {
+                            d.set_error(
+                                rust_i18n::t!(
+                                    "passkeys.error_deleting",
+                                    value = crate::language::device_error(&e)
+                                )
+                                .into_owned(),
+                                cx,
+                            );
+                        });
+                        cx.notify();
+                    }
                 }
             });
         }));
     }
 
-    fn refresh_credentials(&mut self, pin: String, cx: &mut Context<Self>) {
+    fn refresh_credentials(&mut self, pin: Zeroizing<String>, cx: &mut Context<Self>) {
         let weak_self = cx.entity().downgrade();
+        self.refresh_message = Some(tr!("labels.processing"));
+        let selected = self.device.read(cx).selected_key.clone();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = blocking::unblock(move || DeviceRepo::get_credentials_blocking(pin)).await;
+            let progress = weak_self.clone();
+            let key = selected.clone();
+            let result = dialog::device_request(
+                cx,
+                move || DeviceRepo::get_credentials_blocking(key, &pin),
+                move |msg, _, cx| {
+                    let _ = progress.update(cx, |this, cx| {
+                        if this.unlocked {
+                            this.refresh_message = Some(msg);
+                        }
+                        cx.notify();
+                    });
+                },
+            )
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
-                if let Ok(creds) = result {
-                    this.credentials = creds;
+                this.refresh_message = None;
+                if this.device.read(cx).selected_key != selected {
+                    this.lock_storage(cx);
+                } else if this.unlocked {
+                    match result {
+                        Ok(creds) => this.credentials = creds,
+                        Err(error) => {
+                            this.lock_storage(cx);
+                            cx.emit(PasskeysEvent::Notification(crate::language::device_error(
+                                &error,
+                            )));
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -200,20 +278,15 @@ impl PasskeysViewModel {
         self.refresh_credentials(pin, cx);
     }
 
-    fn sync_fido_state(&mut self, new_pin: Option<String>, cx: &mut Context<Self>) {
+    fn sync_fido_state(&mut self, new_pin: Option<Zeroizing<String>>, cx: &mut Context<Self>) {
         self.device.update(cx, |repo, repo_cx| {
             repo.update_fido_info(repo_cx);
         });
 
-        if let Some(pin) = new_pin {
-            self.cached_pin = Some(pin);
-        }
-
         if self.unlocked
-            && let Some(pin) = self.cached_pin.clone()
+            && let Some(pin) = new_pin
         {
-            self.refresh_credentials(pin, cx);
-            return;
+            self.cached_pin = Some(pin);
         }
         self.loading = false;
         cx.notify();
@@ -224,7 +297,8 @@ impl PasskeysViewModel {
             return;
         }
         let view_handle = cx.entity().downgrade();
-
+        let revision = self.storage_revision;
+        let selected = self.device.read(cx).selected_key.clone();
         dialog::open_pin_prompt(
             tr!("passkeys.unlock_storage"),
             tr!("passkeys.enter_your_device_pin_to_view"),
@@ -235,6 +309,13 @@ impl PasskeysViewModel {
             cx,
             move |pin, dialog_handle, cx| {
                 let _ = view_handle.update(cx, |this, cx| {
+                    if revision != this.storage_revision
+                        || this.device.read(cx).selected_key != selected
+                    {
+                        let _ = dialog_handle
+                            .update(cx, |d, cx| d.set_error(tr!("pin.changed").into(), cx));
+                        return;
+                    }
                     this.unlock_storage(pin, dialog_handle, cx);
                 });
             },
@@ -244,12 +325,12 @@ impl PasskeysViewModel {
     fn open_delete_dialog(
         &mut self,
         cred: &StoredCredential,
-        pin: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let cred_id = cred.credential_id.clone();
-        let pin_str = pin.clone();
+        let revision = self.storage_revision;
+        let selected = self.device.read(cx).selected_key.clone();
         let name = cred.rp_id.clone();
         let view_handle = cx.entity().downgrade();
 
@@ -262,7 +343,16 @@ impl PasskeysViewModel {
             cx,
             move |dialog_handle, _, cx| {
                 let _ = view_handle.update(cx, |this, cx| {
-                    this.execute_delete(cred_id.clone(), pin_str.clone(), dialog_handle, cx);
+                    if revision != this.storage_revision
+                        || this.device.read(cx).selected_key != selected
+                    {
+                        let _ = dialog_handle
+                            .update(cx, |d, cx| d.set_error(tr!("pin.changed").into(), cx));
+                        return;
+                    }
+                    if let Some(pin) = this.cached_pin.clone() {
+                        this.execute_delete(cred_id.clone(), pin, dialog_handle, cx);
+                    }
                 });
             },
         );
@@ -270,9 +360,18 @@ impl PasskeysViewModel {
 
     pub(super) fn open_change_pin_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view_handle = cx.entity().downgrade();
+        let selected = self.device.read(cx).selected_key.clone();
+        let revision = self.storage_revision;
 
         dialog::open_change_pin(window, cx, move |current, new, dialog_handle, cx| {
             let _ = view_handle.update(cx, |this, cx| {
+                if this.storage_revision != revision
+                    || this.device.read(cx).selected_key != selected
+                {
+                    let _ = dialog_handle
+                        .update(cx, |d, cx| d.set_error(tr!("pin.changed").into(), cx));
+                    return;
+                }
                 this.change_pin(current, new, dialog_handle, cx);
             });
         });
@@ -313,6 +412,8 @@ impl PasskeysViewModel {
 
         let view_handle = cx.entity().downgrade();
 
+        let selected = self.device.read(cx).selected_key.clone();
+        let revision = self.storage_revision;
         let submit = {
             let current_pin2 = current_pin.clone();
             let new_pin2 = new_pin.clone();
@@ -336,7 +437,7 @@ impl PasskeysViewModel {
                         });
                         return;
                     }
-                    if new_val.len() < min_len as usize {
+                    if new_val.chars().count() < min_len as usize {
                         let _ = view2.update(cx, |_, cx| {
                             cx.emit(PasskeysEvent::Notification(
                                 rust_i18n::t!(
@@ -348,6 +449,12 @@ impl PasskeysViewModel {
                         });
                         return;
                     }
+                    if new_val.len() > 63 || new_val.contains('\0') {
+                        let _ = view2.update(cx, |_, cx| {
+                            cx.emit(PasskeysEvent::Notification(tr!("errors.pin_policy").into()))
+                        });
+                        return;
+                    }
                 }
                 window.close_dialog(cx);
                 let status_handle = dialog::open_status_dialog(
@@ -356,6 +463,13 @@ impl PasskeysViewModel {
                     cx,
                 );
                 let _ = view2.update(cx, |this, cx| {
+                    if this.storage_revision != revision
+                        || this.device.read(cx).selected_key != selected
+                    {
+                        let _ = status_handle
+                            .update(cx, |d, cx| d.set_error(tr!("pin.changed").into(), cx));
+                        return;
+                    }
                     this.update_min_length(current_val, min_len, new_val, status_handle, cx);
                 });
             })
@@ -437,16 +551,25 @@ impl PasskeysViewModel {
 
         log::info!("Changing FIDO PIN...");
         let weak_self = cx.entity().downgrade();
+        let selected = self.device.read(cx).selected_key.clone();
+        let current = Zeroizing::new(current);
+        let new = Zeroizing::new(new);
         let new_for_sync = new.clone();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result =
-                blocking::unblock(move || DeviceRepo::change_fido_pin_blocking(Some(current), new))
-                    .await;
+            let progress = dialog_handle.clone();
+            let result = dialog::device_request(
+                cx,
+                move || DeviceRepo::change_fido_pin_blocking(selected, Some(&current), &new),
+                move |msg, _, cx| {
+                    let _ = progress.update(cx, |d, cx| d.set_progress(msg, cx));
+                },
+            )
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
-                Ok(msg) => {
-                    log::info!("PIN changed: {}", msg);
+                Ok(()) => {
+                    log::info!("PIN changed");
                     let _ = dialog_handle.update(cx, |d, cx| {
                         d.set_success(tr!("passkeys.pin_changed_successfully").to_string(), cx);
                     });
@@ -459,7 +582,7 @@ impl PasskeysViewModel {
                         d.set_error(
                             rust_i18n::t!(
                                 "passkeys.error",
-                                value = crate::language::diagnostic(&e.to_string())
+                                value = crate::language::device_error(&e)
                             )
                             .into_owned(),
                             cx,
@@ -486,11 +609,15 @@ impl PasskeysViewModel {
         cx.notify();
         log::info!("Updating minimum PIN length to {}...", min_len);
         let weak_self = cx.entity().downgrade();
+        let selected = self.device.read(cx).selected_key.clone();
+        let current = Zeroizing::new(current);
+        let new_pin = Zeroizing::new(new_pin);
 
         self._task = Some(cx.spawn(async move |_, cx| {
             let current_for_bg = current.clone();
-            let res_len = blocking::unblock(move || {
-                DeviceRepo::set_min_pin_length_blocking(current_for_bg, min_len)
+            let key = selected.clone();
+            let res_len = dialog::status_request(cx, &status_handle, move || {
+                DeviceRepo::set_min_pin_length_blocking(key, &current_for_bg, min_len)
             })
             .await;
 
@@ -502,7 +629,7 @@ impl PasskeysViewModel {
                         status_content.set_error(
                             rust_i18n::t!(
                                 "passkeys.failed_to_set_length",
-                                value = crate::language::diagnostic(&e.to_string())
+                                value = crate::language::device_error(&e)
                             )
                             .into_owned(),
                             cx,
@@ -515,8 +642,8 @@ impl PasskeysViewModel {
 
             if !new_pin.is_empty() {
                 let new_pin_for_sync = new_pin.clone();
-                let res_pin = blocking::unblock(move || {
-                    DeviceRepo::change_fido_pin_blocking(Some(current), new_pin)
+                let res_pin = dialog::status_request(cx, &status_handle, move || {
+                    DeviceRepo::change_fido_pin_blocking(selected, Some(&current), &new_pin)
                 })
                 .await;
                 let _ = weak_self.update(cx, |this, cx| match res_pin {
@@ -532,12 +659,12 @@ impl PasskeysViewModel {
                     }
                     Err(e) => {
                         log::error!("Length set, but PIN change failed: {}", e);
-                        this.loading = false;
+                        this.sync_fido_state(None, cx);
                         let _ = status_handle.update(cx, |status_content, cx| {
                             status_content.set_error(
                                 rust_i18n::t!(
                                     "passkeys.length_set_but_pin_change_failed",
-                                    value = crate::language::diagnostic(&e.to_string())
+                                    value = crate::language::device_error(&e)
                                 )
                                 .into_owned(),
                                 cx,
@@ -634,7 +761,7 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result = blocking::unblock(move || {
+            let result = dialog::pin_request(cx, &dialog_handle, move || {
                 DeviceRepo::upload_enterprise_attestation_cert_blocking(pin, cert_path)
             })
             .await;
@@ -705,9 +832,10 @@ impl PasskeysViewModel {
         let weak_self = cx.entity().downgrade();
 
         self._task = Some(cx.spawn(async move |_, cx| {
-            let result =
-                blocking::unblock(move || DeviceRepo::enable_enterprise_attestation_blocking(pin))
-                    .await;
+            let result = dialog::pin_request(cx, &dialog_handle, move || {
+                DeviceRepo::enable_enterprise_attestation_blocking(pin)
+            })
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
                 Ok(msg) => {
@@ -782,6 +910,8 @@ impl PasskeysViewModel {
 
     pub(super) fn open_reset_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view_handle = cx.entity().downgrade();
+        let selected = self.device.read(cx).selected_key.clone();
+        let revision = self.storage_revision;
 
         dialog::open_confirm(
             tr!("passkeys.factory_reset_device"),
@@ -790,9 +920,16 @@ impl PasskeysViewModel {
             gpui_kit::component::button::ButtonVariant::Danger,
             window,
             cx,
-            move |_dialog_handle, window, cx| {
-                window.close_dialog(cx);
+            move |dialog_handle, window, cx| {
                 let _ = view_handle.update(cx, |this, cx| {
+                    if this.storage_revision != revision
+                        || this.device.read(cx).selected_key != selected
+                    {
+                        let _ = dialog_handle
+                            .update(cx, |d, cx| d.set_error(tr!("pin.changed").into(), cx));
+                        return;
+                    }
+                    window.close_dialog(cx);
                     this.execute_reset(window, cx);
                 });
             },
@@ -813,6 +950,7 @@ impl PasskeysViewModel {
         });
 
         let guard = self.device.read(cx).pause_hotplug();
+        let selected = self.device.read(cx).selected_key.clone();
         self._task = Some(cx.spawn(async move |_, cx| {
             let _guard = guard;
             let reconnected = blocking::unblock(move || {
@@ -849,15 +987,25 @@ impl PasskeysViewModel {
                 return;
             }
 
+            if status_handle.upgrade().is_none() {
+                let _ = weak_self.update(cx, |this, cx| {
+                    this.loading = false;
+                    cx.notify();
+                });
+                return;
+            }
             let _ = status_handle.update(cx, |d, cx| {
                 d.set_loading(tr!("passkeys.touch_your_security_key_now_to"), cx);
             });
 
-            let result = blocking::unblock(DeviceRepo::reset_device_blocking).await;
+            let result = dialog::status_request(cx, &status_handle, move || {
+                DeviceRepo::reset_device_blocking(selected)
+            })
+            .await;
 
             let _ = weak_self.update(cx, |this, cx| match result {
-                Ok(msg) => {
-                    log::info!("Device Reset: {}", msg);
+                Ok(()) => {
+                    log::info!("Device reset completed");
                     this.lock_storage(cx);
                     let _ = status_handle.update(cx, |d, cx| {
                         d.set_success(tr!("passkeys.reset_complete").into(), cx);
@@ -871,7 +1019,12 @@ impl PasskeysViewModel {
                         d.set_error(
                             rust_i18n::t!(
                                 "passkeys.reset_failed",
-                                value = crate::language::diagnostic(&e.to_string())
+                                value = match e {
+                                    crate::error::PFError::Ctap(0x30) =>
+                                        tr!("passkeys.unplug_your_security_key_then_plug")
+                                            .to_owned(),
+                                    _ => crate::language::device_error(&e),
+                                }
                             )
                             .into_owned(),
                             cx,
@@ -889,8 +1042,8 @@ impl PasskeysViewModel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(pin) = &self.cached_pin {
-            self.open_delete_dialog(&cred, pin.clone(), window, cx);
+        if self.cached_pin.is_some() {
+            self.open_delete_dialog(&cred, window, cx);
         } else {
             crate::ui::components::toast::show(
                 window,

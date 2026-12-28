@@ -5522,6 +5522,7 @@ name = "picoforge"
 version = "0.12.0"
 dependencies = [
  "aes",
+ "async-channel",
  "base64 0.23.1",
  "bip39",
  "bitflags 2.13.2",
@@ -5545,6 +5546,7 @@ dependencies = [
  "sys-locale",
  "tauri-winres",
  "thiserror 2.0.27",
+ "zeroize",
 ]
 
 [[package]]

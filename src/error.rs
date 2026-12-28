@@ -14,6 +14,21 @@ pub enum PFError {
     #[doc = "Windows denied access to a FIDO HID interface."]
     #[error("Windows denied direct FIDO HID access. Administrator rights may be required.")]
     HidAccessDenied,
+    /// CTAP operation status returned by the authenticator.
+    #[error("FIDO Operation Failed with Status: 0x{0:02X}")]
+    Ctap(u8),
+    /// CTAPHID framing or channel error, independent of the CTAP status.
+    #[error("FIDO HID error: 0x{0:02X}")]
+    CtapHid(u8),
+    /// The host deadline expired without a response.
+    #[error("Timed out waiting for the security key")]
+    DeviceTimeout,
+    /// The host deadline expired while the key was requesting presence.
+    #[error("Timed out waiting for confirmation")]
+    ConfirmationTimeout,
+    /// The user or the system cancelled the device request.
+    #[error("Device request cancelled")]
+    Cancelled,
     /// Wrapped error from the PC/SC smart card subsystem.
     #[error("PCSC Error: {0}")]
     Pcsc(#[from] pcsc::Error),
@@ -32,30 +47,24 @@ impl serde::Serialize for PFError {
     {
         use serde::ser::SerializeStruct;
         let mut state = serializer.serialize_struct("PFError", 2)?;
+        let kind = match self {
+            PFError::Ctap(_) => "Ctap",
+            PFError::CtapHid(_) => "CtapHid",
+            PFError::DeviceTimeout => "DeviceTimeout",
+            PFError::ConfirmationTimeout => "ConfirmationTimeout",
+            PFError::Cancelled => "Cancelled",
+            PFError::HidAccessDenied => "HidAccessDenied",
+            PFError::NoDevice => "NoDevice",
+            PFError::Pcsc(_) => "Pcsc",
+            PFError::Io(_) => "Io",
+            PFError::Device(_) => "Device",
+        };
+        state.serialize_field("type", kind)?;
         match self {
-            PFError::HidAccessDenied => {
-                state.serialize_field("type", "HidAccessDenied")?;
-                state.serialize_field("message", &self.to_string())?;
-            }
-            PFError::NoDevice => {
-                state.serialize_field("type", "NoDevice")?;
-                state.serialize_field("message", "No device found")?;
-            }
-            PFError::Pcsc(err) => {
-                state.serialize_field("type", "Pcsc")?;
-                state.serialize_field("message", &err.to_string())?;
-            }
-            PFError::Io(msg) => {
-                state.serialize_field("type", "Io")?;
-                state.serialize_field("message", msg)?;
-            }
-            PFError::Device(msg) => {
-                state.serialize_field("type", "Device")?;
-                state.serialize_field("message", msg)?;
-            }
-        }
+            PFError::Pcsc(err) => state.serialize_field("message", &err.to_string())?,
+            PFError::Io(msg) | PFError::Device(msg) => state.serialize_field("message", msg)?,
+            _ => state.serialize_field("message", &self.to_string())?,
+        };
         state.end()
     }
 }
-
-// pub type Result<T> = std::result::Result<T, PFError>;

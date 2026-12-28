@@ -9,6 +9,7 @@
 
 use super::button::{action_button, busy_button};
 use super::sheet::Sheet;
+use crate::hal::transport::ctap::{self, Cancel, Progress};
 use crate::ui::components::form::{Entry, pin_field};
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable, WindowExt,
@@ -22,6 +23,61 @@ use gpui_kit::*;
 
 use std::cell::{Cell, OnceCell};
 use std::time::Instant;
+
+pub(crate) async fn device_request<T: Send + 'static>(
+    cx: &mut AsyncApp,
+    run: impl FnOnce() -> T + Send + 'static,
+    mut update: impl FnMut(&'static str, Option<Cancel>, &mut AsyncApp) + 'static,
+) -> T {
+    let (sender, receiver) = async_channel::bounded(8);
+    let cancel = Cancel::default();
+    let worker_cancel = cancel.clone();
+    let _notifications = cx.spawn(async move |cx| {
+        while let Ok(status) = receiver.recv().await {
+            if cancel.requested() {
+                continue;
+            }
+            let message = match status {
+                Progress::TouchRequired => tr!("pin.touch_key"),
+                Progress::CheckDevice => tr!("pin.check_key"),
+                Progress::Processing => tr!("labels.processing"),
+            };
+            let handle = (status == Progress::TouchRequired).then(|| cancel.clone());
+            update(message, handle, cx);
+        }
+    });
+    blocking::unblock(move || ctap::with_progress(sender, worker_cancel, run)).await
+}
+
+pub(crate) async fn status_request<T: Send + 'static>(
+    cx: &mut AsyncApp,
+    status: &WeakEntity<StatusContent>,
+    run: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let progress = status.clone();
+    device_request(cx, run, move |message, _, cx| {
+        let _ = progress.update(cx, |d, cx| d.set_loading(message, cx));
+    })
+    .await
+}
+
+pub(crate) async fn pin_request<T: Send + 'static>(
+    cx: &mut AsyncApp,
+    dialog: &WeakEntity<PinPromptContent>,
+    run: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let progress = dialog.clone();
+    device_request(cx, run, move |message, cancel, cx| {
+        if progress
+            .update(cx, |d, cx| d.set_progress(message, cancel.clone(), cx))
+            .is_err()
+            && let Some(cancel) = cancel
+        {
+            cancel.request();
+        }
+    })
+    .await
+}
 
 // adw-floating-sheet.c: unit mass, stiffness 500, damping ratio 0.62.
 const DECAY_RATIO: f32 = 0.62;
@@ -238,6 +294,7 @@ fn success_content(message: &str, cx: &App) -> Div {
 
 /// Dialog content for collecting the FIDO PIN from the user.
 pub struct PinPromptContent {
+    cancel: Option<Cancel>,
     prompt: Option<(AnyWindowHandle, DialogId)>,
     phase: DialogPhase,
     description: SharedString,
@@ -248,7 +305,24 @@ pub struct PinPromptContent {
     _subscription: Subscription,
 }
 
+impl Drop for PinPromptContent {
+    fn drop(&mut self) {
+        if let Some(cancel) = &self.cancel {
+            cancel.request();
+        }
+    }
+}
+
 impl PinPromptContent {
+    pub(crate) fn set_progress(
+        &mut self,
+        message: &'static str,
+        cancel: Option<Cancel>,
+        cx: &mut Context<Self>,
+    ) {
+        self.cancel = cancel;
+        self.set_loading_msg(message, cx);
+    }
     /// An unlock reveals the requested content directly. Never dismiss a
     /// newer dialog if the device responds after this prompt was cancelled.
     pub(crate) fn finish_unlock(&mut self, message: &'static str, cx: &mut App) {
@@ -269,18 +343,21 @@ impl PinPromptContent {
     }
 
     fn set_loading(&mut self, cx: &mut Context<Self>) {
+        self.cancel = None;
         self.phase = DialogPhase::Loading;
         cx.notify();
     }
 
     /// Transition the dialog to a success state.
     pub fn set_success(&mut self, msg: String, cx: &mut Context<Self>) {
+        self.cancel = None;
         self.phase = DialogPhase::Success(msg);
         cx.notify();
     }
 
     /// Transition the dialog to an error state with the given message.
     pub fn set_error(&mut self, msg: String, cx: &mut Context<Self>) {
+        self.cancel = None;
         self.phase = DialogPhase::Error(msg);
         cx.notify();
     }
@@ -303,7 +380,8 @@ impl PinPromptContent {
         if !pin.is_empty() {
             let handle = cx.entity().downgrade();
             self.set_loading(cx);
-            (self.on_confirm)(pin, handle, cx);
+            let confirm = self.on_confirm.clone();
+            cx.defer(move |cx| confirm(pin, handle, cx));
         }
     }
 }
@@ -320,7 +398,10 @@ impl Render for PinPromptContent {
                     DialogPhase::LoadingWithMessage(msg) => msg.clone(),
                     _ => self.description.to_string(),
                 };
+                let cancel = self.cancel.clone();
                 v_flex()
+                    .w_full()
+                    .min_w_0()
                     .gap_4()
                     .child(text)
                     .child(Entry::new(&self.pin_input).password().disabled(true))
@@ -329,7 +410,13 @@ impl Render for PinPromptContent {
                             .child(
                                 response_button("cancel")
                                     .label(rust_i18n::t!("common.cancel").into_owned())
-                                    .disabled(true),
+                                    .disabled(cancel.is_none())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(cancel) = &cancel {
+                                            cancel.request();
+                                            this.set_progress(tr!("labels.processing"), None, cx);
+                                        }
+                                    })),
                             )
                             .child(busy_button(
                                 response_button("confirm")
@@ -419,6 +506,7 @@ pub fn open_pin_prompt(
         });
 
         PinPromptContent {
+            cancel: None,
             prompt: None,
             phase: DialogPhase::Input,
             description,
@@ -454,6 +542,10 @@ pub struct ConfirmContent {
 }
 
 impl ConfirmContent {
+    pub(crate) fn set_progress(&mut self, msg: &'static str, cx: &mut Context<Self>) {
+        self.phase = DialogPhase::LoadingWithMessage(msg.into());
+        cx.notify();
+    }
     fn set_loading(&mut self, cx: &mut Context<Self>) {
         self.phase = DialogPhase::Loading;
         cx.notify();
@@ -481,7 +573,10 @@ impl Render for ConfirmContent {
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
-                .child(self.message.clone())
+                .child(match &phase {
+                    DialogPhase::LoadingWithMessage(msg) => msg.clone(),
+                    _ => self.message.clone(),
+                })
                 .child(
                     response_area()
                         .child(
@@ -617,6 +712,10 @@ pub struct ChangePinContent {
 }
 
 impl ChangePinContent {
+    pub(crate) fn set_progress(&mut self, msg: &'static str, cx: &mut Context<Self>) {
+        self.phase = DialogPhase::LoadingWithMessage(msg.into());
+        cx.notify();
+    }
     fn set_loading(&mut self, cx: &mut Context<Self>) {
         self.phase = DialogPhase::Loading;
         cx.notify();
@@ -635,7 +734,7 @@ impl ChangePinContent {
     }
 
     fn trigger_confirm(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.phase, DialogPhase::Loading | DialogPhase::Success(_)) {
+        if !matches!(self.phase, DialogPhase::Input | DialogPhase::Error(_)) {
             return;
         }
 
@@ -652,14 +751,15 @@ impl ChangePinContent {
             return;
         }
 
-        if new_pin_text.len() < 4 {
+        if new_pin_text.chars().count() < 4 {
             self.set_error(rust_i18n::t!("pin.minimum").into_owned(), cx);
             return;
         }
 
         let handle = cx.entity().downgrade();
         self.set_loading(cx);
-        (self.on_confirm)(current_pin_text, new_pin_text, handle, cx);
+        let confirm = self.on_confirm.clone();
+        cx.defer(move |cx| confirm(current_pin_text, new_pin_text, handle, cx));
     }
 }
 
@@ -672,7 +772,10 @@ impl Render for ChangePinContent {
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
-                .child(rust_i18n::t!("pin.instructions").into_owned())
+                .child(match &phase {
+                    DialogPhase::LoadingWithMessage(msg) => msg.clone(),
+                    _ => rust_i18n::t!("pin.instructions").into_owned(),
+                })
                 .child(
                     v_flex()
                         .gap_2()
@@ -714,7 +817,6 @@ impl Render for ChangePinContent {
                 let current_pin_entity = self.current_pin.clone();
                 let new_pin_entity = self.new_pin.clone();
                 let confirm_pin_entity = self.confirm_pin.clone();
-                let on_confirm = self.on_confirm.clone();
                 let handle = cx.entity().downgrade();
 
                 v_flex()
@@ -761,50 +863,8 @@ impl Render for ChangePinContent {
                                     .primary()
                                     .label(rust_i18n::t!("pin.confirm").into_owned())
                                     .on_click(move |_, _, cx| {
-                                        let current_pin_text =
-                                            current_pin_entity.read(cx).text().to_string();
-                                        let new_pin_text =
-                                            new_pin_entity.read(cx).text().to_string();
-                                        let confirm_pin_text =
-                                            confirm_pin_entity.read(cx).text().to_string();
-
-                                        if current_pin_text.is_empty() {
-                                            return;
-                                        }
-
-                                        if new_pin_text != confirm_pin_text {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| {
-                                                    this.set_error(
-                                                        rust_i18n::t!("pin.mismatch").into_owned(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                            return;
-                                        }
-
-                                        if new_pin_text.len() < 4 {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| {
-                                                    this.set_error(
-                                                        rust_i18n::t!("pin.minimum").into_owned(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                            return;
-                                        }
-
-                                        if let Some(h) = handle.upgrade() {
-                                            h.update(cx, |this, cx| this.set_loading(cx));
-                                        }
-                                        on_confirm(
-                                            current_pin_text,
-                                            new_pin_text,
-                                            handle.clone(),
-                                            cx,
-                                        );
+                                        let _ =
+                                            handle.update(cx, |this, cx| this.trigger_confirm(cx));
                                     }),
                             ),
                     )
@@ -815,7 +875,6 @@ impl Render for ChangePinContent {
                 let current_pin_entity = self.current_pin.clone();
                 let new_pin_entity = self.new_pin.clone();
                 let confirm_pin_entity = self.confirm_pin.clone();
-                let on_confirm = self.on_confirm.clone();
                 let handle = cx.entity().downgrade();
 
                 v_flex()
@@ -852,50 +911,8 @@ impl Render for ChangePinContent {
                                     .primary()
                                     .label(rust_i18n::t!("pin.confirm").into_owned())
                                     .on_click(move |_, _, cx| {
-                                        let current_pin_text =
-                                            current_pin_entity.read(cx).text().to_string();
-                                        let new_pin_text =
-                                            new_pin_entity.read(cx).text().to_string();
-                                        let confirm_pin_text =
-                                            confirm_pin_entity.read(cx).text().to_string();
-
-                                        if current_pin_text.is_empty() {
-                                            return;
-                                        }
-
-                                        if new_pin_text != confirm_pin_text {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| {
-                                                    this.set_error(
-                                                        rust_i18n::t!("pin.mismatch").into_owned(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                            return;
-                                        }
-
-                                        if new_pin_text.len() < 4 {
-                                            if let Some(h) = handle.upgrade() {
-                                                h.update(cx, |this, cx| {
-                                                    this.set_error(
-                                                        rust_i18n::t!("pin.minimum").into_owned(),
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                            return;
-                                        }
-
-                                        if let Some(h) = handle.upgrade() {
-                                            h.update(cx, |this, cx| this.set_loading(cx));
-                                        }
-                                        on_confirm(
-                                            current_pin_text,
-                                            new_pin_text,
-                                            handle.clone(),
-                                            cx,
-                                        );
+                                        let _ =
+                                            handle.update(cx, |this, cx| this.trigger_confirm(cx));
                                     }),
                             ),
                     )
@@ -957,6 +974,10 @@ pub struct SetPinContent {
 }
 
 impl SetPinContent {
+    pub(crate) fn set_progress(&mut self, msg: &'static str, cx: &mut Context<Self>) {
+        self.phase = DialogPhase::LoadingWithMessage(msg.into());
+        cx.notify();
+    }
     fn set_loading(&mut self, cx: &mut Context<Self>) {
         self.phase = DialogPhase::Loading;
         cx.notify();
@@ -975,7 +996,7 @@ impl SetPinContent {
     }
 
     fn trigger_confirm(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.phase, DialogPhase::Loading | DialogPhase::Success(_)) {
+        if !matches!(self.phase, DialogPhase::Input | DialogPhase::Error(_)) {
             return;
         }
 
@@ -987,14 +1008,15 @@ impl SetPinContent {
             return;
         }
 
-        if new_pin_text.len() < 4 {
+        if new_pin_text.chars().count() < 4 {
             self.set_error(rust_i18n::t!("pin.minimum").into_owned(), cx);
             return;
         }
 
         let handle = cx.entity().downgrade();
         self.set_loading(cx);
-        (self.on_confirm)(new_pin_text, handle, cx);
+        let confirm = self.on_confirm.clone();
+        cx.defer(move |cx| confirm(new_pin_text, handle, cx));
     }
 }
 
@@ -1007,7 +1029,10 @@ impl Render for SetPinContent {
 
             DialogPhase::Loading | DialogPhase::LoadingWithMessage(_) => v_flex()
                 .gap_4()
-                .child(self.description.clone())
+                .child(match &phase {
+                    DialogPhase::LoadingWithMessage(msg) => msg.clone(),
+                    _ => self.description.clone(),
+                })
                 .child(
                     v_flex()
                         .gap_2()

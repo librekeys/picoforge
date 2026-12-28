@@ -382,179 +382,101 @@ fn parse_get_info_extension_list(
 }
 
 pub(crate) fn change_fido_pin(
-    current_pin: Option<String>,
-    new_pin: String,
-) -> Result<String, String> {
-    log::info!("Starting change_fido_pin (custom implementation)...");
-
-    CtapTransport::with(|transport| match current_pin {
-        Some(old) => {
-            transport
-                .change_pin(&old, &new_pin)
-                .map_err(|e| e.to_string())?;
-            Ok("PIN Changed Successfully".into())
-        }
-        Option::None => {
-            transport.set_pin(&new_pin).map_err(|e| e.to_string())?;
-            Ok("PIN Set Successfully".into())
-        }
+    key: Option<KeyIdentity>,
+    current_pin: Option<&str>,
+    new_pin: &str,
+) -> Result<(), PFError> {
+    CtapTransport::for_key(key, |transport| match current_pin {
+        Some(old) => transport.change_pin(old, new_pin),
+        None => transport.set_pin(new_pin),
     })
-    .map_err(|e| e.to_string())?
 }
 
 pub(crate) fn set_min_pin_length(
-    current_pin: String,
+    key: Option<KeyIdentity>,
+    current_pin: &str,
     min_pin_length: u8,
-) -> Result<String, String> {
-    log::info!("Starting set_min_pin_length (custom implementation)...");
-
-    // 1. Open custom HidTransport
-    CtapTransport::with(|transport| {
-
-
-    // 2. Obtain PIN token using the custom implementation
-    let pin_token = transport
-        .get_pin_token_with_permission(
-            &current_pin,
+) -> Result<(), PFError> {
+    CtapTransport::for_key(key, |transport| {
+        let token = transport.get_pin_token_with_permission(
+            current_pin,
             PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG,
             None,
-        )
-        .map_err(|e| {
-            let err_str = e.to_string();
-            log::error!("Failed to get PIN token with ACFG permission: {}", err_str);
-            if err_str.contains("0x2B") {
-                return "The device does not support FIDO 2.1 advanced configuration (Error 0x2B). Ensure your device firmware is up to date and supports this feature.".to_string();
-            }
-            format!("Failed to obtain PIN token: {}", err_str)
+        ).map_err(|error| match error {
+            PFError::Ctap(0x2b) => PFError::Device("The device does not support FIDO 2.1 advanced configuration (0x2B). Check for a firmware update.".into()),
+            other => other,
         })?;
-
-    // 3. Send command using the token because ctap-hid-fido2 has a bug where it sends CBOR map keys out of order (0x01, 0x03, 0x04, 0x02) instead of the required ascending order (0x01, 0x02, 0x03, 0x04). The pico-fido firmware strictly requires ascending order.
-
-    transport
-        .send_config_set_min_pin_length(&pin_token, min_pin_length)
-        .map_err(|e| format!("Failed to set minimum PIN length: {}", e))?;
-
-    Ok(format!(
-        "Minimum PIN length successfully set to {}",
-        min_pin_length
-    ))
-    }).map_err(|e| e.to_string())?
+        transport.send_config_set_min_pin_length(&token, min_pin_length)
+    })
 }
 
-pub(crate) fn get_credentials(pin: String) -> Result<Vec<StoredCredential>, String> {
+pub(crate) fn get_credentials(
+    key: Option<KeyIdentity>,
+    pin: &str,
+) -> Result<Vec<StoredCredential>, PFError> {
     log::info!("Listing FIDO credentials via custom implementation...");
 
-    CtapTransport::with(|transport| {
-        let rps = transport
-            .credential_management_enumerate_rps(&pin)
-            .map_err(|e| format!("Failed to enumerate Relying Parties: {}", e))?;
-
-        let mut all_credentials = Vec::new();
-
-        for rp_res in rps {
-            let rp_id = if let Value::Map(m) = &rp_res.rp {
-                match m.get(&Value::Text("id".into())) {
-                    Some(Value::Text(s)) => s.clone(),
-                    _ => "Unknown".to_string(),
-                }
-            } else {
-                "Unknown".to_string()
-            };
-
-            let rp_name = if let Value::Map(m) = &rp_res.rp {
-                match m.get(&Value::Text("name".into())) {
-                    Some(Value::Text(s)) => s.clone(),
-                    _ => rp_id.clone(),
-                }
-            } else {
-                rp_id.clone()
-            };
-
-            log::debug!("Enumerating credentials for RP: {}", rp_id);
-
-            let creds = transport
-                .credential_management_enumerate_credentials(&pin, &rp_res.rp_id_hash)
-                .map_err(|e| format!("Failed to enumerate credentials for RP {}: {}", rp_id, e))?;
-
-            for cred in creds {
-                let mut stored_cred = StoredCredential {
-                    credential_id: "".to_string(),
-                    rp_id: rp_id.clone(),
-                    rp_name: rp_name.clone(),
-                    user_name: "".to_string(),
-                    user_display_name: "".to_string(),
-                    user_id: "".to_string(),
-                };
-
-                // Parse User Map
-                if let Value::Map(m) = &cred.user {
-                    if let Some(Value::Text(s)) = m.get(&Value::Text("name".into())) {
-                        stored_cred.user_name = s.clone();
-                    }
-                    if let Some(Value::Text(s)) = m.get(&Value::Text("displayName".into())) {
-                        stored_cred.user_display_name = s.clone();
-                    }
-                    if let Some(Value::Bytes(b)) = m.get(&Value::Text("id".into())) {
-                        stored_cred.user_id = hex::encode(b);
-                    }
-                }
-
-                // Parse Credential ID Descriptor
-                if let Value::Map(m) = &cred.credential_id
-                    && let Some(Value::Bytes(b)) = m.get(&Value::Text("id".into()))
-                {
-                    stored_cred.credential_id = hex::encode(b);
-                }
-
-                all_credentials.push(stored_cred);
-            }
-        }
-
-        Ok(all_credentials)
-    })
-    .map_err(|e| e.to_string())?
+    CtapTransport::for_key(key, |transport| list_credentials(transport, pin))
 }
 
-pub(crate) fn delete_credential(pin: String, credential_id_hex: String) -> Result<String, String> {
+pub(crate) fn list_credentials(
+    transport: &impl CtapIo,
+    pin: &str,
+) -> Result<Vec<StoredCredential>, PFError> {
+    let token = transport.get_pin_token_with_permission(
+        pin,
+        PinUvAuthTokenPermissions::CREDENTIAL_MANAGEMENT,
+        None,
+    )?;
+    let rps = transport.credential_management_enumerate_rps(&token)?;
+
+    let mut all_credentials = Vec::new();
+
+    for rp in rps {
+        for cred in transport.credential_management_enumerate_credentials(&token, &rp.rp_id_hash)? {
+            let user_text = |field: &str| match cred.user.get(&Value::Text(field.into())) {
+                Some(Value::Text(text)) => text.clone(),
+                _ => String::new(),
+            };
+            all_credentials.push(StoredCredential {
+                credential_id: hex::encode(cred.credential_id),
+                rp_id: rp.id.clone(),
+                rp_name: rp.name.clone(),
+                user_name: user_text("name"),
+                user_display_name: user_text("displayName"),
+                user_id: match cred.user.get(&Value::Text("id".into())) {
+                    Some(Value::Bytes(id)) => hex::encode(id),
+                    _ => String::new(),
+                },
+            });
+        }
+    }
+
+    Ok(all_credentials)
+}
+
+pub(crate) fn delete_credential(
+    key: Option<KeyIdentity>,
+    pin: &str,
+    credential_id_hex: String,
+) -> Result<(), PFError> {
     log::info!("Deleting FIDO credential via custom implementation...");
 
-    CtapTransport::with(|transport| {
+    CtapTransport::for_key(key, |transport| {
         let cred_id_bytes = hex::decode(&credential_id_hex)
-            .map_err(|_| "Invalid Credential ID Hex string".to_string())?;
+            .map_err(|_| PFError::Io("Invalid credential ID".into()))?;
 
         // Create PublicKeyCredentialDescriptor map: { "type": "public-key", "id": <bytes> }
         let mut descriptor = BTreeMap::new();
         descriptor.insert(Value::Text("type".into()), Value::Text("public-key".into()));
         descriptor.insert(Value::Text("id".into()), Value::Bytes(cred_id_bytes));
 
-        transport
-            .credential_management_delete_credential(&pin, Value::Map(descriptor))
-            .map_err(|e| format!("Failed to delete credential: {}", e))?;
-
-        Ok("Credential deleted successfully".into())
+        transport.credential_management_delete_credential(pin, Value::Map(descriptor))
     })
-    .map_err(|e| e.to_string())?
 }
 
-pub(crate) fn reset_device() -> Result<String, String> {
-    log::info!("Starting FIDO authenticatorReset...");
-
-    CtapTransport::with(|transport| {
-
-
-    transport.reset().map_err(|e| {
-        let error_text = e.to_string();
-        if error_text.contains("0x30") {
-            return "Reset not allowed. The device must be unplugged and re-plugged within 10 seconds before sending the reset command.".to_string();
-        }
-        if error_text.contains("0x27") {
-            return "Reset declined. Touch was not confirmed on the device.".to_string();
-        }
-        format!("Reset failed: {}", error_text)
-    })?;
-
-    Ok("Device has been factory reset. All credentials and PIN have been erased.".to_string())
-    }).map_err(|e| e.to_string())?
+pub(crate) fn reset_device(key: Option<KeyIdentity>) -> Result<(), PFError> {
+    CtapTransport::for_key(key, |transport| transport.reset())
 }
 
 // Custom Fido functions ( works only with pico-fido firmware )
@@ -1192,15 +1114,7 @@ fn write_rskey_config(
             )
         })?;
 
-    let pin_token = transport
-        .get_pin_token_with_permission(pin, PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG, None)
-        .or_else(|e| {
-            log::warn!(
-                "Failed to get PIN token with ACFG permission: {}. Falling back.",
-                e
-            );
-            transport.get_pin_token(pin)
-        })?;
+    let pin_token = config_token(transport, pin)?;
 
     transport.rs_key_config_write(&pin_token, RSKEY_CFG_TARGET_PHY, &tlv)?;
 
@@ -1300,26 +1214,27 @@ fn validate_fido_config_changes(
     Ok(())
 }
 
+pub(super) fn config_token(
+    transport: &impl CtapIo,
+    pin: &str,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, PFError> {
+    let result = transport.get_pin_token_with_permission(
+        pin,
+        PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG,
+        None,
+    );
+    match result {
+        Err(PFError::Ctap(0x3e)) => transport.get_pin_token(pin),
+        other => other,
+    }
+}
+
 fn write_legacy_hardware_config(
     transport: &impl CtapIo,
     config: &AppConfigInput,
     pin: &str,
 ) -> Result<String, PFError> {
-    let get_fresh_token = || -> Result<Vec<u8>, PFError> {
-        transport
-            .get_pin_token_with_permission(
-                pin,
-                PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG,
-                None,
-            )
-            .or_else(|e| {
-                log::warn!(
-                    "Failed to get PIN token with ACFG permission (Error: {:?}). Falling back to standard token.",
-                    e
-                );
-                transport.get_pin_token(pin)
-            })
-    };
+    let get_fresh_token = || config_token(transport, pin);
 
     if let (Some(vid_str), Some(pid_str)) = (&config.vid, &config.pid) {
         let vid = u16::from_str_radix(vid_str, 16).map_err(|e| PFError::Io(e.to_string()))?;
@@ -1429,7 +1344,7 @@ pub(crate) fn upload_enterprise_attestation_cert(
         )
         .map_err(|e| {
             let error_text = e.to_string();
-            if error_text.contains("0x2B") {
+            if matches!(e, PFError::Ctap(0x2b)) {
                 return "Device does not support enterprise attestation (0x2B). Ensure firmware is up to date.".to_string();
             }
             format!("Failed to obtain PIN token: {}", error_text)
@@ -1463,7 +1378,7 @@ pub(crate) fn enable_enterprise_attestation(pin: String) -> Result<String, Strin
         .map_err(|e| {
             let error_text = e.to_string();
             log::error!("Failed to get PIN token: {}", error_text);
-            if error_text.contains("0x2B") {
+            if matches!(e, PFError::Ctap(0x2b)) {
                 return "Device does not support enterprise attestation (0x2B). Ensure firmware is up to date.".to_string();
             }
             format!("Failed to obtain PIN token: {}", error_text)
@@ -1516,8 +1431,8 @@ pub(crate) fn get_enterprise_attestation_csr() -> Result<String, String> {
 fn vendor_error(status: u8, op: &str) -> String {
     match status {
         0x36 => "device requires a PIN — enter it".to_string(),
-        0x27 => {
-            "denied — no touch within the window (press the button when the LED blinks)".to_string()
+        0x27 | 0x2d | 0x2f | 0x31..=0x35 | 0x37 | 0x38 | 0x3a | 0x3b => {
+            PFError::Ctap(status).to_string()
         }
         0x30 => format!("{op}: operation not allowed (already sealed, or no OTP DEVK provisioned)"),
         0x3D => "device is not locked".to_string(),
@@ -1569,7 +1484,7 @@ fn read_journal(
         .map_err(|error| CtapReadError::Operation(error.to_string()))?;
     let (status, map) = transport
         .send_rs_key_vendor(&request)
-        .map_err(|error| CtapReadError::RetryOverHid(format!("audit read: {error}")))?;
+        .map_err(|error| CtapReadError::Operation(format!("audit read: {error}")))?;
     if status == 0x7f {
         return Err(CtapReadError::RetryOverHid(vendor_error(
             status,

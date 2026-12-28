@@ -267,6 +267,7 @@ impl SelectItem for OrderSelectOption {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum StatusDialogHandle {
     Pin(WeakEntity<PinPromptContent>),
     Status(WeakEntity<StatusContent>),
@@ -659,9 +660,19 @@ impl ConfigViewModel {
                 }
             });
 
-            let result = blocking::unblock(move || {
-                DeviceRepo::write_all_config_blocking(method_clone, phy, led, apps, pin)
-            })
+            let progress = dialog.clone();
+            let result = dialog::device_request(
+                cx,
+                move || DeviceRepo::write_all_config_blocking(method_clone, phy, led, apps, pin),
+                move |msg, _, cx| match &progress {
+                    StatusDialogHandle::Pin(dh) => {
+                        let _ = dh.update(cx, |d, cx| d.set_loading_msg(msg, cx));
+                    }
+                    StatusDialogHandle::Status(dh) => {
+                        let _ = dh.update(cx, |d, cx| d.set_loading(msg, cx));
+                    }
+                },
+            )
             .await;
 
             let dialog_handle = dialog;
@@ -743,15 +754,14 @@ impl ConfigViewModel {
                     Err(e) => {
                         log::error!("Error saving config: {}", e);
 
-                        let raw = e.to_string();
-                        let err_msg = if method == DeviceMethod::Fido && raw.contains("0x3E") {
+                        let err_msg = if method == DeviceMethod::Fido
+                            && matches!(e, crate::error::PFError::Ctap(0x3e))
+                        {
                             tr!("shell.the_device_firmware_does_not_support").to_owned()
-                        } else if method == DeviceMethod::Fido && raw.contains("0x27") {
-                            tr!("config.configuration_denied_status_0x27_this_usually").to_owned()
                         } else {
                             rust_i18n::t!(
                                 "config.failed_to_apply_configuration",
-                                value = crate::language::diagnostic(&raw)
+                                value = crate::language::device_error(&e)
                             )
                             .into_owned()
                         };

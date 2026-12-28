@@ -230,8 +230,54 @@ pub(crate) fn device_label(label: &str) -> &str {
     }
 }
 
+fn ctap_diagnostic(code: u8) -> Option<&'static str> {
+    Some(match code {
+        0x27 => tr!("errors.confirmation_denied"),
+        0x2d => tr!("errors.cancelled"),
+        0x2f => tr!("errors.timeout"),
+        0x05 | 0x3a => tr!("errors.device_timeout"),
+        0x31 => tr!("errors.invalid_pin"),
+        0x32 => tr!("errors.pin_blocked"),
+        0x33 | 0x38 => tr!("passkeys.session_expired_please_unlock_again"),
+        0x34 => tr!("errors.pin_temporarily_blocked"),
+        0x35 => tr!("pin.required"),
+        0x36 => tr!("errors.pin_required"),
+        0x37 => tr!("errors.pin_policy"),
+        0x3b => tr!("pin.touch_key"),
+        _ => return None,
+    })
+}
+
+pub(crate) fn device_error(error: &crate::error::PFError) -> String {
+    use crate::error::PFError;
+    match error {
+        PFError::Ctap(code) => ctap_diagnostic(*code)
+            .map(str::to_owned)
+            .unwrap_or_else(|| error.to_string()),
+        PFError::ConfirmationTimeout => tr!("errors.timeout").into(),
+        PFError::Cancelled => tr!("errors.cancelled").into(),
+        PFError::DeviceTimeout => tr!("errors.device_timeout").into(),
+        _ => diagnostic(&error.to_string()),
+    }
+}
+
 // Keep unrecognized device diagnostics intact, including status codes.
 pub(crate) fn diagnostic(message: &str) -> String {
+    if message.ends_with("Device request cancelled") {
+        return tr!("errors.cancelled").into();
+    }
+    if let Some((_, code)) = message.rsplit_once("FIDO Operation Failed with Status: 0x")
+        && let Ok(code) = u8::from_str_radix(code, 16)
+        && let Some(reason) = ctap_diagnostic(code)
+    {
+        return reason.to_owned();
+    }
+    if message.ends_with("Timed out waiting for the security key") {
+        return tr!("errors.device_timeout").into();
+    }
+    if message.ends_with("Timed out waiting for confirmation") {
+        return tr!("errors.timeout").into();
+    }
     if let Some(prefix) = message.strip_suffix(&crate::error::PFError::HidAccessDenied.to_string())
     {
         return format!("{prefix}{}", tr!("errors.hid_access_denied"));

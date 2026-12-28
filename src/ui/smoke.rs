@@ -270,6 +270,68 @@ fn check_pin_fields(multiple_fields: bool, window: &mut Window, cx: &mut App) {
     assert!(!window.has_active_dialog(cx));
 }
 
+async fn check_confirmation_prompt(handle: gpui_kit::AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
+    let submitted = Rc::new(std::cell::OnceCell::new());
+    let prompt = submitted.clone();
+    handle
+        .update(cx, |_, window, cx| {
+            dialog::open_pin_prompt(
+                "Unlock",
+                "Enter PIN",
+                "PIN",
+                None,
+                "Unlock",
+                window,
+                cx,
+                move |_, dialog, _| {
+                    assert!(prompt.set(dialog).is_ok(), "duplicate PIN submission");
+                },
+            );
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+    cx.background_executor()
+        .timer(Duration::from_millis(20))
+        .await;
+    handle
+        .update(cx, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            let input = window
+                .focused_input(cx)
+                .unwrap()
+                .as_input()
+                .unwrap()
+                .clone();
+            input.update(cx, |state, cx| state.set_value("1234", window, cx));
+            window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+    let cancel = crate::hal::transport::ctap::Cancel::default();
+    handle
+        .update(cx, |_, window, cx| {
+            let dialog = submitted.get().expect("Enter submits the prompt");
+            for (message, token) in [
+                (tr!("pin.check_key"), None),
+                (tr!("pin.touch_key"), Some(cancel.clone())),
+            ] {
+                dialog
+                    .update(cx, |prompt, cx| prompt.set_progress(message, token, cx))
+                    .unwrap();
+                window.draw(cx).clear(cx);
+                window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+                window.draw(cx).clear(cx);
+                assert!(window.has_active_dialog(cx));
+            }
+            assert!(!cancel.requested());
+            window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx);
+            window.draw(cx).clear(cx);
+            assert!(!window.has_active_dialog(cx));
+        })
+        .unwrap();
+    assert!(cancel.requested());
+}
+
 #[test]
 fn default_theme_modes_and_pin_dialogs() {
     gpui_kit::platform::headless()
@@ -355,6 +417,7 @@ fn default_theme_modes_and_pin_dialogs() {
                         .unwrap();
                     cx.update(|cx| cx.set_reduce_motion(true));
                     super::screens::accounts::view_model::check_password_dialogs(handle, cx).await;
+                    check_confirmation_prompt(handle, cx).await;
                     cx.update(|cx| cx.set_reduce_motion(mode == ThemeMode::Light));
                     for fields in [3, 2, 1] {
                         handle

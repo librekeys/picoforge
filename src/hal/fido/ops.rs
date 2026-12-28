@@ -15,26 +15,64 @@ use std::collections::BTreeMap;
 
 use crate::error::PFError;
 use crate::hal::fido::constants::*;
+use crate::hal::transport::ctap::INTERACTIVE_TIMEOUT_MS;
 use crate::hal::transport::{ctap::CtapIo, fido::CTAPHID_CBOR};
+use zeroize::Zeroizing;
 
 /// Returned by [`FidoOperations::credential_management_enumerate_rps`]. Each entry represents one RP stored on the authenticator.
 #[derive(Debug, Clone)]
 pub struct EnumerateRpResponse {
-    pub rp: Value,
+    pub id: String,
+    pub name: String,
     pub rp_id_hash: Vec<u8>,
-    #[allow(dead_code)]
-    pub total_rps: Option<usize>,
 }
 
 /// Response from enumerating a credential via credential management.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct EnumerateCredentialResponse {
-    pub user: Value,
-    pub credential_id: Value,
-    pub public_key: Value,
-    #[allow(dead_code)]
-    pub total_credentials: Option<usize>,
+    pub user: BTreeMap<Value, Value>,
+    pub credential_id: Vec<u8>,
+}
+
+fn enumerate<T>(
+    transport: &impl CtapIo,
+    begin: &[u8],
+    next: CredentialMgmtSubCommand,
+    count: CredentialMgmtResponseParam,
+    parse: impl Fn(&BTreeMap<Value, Value>) -> Result<T, PFError>,
+) -> Result<Vec<T>, PFError> {
+    let mut reply = match transport.send_cbor(CTAPHID_CBOR, begin) {
+        Err(PFError::Ctap(0x2e)) => return Ok(Vec::new()),
+        reply => reply?,
+    };
+    let mut results = Vec::new();
+    let mut total = 1;
+    loop {
+        let fields: BTreeMap<Value, Value> = from_slice(&reply)
+            .map_err(|e| PFError::Io(format!("Invalid credential response: {e}")))?;
+        if results.is_empty() {
+            total = match fields.get(&Value::Integer(count as i128)) {
+                None => 1,
+                Some(Value::Integer(n @ 1..=65535)) => *n as usize,
+                _ => {
+                    return Err(PFError::Device(
+                        "Invalid credential enumeration count".into(),
+                    ));
+                }
+            };
+        }
+        results.push(parse(&fields)?);
+        if results.len() == total {
+            return Ok(results);
+        }
+        let request = [
+            CtapCommand::CredentialMgmt as u8,
+            0xa1,
+            CredentialMgmtParam::SubCommand as u8,
+            next as u8,
+        ];
+        reply = transport.send_cbor(CTAPHID_CBOR, &request)?;
+    }
 }
 
 /// Low-level CTAP2 operations implemented on the selected CTAP transport.
@@ -66,14 +104,14 @@ pub trait FidoOperations {
     /// Retrieve the authenticator's ECDH P-256 public key for PIN token exchange.
     fn get_key_agreement(&self) -> Result<Value, PFError>;
     /// Derive a PIN token from the user-supplied PIN.
-    fn get_pin_token(&self, pin: &str) -> Result<Vec<u8>, PFError>;
+    fn get_pin_token(&self, pin: &str) -> Result<Zeroizing<Vec<u8>>, PFError>;
     /// Derive a PIN token scoped to specific permissions (e.g. credential management).
     fn get_pin_token_with_permission(
         &self,
         pin: &str,
         permissions: PinUvAuthTokenPermissions,
         rp_id: Option<String>,
-    ) -> Result<Vec<u8>, PFError>;
+    ) -> Result<Zeroizing<Vec<u8>>, PFError>;
     /// Set a new PIN on the authenticator.
     fn set_pin(&self, new_pin: &str) -> Result<(), PFError>;
     /// Change an existing PIN on the authenticator.
@@ -99,12 +137,12 @@ pub trait FidoOperations {
     /// Enumerate all relying parties stored on the authenticator.
     fn credential_management_enumerate_rps(
         &self,
-        pin: &str,
+        pin_token: &[u8],
     ) -> Result<Vec<EnumerateRpResponse>, PFError>;
     /// Enumerate all credentials for a given relying party.
     fn credential_management_enumerate_credentials(
         &self,
-        pin: &str,
+        pin_token: &[u8],
         rp_id_hash: &[u8],
     ) -> Result<Vec<EnumerateCredentialResponse>, PFError>;
     /// Delete a credential from the authenticator.
@@ -220,12 +258,8 @@ impl<T: CtapIo> FidoOperations for T {
         payload.extend(config_payload_cbor);
 
         log::debug!("Sending config command...");
-        self.send_cbor(CTAPHID_CBOR, &payload).map_err(|e| {
-            log::error!("Failed to send FIDO config: {}", e);
-            PFError::Device(format!("FIDO config failed: {}", e))
-        })?;
-
-        Ok(())
+        self.send_cbor_with_timeout(CTAPHID_CBOR, &payload, INTERACTIVE_TIMEOUT_MS)
+            .map(|_| ())
     }
 
     /// Send CTAP_VENDOR_EA (0x04) with GenerateCsr sub-command and return the raw DER bytes.
@@ -331,7 +365,7 @@ impl<T: CtapIo> FidoOperations for T {
         let mut payload = vec![CtapCommand::Config as u8];
         payload.extend(config_payload_cbor);
 
-        self.send_cbor(CTAPHID_CBOR, &payload)
+        self.send_cbor_with_timeout(CTAPHID_CBOR, &payload, INTERACTIVE_TIMEOUT_MS)
     }
 
     /// Send authenticatorConfig command to enable Enterprise attestation.
@@ -392,13 +426,13 @@ impl<T: CtapIo> FidoOperations for T {
                 log::error!("Failed to send setMinPINLength config: {}", error_string);
 
                 // Check for PIN policy violation (0x37) - cannot decrease min PIN length
-                if error_string.contains("0x37") {
+                if matches!(e, PFError::Ctap(0x37)) {
                     return Err(PFError::Device(
                         "Cannot decrease minimum PIN length. The FIDO2 security policy only allows increasing the minimum PIN length, not decreasing it. A device reset is required to lower the minimum.".into()
                     ));
                 }
 
-                Err(PFError::Device(format!("setMinPINLength failed: {}", e)))
+                Err(e)
             }
         }
     }
@@ -437,7 +471,7 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     /// Obtain an encrypted PIN token using the standard getPinToken flow.
-    fn get_pin_token(&self, pin: &str) -> Result<Vec<u8>, PFError> {
+    fn get_pin_token(&self, pin: &str) -> Result<Zeroizing<Vec<u8>>, PFError> {
         log::info!("Starting custom get_pin_token (Subcommand 0x05)...");
 
         // 1. Get Authenticator Key Agreement
@@ -521,18 +555,16 @@ impl<T: CtapIo> FidoOperations for T {
         let val: Value = from_slice(&response).map_err(|e| PFError::Io(e.to_string()))?;
 
         if let Value::Map(m) = val {
-            log::debug!("getPinToken response: {:?}", m);
             match m.get(&Value::Integer(ClientPinResponseParam::PinToken as i128)) {
                 Some(Value::Bytes(token_enc)) => {
                     // Decrypt the PIN token using shared secret (AES-256-CBC, IV=0)
-                    let mut token_buf = token_enc.clone();
-                    let decrypted =
-                        cbc::Decryptor::<aes::Aes256>::new_from_slices(shared_secret_bytes, &iv)
-                            .map_err(|_| PFError::Device("Failed to create decryptor".into()))?
-                            .decrypt_padded::<NoPadding>(&mut token_buf)
-                            .map_err(|_| PFError::Device("Failed to decrypt PIN token".into()))?;
+                    let mut token_buf = Zeroizing::new(token_enc.clone());
+                    cbc::Decryptor::<aes::Aes256>::new_from_slices(shared_secret_bytes, &iv)
+                        .map_err(|_| PFError::Device("Failed to create decryptor".into()))?
+                        .decrypt_padded::<NoPadding>(&mut token_buf)
+                        .map_err(|_| PFError::Device("Failed to decrypt PIN token".into()))?;
                     log::info!("Successfully obtained and decrypted PIN token (Subcommand 0x05).");
-                    Ok(decrypted.to_vec())
+                    Ok(token_buf)
                 }
                 _ => Err(PFError::Device("pinToken not found in response".into())),
             }
@@ -547,7 +579,7 @@ impl<T: CtapIo> FidoOperations for T {
         pin: &str,
         permissions: PinUvAuthTokenPermissions,
         rp_id: Option<String>,
-    ) -> Result<Vec<u8>, PFError> {
+    ) -> Result<Zeroizing<Vec<u8>>, PFError> {
         log::info!(
             "Starting custom get_pin_token_with_permission (Subcommand 0x09, permissions: {:?})...",
             permissions
@@ -610,20 +642,12 @@ impl<T: CtapIo> FidoOperations for T {
         encryptor.encrypt_block(&mut block);
         let pin_hash_enc = block.to_vec();
 
-        // 6. Send getPinUvAuthTokenUsingPinWithPermissions command (Subcommand 0x09)
-
-        // 7. Send getPinUvAuthTokenUsingPinWithPermissions command (Subcommand 0x09)
-
         let mut payload = vec![CtapCommand::ClientPin as u8];
         let cose_key_bytes = self.encode_cose_key(
             &platform_public_key_bytes.as_ref()[1..33],
             &platform_public_key_bytes.as_ref()[33..65],
         );
 
-        log::trace!(
-            "Encrypted PIN hash (first 4 bytes): {:?}",
-            &pin_hash_enc[..4]
-        );
         let payload_cbor = self.encode_client_pin_params(
             ClientPinSubCommand::GetPinUvAuthTokenUsingPinWithPermissions,
             &cose_key_bytes,
@@ -634,26 +658,21 @@ impl<T: CtapIo> FidoOperations for T {
         payload.extend(payload_cbor);
 
         log::debug!("Sending getPinUvAuthTokenUsingPinWithPermissions command...");
-        let response = self.send_cbor(CTAPHID_CBOR, &payload)?;
-        log::debug!(
-            "getPinUvAuthTokenUsingPinWithPermissions response: {:?}",
-            response
-        );
+        let response =
+            self.send_cbor_with_timeout(CTAPHID_CBOR, &payload, INTERACTIVE_TIMEOUT_MS)?;
         let val: Value = from_slice(&response).map_err(|e| PFError::Io(e.to_string()))?;
 
         if let Value::Map(m) = val {
-            log::debug!("getPinUvAuthTokenUsingPinWithPermissions response: {:?}", m);
             match m.get(&Value::Integer(ClientPinResponseParam::PinToken as i128)) {
                 Some(Value::Bytes(token_enc)) => {
                     // Decrypt the PIN token using shared secret (AES-256-CBC, IV=0)
-                    let mut token_buf = token_enc.clone();
-                    let decrypted =
-                        cbc::Decryptor::<aes::Aes256>::new_from_slices(shared_secret_bytes, &iv)
-                            .map_err(|_| PFError::Device("Failed to create decryptor".into()))?
-                            .decrypt_padded::<NoPadding>(&mut token_buf)
-                            .map_err(|_| PFError::Device("Failed to decrypt PIN token".into()))?;
+                    let mut token_buf = Zeroizing::new(token_enc.clone());
+                    cbc::Decryptor::<aes::Aes256>::new_from_slices(shared_secret_bytes, &iv)
+                        .map_err(|_| PFError::Device("Failed to create decryptor".into()))?
+                        .decrypt_padded::<NoPadding>(&mut token_buf)
+                        .map_err(|_| PFError::Device("Failed to decrypt PIN token".into()))?;
                     log::info!("Successfully obtained and decrypted PIN token (Subcommand 0x09).");
-                    Ok(decrypted.to_vec())
+                    Ok(token_buf)
                 }
                 _ => Err(PFError::Device(
                     "pinUvAuthToken not found in response".into(),
@@ -668,13 +687,8 @@ impl<T: CtapIo> FidoOperations for T {
     fn set_pin(&self, new_pin: &str) -> Result<(), PFError> {
         log::info!("Starting custom set_pin (Subcommand 0x03)...");
 
-        if new_pin.len() < 4 {
-            return Err(PFError::Device("PIN must be at least 4 characters".into()));
-        }
-        if new_pin.len() > 63 {
-            return Err(PFError::Device(
-                "PIN must be less than 64 characters".into(),
-            ));
+        if new_pin.chars().count() < 4 || new_pin.len() > 63 || new_pin.contains('\0') {
+            return Err(PFError::Ctap(0x37));
         }
 
         // 1. Get Authenticator Key Agreement
@@ -724,7 +738,7 @@ impl<T: CtapIo> FidoOperations for T {
         let shared_secret_bytes = shared_secret.as_ref();
 
         // 5. Encrypt newPinEnc
-        let mut padded_new_pin = [0u8; 64];
+        let mut padded_new_pin = Zeroizing::new([0u8; 64]);
         let bytes = new_pin.as_bytes();
         padded_new_pin[..bytes.len()].copy_from_slice(bytes);
 
@@ -766,35 +780,16 @@ impl<T: CtapIo> FidoOperations for T {
         payload.extend(payload_cbor);
 
         log::debug!("Sending setPin command...");
-        match self.send_cbor(CTAPHID_CBOR, &payload) {
-            Ok(_) => {
-                log::info!("Successfully set new PIN.");
-                Ok(())
-            }
-            Err(e) => {
-                let error_string = e.to_string();
-                log::error!("Failed to send setPin config: {}", error_string);
-                if error_string.contains("0x37") {
-                    return Err(PFError::Device(
-                        "New PIN violates policy (e.g. too short).".into(),
-                    ));
-                }
-                Err(PFError::Device(format!("setPin failed: {}", e)))
-            }
-        }
+        self.send_cbor_with_timeout(CTAPHID_CBOR, &payload, INTERACTIVE_TIMEOUT_MS)
+            .map(|_| ())
     }
 
     /// Change the authenticator PIN (sub-command 0x04).
     fn change_pin(&self, current_pin: &str, new_pin: &str) -> Result<(), PFError> {
         log::info!("Starting custom change_pin (Subcommand 0x04)...");
 
-        if new_pin.len() < 4 {
-            return Err(PFError::Device("PIN must be at least 4 characters".into()));
-        }
-        if new_pin.len() > 63 {
-            return Err(PFError::Device(
-                "PIN must be less than 64 characters".into(),
-            ));
+        if new_pin.chars().count() < 4 || new_pin.len() > 63 || new_pin.contains('\0') {
+            return Err(PFError::Ctap(0x37));
         }
 
         // 1. Get Authenticator Key Agreement
@@ -854,7 +849,7 @@ impl<T: CtapIo> FidoOperations for T {
         let pin_hash_enc = block.to_vec();
 
         // 6. Encrypt newPinEnc
-        let mut padded_new_pin = [0u8; 64];
+        let mut padded_new_pin = Zeroizing::new([0u8; 64]);
         let bytes = new_pin.as_bytes();
         padded_new_pin[..bytes.len()].copy_from_slice(bytes);
 
@@ -902,30 +897,8 @@ impl<T: CtapIo> FidoOperations for T {
         payload.extend(payload_cbor);
 
         log::debug!("Sending changePin command...");
-        match self.send_cbor(CTAPHID_CBOR, &payload) {
-            Ok(_) => {
-                log::info!("Successfully changed PIN.");
-                Ok(())
-            }
-            Err(e) => {
-                let error_string = e.to_string();
-                log::error!("Failed to send changePin config: {}", error_string);
-                if error_string.contains("0x31") {
-                    return Err(PFError::Device("Invalid current PIN (0x31). Please check that you entered the correct PIN.".into()));
-                }
-                if error_string.contains("0x32") {
-                    return Err(PFError::Device(
-                        "PIN blocked (0x32). Device reset may be required.".into(),
-                    ));
-                }
-                if error_string.contains("0x37") {
-                    return Err(PFError::Device(
-                        "New PIN violates policy (e.g. too short).".into(),
-                    ));
-                }
-                Err(PFError::Device(format!("changePin failed: {}", e)))
-            }
-        }
+        self.send_cbor_with_timeout(CTAPHID_CBOR, &payload, INTERACTIVE_TIMEOUT_MS)
+            .map(|_| ())
     }
 
     /// Sign an authenticatorConfig command using HMAC-SHA-256.
@@ -1003,27 +976,14 @@ impl<T: CtapIo> FidoOperations for T {
     /// Enumerate all Relying Parties stored on the authenticator.
     fn credential_management_enumerate_rps(
         &self,
-        pin: &str,
+        pin_token: &[u8],
     ) -> Result<Vec<EnumerateRpResponse>, PFError> {
         log::info!("Starting custom credential_management_enumerate_rps...");
 
-        // 1. Get PIN token with CREDENTIAL_MANAGEMENT permission
-        let pin_token = self.get_pin_token_with_permission(
-            pin,
-            PinUvAuthTokenPermissions::CREDENTIAL_MANAGEMENT,
-            None,
-        )?;
-
-        let mut all_rps = Vec::new();
-
-        // 2. EnumerateRpsBegin (Subcommand 0x02)
-        // let sub_params = BTreeMap::new();
-        // let sub_params_bytes = to_vec(&Value::Map(sub_params.clone())).unwrap();
-
         let pin_auth = self.sign_credential_mgmt_command(
-            &pin_token,
+            pin_token,
             CredentialMgmtSubCommand::EnumerateRpsBegin as u8,
-            None, // sub_params_bytes
+            None,
         );
 
         let mut mgmt_map = BTreeMap::new();
@@ -1043,121 +1003,49 @@ impl<T: CtapIo> FidoOperations for T {
         let mut payload = vec![CtapCommand::CredentialMgmt as u8];
         payload.extend(to_vec(&Value::Map(mgmt_map)).map_err(|e| PFError::Io(e.to_string()))?);
 
-        let response = match self.send_cbor(CTAPHID_CBOR, &payload) {
-            Ok(r) => r,
-            Err(e) => {
-                if e.to_string().contains("0x2E") {
-                    log::info!("No credentials found on device (0x2E)");
-                    return Ok(Vec::new());
+        enumerate(
+            self,
+            &payload,
+            CredentialMgmtSubCommand::EnumerateRpsGetNextRp,
+            CredentialMgmtResponseParam::TotalRps,
+            |fields| {
+                let Some(Value::Map(site)) =
+                    fields.get(&Value::Integer(CredentialMgmtResponseParam::Rp as i128))
+                else {
+                    return Err(PFError::Device("Missing relying party".into()));
+                };
+                let Some(Value::Bytes(hash)) = fields.get(&Value::Integer(
+                    CredentialMgmtResponseParam::RpIdHash as i128,
+                )) else {
+                    return Err(PFError::Device("Missing relying party hash".into()));
+                };
+                let Some(Value::Text(id)) = site.get(&Value::Text("id".into())) else {
+                    return Err(PFError::Device("Missing relying party identifier".into()));
+                };
+                if hash.len() != 32 || id.is_empty() {
+                    return Err(PFError::Device("Invalid relying party identifier".into()));
                 }
-                return Err(e);
-            }
-        };
-
-        let val: Value = from_slice(&response).map_err(|e| PFError::Io(e.to_string()))?;
-        let mut total_rps = None;
-
-        if let Value::Map(m) = &val {
-            let rp = m
-                .get(&Value::Integer(CredentialMgmtResponseParam::Rp as i128))
-                .cloned()
-                .ok_or_else(|| {
-                    PFError::Device("RP not found in EnumerateRpsBegin response".into())
-                })?;
-            let rp_id_hash = match m.get(&Value::Integer(
-                CredentialMgmtResponseParam::RpIdHash as i128,
-            )) {
-                Some(Value::Bytes(b)) => b.clone(),
-                _ => {
-                    return Err(PFError::Device(
-                        "RpIdHash not found in EnumerateRpsBegin response".into(),
-                    ));
-                }
-            };
-            if let Some(Value::Integer(t)) = m.get(&Value::Integer(
-                CredentialMgmtResponseParam::TotalRps as i128,
-            )) {
-                total_rps = Some(*t as usize);
-            }
-
-            all_rps.push(EnumerateRpResponse {
-                rp,
-                rp_id_hash,
-                total_rps,
-            });
-        }
-
-        // 3. EnumerateRpsGetNextRp (Subcommand 0x03)
-        let num_to_fetch = total_rps.unwrap_or(1);
-        while all_rps.len() < num_to_fetch {
-            let mut mgmt_map = BTreeMap::new();
-            mgmt_map.insert(
-                Value::Integer(CredentialMgmtParam::SubCommand as i128),
-                Value::Integer(CredentialMgmtSubCommand::EnumerateRpsGetNextRp as i128),
-            );
-
-            let mut payload = vec![CtapCommand::CredentialMgmt as u8];
-            payload.extend(to_vec(&Value::Map(mgmt_map)).map_err(|e| PFError::Io(e.to_string()))?);
-
-            match self.send_cbor(CTAPHID_CBOR, &payload) {
-                Ok(rsp) => {
-                    let val: Value = from_slice(&rsp).map_err(|e| PFError::Io(e.to_string()))?;
-                    if let Value::Map(m) = val {
-                        let rp = m
-                            .get(&Value::Integer(CredentialMgmtResponseParam::Rp as i128))
-                            .cloned()
-                            .ok_or_else(|| {
-                                PFError::Device(
-                                    "RP not found in EnumerateRpsGetNextRp response".into(),
-                                )
-                            })?;
-                        let rp_id_hash = match m.get(&Value::Integer(
-                            CredentialMgmtResponseParam::RpIdHash as i128,
-                        )) {
-                            Some(Value::Bytes(b)) => b.clone(),
-                            _ => {
-                                return Err(PFError::Device(
-                                    "RpIdHash not found in EnumerateRpsGetNextRp response".into(),
-                                ));
-                            }
-                        };
-                        all_rps.push(EnumerateRpResponse {
-                            rp,
-                            rp_id_hash,
-                            total_rps,
-                        });
-                    }
-                }
-                Err(e) => {
-                    if e.to_string().contains("0x2E") {
-                        break;
-                    }
-                    return Err(e);
-                }
-            }
-        }
-
-        Ok(all_rps)
+                let name = match site.get(&Value::Text("name".into())) {
+                    Some(Value::Text(name)) if !name.is_empty() => name,
+                    _ => id,
+                };
+                Ok(EnumerateRpResponse {
+                    id: id.clone(),
+                    name: name.clone(),
+                    rp_id_hash: hash.clone(),
+                })
+            },
+        )
     }
 
     /// Enumerate all credentials registered under a specific Relying Party.
     fn credential_management_enumerate_credentials(
         &self,
-        pin: &str,
+        pin_token: &[u8],
         rp_id_hash: &[u8],
     ) -> Result<Vec<EnumerateCredentialResponse>, PFError> {
         log::info!("Starting custom credential_management_enumerate_credentials...");
 
-        // 1. Get PIN token with CREDENTIAL_MANAGEMENT permission
-        let pin_token = self.get_pin_token_with_permission(
-            pin,
-            PinUvAuthTokenPermissions::CREDENTIAL_MANAGEMENT,
-            None,
-        )?;
-
-        let mut all_creds = Vec::new();
-
-        // 2. EnumerateCredentialsBegin (Subcommand 0x04)
         let mut sub_params = BTreeMap::new();
         sub_params.insert(
             Value::Integer(0x01), // rpIdHash
@@ -1166,7 +1054,7 @@ impl<T: CtapIo> FidoOperations for T {
         let sub_params_bytes = to_vec(&Value::Map(sub_params.clone())).unwrap();
 
         let pin_auth = self.sign_credential_mgmt_command(
-            &pin_token,
+            pin_token,
             CredentialMgmtSubCommand::EnumerateCredentialsBegin as u8,
             Some(&sub_params_bytes),
         );
@@ -1192,124 +1080,41 @@ impl<T: CtapIo> FidoOperations for T {
         let mut payload = vec![CtapCommand::CredentialMgmt as u8];
         payload.extend(to_vec(&Value::Map(mgmt_map)).map_err(|e| PFError::Io(e.to_string()))?);
 
-        let response = match self.send_cbor(CTAPHID_CBOR, &payload) {
-            Ok(r) => r,
-            Err(e) => {
-                if e.to_string().contains("0x2E") {
-                    return Ok(Vec::new());
-                }
-                return Err(e);
-            }
-        };
-
-        let val: Value = from_slice(&response).map_err(|e| PFError::Io(e.to_string()))?;
-        let mut total_creds = None;
-
-        if let Value::Map(m) = &val {
-            let user = m
-                .get(&Value::Integer(CredentialMgmtResponseParam::User as i128))
-                .cloned()
-                .ok_or_else(|| {
-                    PFError::Device("User not found in EnumerateCredentialsBegin response".into())
-                })?;
-            let credential_id = m
-                .get(&Value::Integer(
+        enumerate(
+            self,
+            &payload,
+            CredentialMgmtSubCommand::EnumerateCredentialsGetNextCredential,
+            CredentialMgmtResponseParam::TotalCredentials,
+            |fields| {
+                let Some(Value::Map(user)) =
+                    fields.get(&Value::Integer(CredentialMgmtResponseParam::User as i128))
+                else {
+                    return Err(PFError::Device("Missing passkey user".into()));
+                };
+                let Some(Value::Map(descriptor)) = fields.get(&Value::Integer(
                     CredentialMgmtResponseParam::CredentialId as i128,
-                ))
-                .cloned()
-                .ok_or_else(|| {
-                    PFError::Device(
-                        "CredentialId not found in EnumerateCredentialsBegin response".into(),
+                )) else {
+                    return Err(PFError::Device("Missing passkey descriptor".into()));
+                };
+                let Some(Value::Bytes(id)) = descriptor.get(&Value::Text("id".into())) else {
+                    return Err(PFError::Device("Missing passkey identifier".into()));
+                };
+                if id.is_empty()
+                    || !matches!(
+                        fields.get(&Value::Integer(
+                            CredentialMgmtResponseParam::PublicKey as i128
+                        )),
+                        Some(Value::Map(_))
                     )
-                })?;
-            let public_key = m
-                .get(&Value::Integer(
-                    CredentialMgmtResponseParam::PublicKey as i128,
-                ))
-                .cloned()
-                .ok_or_else(|| {
-                    PFError::Device(
-                        "PublicKey not found in EnumerateCredentialsBegin response".into(),
-                    )
-                })?;
-            if let Some(Value::Integer(t)) = m.get(&Value::Integer(
-                CredentialMgmtResponseParam::TotalCredentials as i128,
-            )) {
-                total_creds = Some(*t as usize);
-            }
-
-            all_creds.push(EnumerateCredentialResponse {
-                user,
-                credential_id,
-                public_key,
-                total_credentials: total_creds,
-            });
-        }
-
-        // 3. EnumerateCredentialsGetNextCredential (Subcommand 0x05)
-        let num_to_fetch = total_creds.unwrap_or(1);
-        while all_creds.len() < num_to_fetch {
-            let mut mgmt_map = BTreeMap::new();
-            mgmt_map.insert(
-                Value::Integer(CredentialMgmtParam::SubCommand as i128),
-                Value::Integer(
-                    CredentialMgmtSubCommand::EnumerateCredentialsGetNextCredential as i128,
-                ),
-            );
-
-            let mut payload = vec![CtapCommand::CredentialMgmt as u8];
-            payload.extend(to_vec(&Value::Map(mgmt_map)).map_err(|e| PFError::Io(e.to_string()))?);
-
-            match self.send_cbor(CTAPHID_CBOR, &payload) {
-                Ok(rsp) => {
-                    let val: Value = from_slice(&rsp).map_err(|e| PFError::Io(e.to_string()))?;
-                    if let Value::Map(m) = val {
-                        let user = m
-                            .get(&Value::Integer(CredentialMgmtResponseParam::User as i128))
-                            .cloned()
-                            .ok_or_else(|| {
-                                PFError::Device(
-                                    "User not found in EnumerateCredentialsGetNextCredential response"
-                                        .into(),
-                                )
-                            })?;
-                        let credential_id = m
-                            .get(&Value::Integer(CredentialMgmtResponseParam::CredentialId as i128))
-                            .cloned()
-                            .ok_or_else(|| {
-                                PFError::Device(
-                                    "CredentialId not found in EnumerateCredentialsGetNextCredential response"
-                                        .into(),
-                                )
-                            })?;
-                        let public_key = m
-                            .get(&Value::Integer(CredentialMgmtResponseParam::PublicKey as i128))
-                            .cloned()
-                            .ok_or_else(|| {
-                                PFError::Device(
-                                    "PublicKey not found in EnumerateCredentialsGetNextCredential response"
-                                        .into(),
-                                )
-                            })?;
-
-                        all_creds.push(EnumerateCredentialResponse {
-                            user,
-                            credential_id,
-                            public_key,
-                            total_credentials: total_creds,
-                        });
-                    }
+                {
+                    return Err(PFError::Device("Invalid passkey identifier".into()));
                 }
-                Err(e) => {
-                    if e.to_string().contains("0x2E") {
-                        break;
-                    }
-                    return Err(e);
-                }
-            }
-        }
-
-        Ok(all_creds)
+                Ok(EnumerateCredentialResponse {
+                    user: user.clone(),
+                    credential_id: id.clone(),
+                })
+            },
+        )
     }
 
     /// Delete a specific credential from the authenticator.
@@ -1451,8 +1256,7 @@ impl<T: CtapIo> FidoOperations for T {
         full_payload.extend(inner);
         // CONFIG_WRITE can involve flash erasure/write which takes
         // several seconds on RP2040 — use a generous timeout.
-        const CONFIG_WRITE_TIMEOUT_MS: i32 = 30_000;
-        self.send_cbor_with_timeout(CTAPHID_CBOR, &full_payload, CONFIG_WRITE_TIMEOUT_MS)
+        self.send_cbor_with_timeout(CTAPHID_CBOR, &full_payload, INTERACTIVE_TIMEOUT_MS)
             .map(|_| ())
     }
 
@@ -1498,9 +1302,7 @@ impl<T: CtapIo> FidoOperations for T {
     }
 
     fn send_rs_key_vendor(&self, payload: &[u8]) -> Result<(u8, Option<Value>), PFError> {
-        // Touch-gated variants block until the button is pressed — allow ~30 s.
-        const VENDOR_TOUCH_TIMEOUT_MS: i32 = 32_000;
-        let resp = self.send_raw_with_timeout(CTAPHID_CBOR, payload, VENDOR_TOUCH_TIMEOUT_MS)?;
+        let resp = self.send_raw_with_timeout(CTAPHID_CBOR, payload, INTERACTIVE_TIMEOUT_MS)?;
         if resp.is_empty() {
             return Err(PFError::Device("empty vendor response".into()));
         }
@@ -1561,8 +1363,7 @@ impl<T: CtapIo> FidoOperations for T {
         let mut payload = vec![CtapCommand::Config as u8];
         payload.extend(cbor);
         // A soft-lock toggle waits on a touch — allow ~30 s.
-        const AUTCFG_TIMEOUT_MS: i32 = 32_000;
-        self.send_cbor_with_timeout(CTAPHID_CBOR, &payload, AUTCFG_TIMEOUT_MS)
+        self.send_cbor_with_timeout(CTAPHID_CBOR, &payload, INTERACTIVE_TIMEOUT_MS)
             .map(|_| ())
     }
 

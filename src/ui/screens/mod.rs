@@ -57,16 +57,29 @@ fn open_pin_setup(device: &Entity<DeviceRepo>, required: bool, window: &mut Wind
         }
         let device = device.clone();
         let selected = selected.clone();
+        let pin = zeroize::Zeroizing::new(pin);
         cx.spawn(async move |cx| {
-            let result =
-                blocking::unblock(move || DeviceRepo::change_fido_pin_blocking(None, pin)).await;
+            let progress = handle.clone();
+            let key = selected.clone();
+            let result = dialog::device_request(
+                cx,
+                move || DeviceRepo::change_fido_pin_blocking(key, None, &pin),
+                move |msg, _, cx| {
+                    let _ = progress.update(cx, |d, cx| d.set_progress(msg, cx));
+                },
+            )
+            .await;
             cx.update(|cx| {
-                if result.is_ok() && device.read(cx).selected_key == selected {
+                if device.read(cx).selected_key != selected || device.read(cx).status.is_none() {
+                    let _ = handle.update(cx, |d, cx| d.set_error(tr!("pin.changed").into(), cx));
+                    return;
+                }
+                if result.is_ok() {
                     device.update(cx, |repo, cx| repo.update_fido_info(cx));
                 }
                 let _ = handle.update(cx, |d, cx| match result {
                     Ok(_) => d.set_success(tr!("lock.pin_set_up_successfully").into(), cx),
-                    Err(error) => d.set_error(error, cx),
+                    Err(error) => d.set_error(crate::language::device_error(&error), cx),
                 });
             });
         })

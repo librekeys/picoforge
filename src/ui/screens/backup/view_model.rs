@@ -138,7 +138,10 @@ impl BackupViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = blocking::unblock(move || DeviceRepo::backup_export_blocking(pin)).await;
+            let res = dialog::status_request(cx, &status, move || {
+                DeviceRepo::backup_export_blocking(pin)
+            })
+            .await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
@@ -247,7 +250,7 @@ impl BackupViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = blocking::unblock(op).await;
+            let res = dialog::status_request(cx, &status, op).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {

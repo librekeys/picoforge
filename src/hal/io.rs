@@ -332,33 +332,42 @@ pub(crate) fn get_fido_info() -> Result<FidoDeviceInfo, PFError> {
 
 /// Change the FIDO PIN from `current_pin` to `new_pin`.
 pub(crate) fn change_fido_pin(
-    current_pin: Option<String>,
-    new_pin: String,
-) -> Result<String, String> {
-    fido::change_fido_pin(current_pin, new_pin)
+    key: Option<KeyIdentity>,
+    current_pin: Option<&str>,
+    new_pin: &str,
+) -> Result<(), PFError> {
+    fido::change_fido_pin(key, current_pin, new_pin)
 }
 
 /// Set a new minimum PIN length on the authenticator.
 pub(crate) fn set_min_pin_length(
-    current_pin: String,
+    key: Option<KeyIdentity>,
+    current_pin: &str,
     min_pin_length: u8,
-) -> Result<String, String> {
-    fido::set_min_pin_length(current_pin, min_pin_length)
+) -> Result<(), PFError> {
+    fido::set_min_pin_length(key, current_pin, min_pin_length)
 }
 
 /// Enumerate all credentials stored on the authenticator.
-pub fn get_credentials(pin: String) -> Result<Vec<StoredCredential>, String> {
-    fido::get_credentials(pin)
+pub(crate) fn get_credentials(
+    key: Option<KeyIdentity>,
+    pin: &str,
+) -> Result<Vec<StoredCredential>, PFError> {
+    fido::get_credentials(key, pin)
 }
 
 /// Delete a credential from the authenticator by credential ID.
-pub fn delete_credential(pin: String, credential_id: String) -> Result<String, String> {
-    fido::delete_credential(pin, credential_id)
+pub(crate) fn delete_credential(
+    key: Option<KeyIdentity>,
+    pin: &str,
+    credential_id: String,
+) -> Result<(), PFError> {
+    fido::delete_credential(key, pin, credential_id)
 }
 
 /// Perform a factory reset on the authenticator.
-pub fn reset_device() -> Result<String, String> {
-    fido::reset_device()
+pub(crate) fn reset_device(key: Option<KeyIdentity>) -> Result<(), PFError> {
+    fido::reset_device(key)
 }
 
 /// Enable enterprise attestation on the authenticator.
@@ -499,7 +508,10 @@ pub fn offboard(serial: String) -> Result<crate::hal::offboard::OffboardReport, 
     steps.push(step("openpgp", openpgp_reset().map_err(|e| e.to_string())));
 
     // FIDO factory reset (touch) — must precede the checkpoint so RESET is logged.
-    steps.push(step("fido_reset", reset_device().map(|_| ())));
+    steps.push(step(
+        "fido_reset",
+        reset_device(active_device()).map_err(|error| error.to_string()),
+    ));
 
     // Org attestation — clear only if one is installed.
     match att_status() {

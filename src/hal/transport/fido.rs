@@ -9,11 +9,13 @@
 use rand::RngExt;
 use std::time::Duration;
 
+use super::ctap::{self, Progress};
 use crate::error::PFError;
 use crate::hal::types::{FirmwareType, KeyIdentity};
 
 /// Size of a single USB HID report in bytes (CTAP2 §11.2 mandates 64-byte reports).
 const HID_REPORT_SIZE: usize = 64;
+const MAX_MESSAGE: usize = HID_REPORT_SIZE - 7 + 128 * (HID_REPORT_SIZE - 5);
 
 /// FIDO Alliance HID Usage Page identifier.
 const HID_USAGE_PAGE_FIDO: u16 = 0xF1D0;
@@ -29,6 +31,7 @@ pub const CTAPHID_CBOR: u8 = 0x90;
 
 /// CTAPHID ERROR response byte (0xBF).
 const CTAPHID_ERROR: u8 = 0xBF;
+const CTAPHID_CANCEL: u8 = 0x91;
 
 /// CTAPHID KEEPALIVE status byte (0xBB).
 const CTAPHID_KEEPALIVE: u8 = 0xBB;
@@ -217,14 +220,15 @@ impl HidTransport {
         log::debug!("Initializing CTAPHID channel...");
 
         let mut stale_packet_buffer = [0u8; HID_REPORT_SIZE];
-        while let Ok(n) = device.read_timeout(&mut stale_packet_buffer[..], HID_READ_TIMEOUT_MS) {
-            if n == 0 {
+        let drain_start = std::time::Instant::now();
+        while drain_start.elapsed() < Duration::from_millis(100) {
+            if device
+                .read_timeout(&mut stale_packet_buffer, HID_READ_TIMEOUT_MS)
+                .map_err(|e| hid_error(e, "Draining stale HID reports"))?
+                == 0
+            {
                 break;
             }
-            log::trace!(
-                "Drained stale HID packet: {:02X?}",
-                &stale_packet_buffer[0..16]
-            );
         }
 
         let mut nonce = [0u8; 8];
@@ -248,28 +252,32 @@ impl HidTransport {
         let start = std::time::Instant::now();
         while start.elapsed() < Duration::from_secs(1) {
             let mut init_buf = [0u8; HID_REPORT_SIZE];
-            match device.read_timeout(&mut init_buf[..], HID_INIT_READ_TIMEOUT_MS) {
+            let n = match device.read_timeout(&mut init_buf[..], HID_INIT_READ_TIMEOUT_MS) {
                 Err(e) if cfg!(windows) && windows_access_denied(&e) => {
                     return Err(PFError::HidAccessDenied);
                 }
                 Err(_) | Ok(0) => continue,
-                Ok(_) => {}
-            }
+                Ok(n) if n < 24 => continue,
+                Ok(n) => n,
+            };
+            let length = usize::from(u16::from_be_bytes([init_buf[5], init_buf[6]]));
             if init_buf[0..4] == CTAPHID_CID_BROADCAST.to_be_bytes()
                 && init_buf[4] == CTAPHID_INIT
+                && (17..=n - 7).contains(&length)
                 && init_buf[7..15] == nonce
             {
                 let new_cid =
                     u32::from_be_bytes([init_buf[15], init_buf[16], init_buf[17], init_buf[18]]);
+                if matches!(new_cid, 0 | CTAPHID_CID_BROADCAST) {
+                    continue;
+                }
                 log::debug!("Channel negotiation successful. New CID: 0x{:08X}", new_cid);
                 return Ok(new_cid);
             }
             log::trace!("Ignoring unrelated HID packet during CID negotiation");
         }
         log::error!("Timeout waiting for CTAPHID_INIT response.");
-        Err(PFError::Device(
-            "Timeout waiting for FIDO Init response".into(),
-        ))
+        Err(PFError::DeviceTimeout)
     }
 
     /// Exchange HID frames with a caller-chosen deadline for touch-gated commands.
@@ -291,6 +299,11 @@ impl HidTransport {
         );
 
         let total_len = payload.len();
+        if total_len > MAX_MESSAGE {
+            return Err(PFError::Io(format!(
+                "HID request exceeds {MAX_MESSAGE} bytes"
+            )));
+        }
         let mut sent = 0;
         let mut sequence = 0u8;
 
@@ -345,123 +358,196 @@ impl HidTransport {
 
     /// Read and reassemble a CTAPHID response from the device.
     fn read_hid_response(&self, cmd: u8, timeout_ms: i32) -> Result<Vec<u8>, PFError> {
-        log::debug!("Waiting for response...");
+        read_response(
+            self.cid,
+            cmd,
+            timeout_ms,
+            |buf, timeout| {
+                self.device
+                    .read_timeout(buf, timeout)
+                    .map_err(|e| hid_error(e, "Reading HID response"))
+            },
+            || self.write_cbor_request(CTAPHID_CANCEL, &[]),
+        )
+    }
+}
 
-        let mut packet_buf = [0u8; HID_REPORT_SIZE];
-        let mut response_data = Vec::new();
-        let expected_len: usize;
-        let mut read_len = 0;
-        let mut last_seq = 0;
-
-        let deadline_start = std::time::Instant::now();
-        let timeout_duration = std::time::Duration::from_millis(timeout_ms as u64);
-
-        // 1. Read First Packet (Keepalive Loop)
-        loop {
-            if deadline_start.elapsed() > timeout_duration {
-                log::error!("Timeout waiting for device response (Keepalive limit exceeded)");
-                return Err(PFError::Device(
-                    "Timeout waiting for device response (Keepalive limit exceeded)".into(),
-                ));
+pub(super) fn read_response(
+    cid: u32,
+    command: u8,
+    timeout_ms: i32,
+    mut read: impl FnMut(&mut [u8], i32) -> Result<usize, PFError>,
+    mut cancel: impl FnMut() -> Result<(), PFError>,
+) -> Result<Vec<u8>, PFError> {
+    let start = std::time::Instant::now();
+    let mut limit = timeout_ms.max(0);
+    let mut progress = Progress::Processing;
+    let mut cancel_sent = false;
+    let mut response = Vec::new();
+    let mut expected = None;
+    let mut sequence = 0;
+    let mut packet = [0; HID_REPORT_SIZE];
+    loop {
+        let remaining = limit - start.elapsed().as_millis() as i32;
+        if remaining <= 0 {
+            if command == CTAPHID_CBOR && !cancel_sent {
+                let _ = cancel();
             }
-
-            if let Err(e) = self
-                .device
-                .read_timeout(&mut packet_buf[..], HID_RESP_READ_TIMEOUT_MS)
-            {
-                log::error!("Timeout reading response packet: {}", e);
-                return Err(hid_error(e, "Timeout reading response packet"));
-            }
-
-            // Check CID mismatch
-            if u32::from_be_bytes([packet_buf[0], packet_buf[1], packet_buf[2], packet_buf[3]])
-                != self.cid
-            {
-                log::warn!("Received packet from different CID, ignoring...");
-                continue;
-            }
-
-            // Check for KEEPALIVE (0xBB)
-            if packet_buf[4] == CTAPHID_KEEPALIVE {
-                let keepalive_status = packet_buf[5];
-                log::debug!(
-                    "Device sent KEEPALIVE (Status: 0x{:02X}), waiting...",
-                    keepalive_status
-                );
-                continue;
-            }
-
-            // If we are here, it's a real response
-            break;
+            return Err(if progress == Progress::TouchRequired {
+                PFError::ConfirmationTimeout
+            } else {
+                PFError::DeviceTimeout
+            });
         }
-
-        if packet_buf[4] == CTAPHID_ERROR {
-            log::error!("Device returned CTAP Error code: 0x{:02X}", packet_buf[5]);
-            return Err(PFError::Device(format!(
-                "Device returned CTAP Error: 0x{:02X}",
-                packet_buf[5],
-            )));
+        if command == CTAPHID_CBOR && !cancel_sent && ctap::cancelled() {
+            cancel()?;
+            cancel_sent = true;
+        }
+        let timeout = if expected.is_some() {
+            HID_CONT_READ_TIMEOUT_MS
         } else {
-            log::trace!("Packet received is not a CTAP Error");
+            HID_RESP_READ_TIMEOUT_MS
+        };
+        let n = read(&mut packet, remaining.min(timeout))?;
+        if n == 0 {
+            continue;
         }
-
-        if packet_buf[4] == cmd {
-            expected_len = u16::from_be_bytes([packet_buf[5], packet_buf[6]]) as usize;
-            let in_pkt = std::cmp::min(expected_len, HID_REPORT_SIZE - 7);
-            response_data.extend_from_slice(&packet_buf[7..7 + in_pkt]);
-            read_len += in_pkt;
-            // log::trace!("Received Init Response. Expecting {} bytes total.", expected_len);
+        if n < 5 {
+            return Err(PFError::Io("Truncated HID header".into()));
+        }
+        if packet[..4] != cid.to_be_bytes() {
+            continue;
+        }
+        let (offset, length) = if let Some(length) = expected {
+            if packet[4] != sequence {
+                return Err(PFError::Io("HID continuation sequence mismatch".into()));
+            }
+            sequence += 1;
+            (5, length)
         } else {
-            log::error!(
-                "Unexpected command response: 0x{:02X} (Expected 0x{:02X})",
-                packet_buf[4],
-                cmd
-            );
-            return Err(PFError::Device(format!(
-                "Unexpected command response: 0x{:02X} (Expected 0x{:02X})",
-                packet_buf[4], cmd
-            )));
+            if n < 7 {
+                return Err(PFError::Io("Truncated HID response".into()));
+            }
+            let length = u16::from_be_bytes([packet[5], packet[6]]) as usize;
+            match packet[4] {
+                CTAPHID_KEEPALIVE | CTAPHID_ERROR if length != 1 || n < 8 => {
+                    return Err(PFError::Io("Invalid HID status packet".into()));
+                }
+                CTAPHID_ERROR => return Err(PFError::CtapHid(packet[7])),
+                CTAPHID_KEEPALIVE => {
+                    let status = match packet[7] {
+                        1 => Progress::Processing,
+                        2 => {
+                            limit = limit.max(ctap::INTERACTIVE_TIMEOUT_MS);
+                            Progress::TouchRequired
+                        }
+                        _ => continue,
+                    };
+                    if progress != status {
+                        progress = status;
+                        ctap::report(progress);
+                    }
+                    continue;
+                }
+                cmd if cmd != command || length > MAX_MESSAGE => {
+                    return Err(PFError::Io(format!(
+                        "Invalid HID response 0x{cmd:02X} ({length} bytes)"
+                    )));
+                }
+                _ => {}
+            }
+            if progress == Progress::TouchRequired {
+                progress = Progress::Processing;
+                ctap::report(progress);
+            }
+            expected = Some(length);
+            (7, length)
+        };
+        let end = offset + (length - response.len()).min(HID_REPORT_SIZE - offset);
+        if n < end {
+            return Err(PFError::Io("Truncated HID payload".into()));
         }
-
-        // 2. Read Continuation Packets
-        while read_len < expected_len {
-            if let Err(e) = self
-                .device
-                .read_timeout(&mut packet_buf[..], HID_CONT_READ_TIMEOUT_MS)
-            {
-                log::error!("Timeout reading continuation packet: {}", e);
-                return Err(hid_error(e, "Timeout reading continuation packet"));
-            }
-
-            if u32::from_be_bytes([packet_buf[0], packet_buf[1], packet_buf[2], packet_buf[3]])
-                != self.cid
-            {
-                continue; // Ignore packets from other channels
-            }
-
-            let seq = packet_buf[4];
-            if seq != last_seq {
-                log::error!(
-                    "Sequence mismatch in response. Expected {}, got {}",
-                    last_seq,
-                    seq
-                );
-                return Err(PFError::Device("Sequence mismatch".into()));
-            }
-            last_seq += 1;
-
-            let in_pkt = std::cmp::min(expected_len - read_len, HID_REPORT_SIZE - 5);
-            response_data.extend_from_slice(&packet_buf[5..5 + in_pkt]);
-            read_len += in_pkt;
+        response.extend_from_slice(&packet[offset..end]);
+        if response.len() == length {
+            return Ok(response);
         }
-
-        Ok(response_data)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn transcript(frames: &[&[u8]]) -> Result<Vec<u8>, PFError> {
+        let mut frames = frames.iter();
+        read_response(
+            1,
+            CTAPHID_CBOR,
+            5000,
+            |buf, _| {
+                let frame = frames.next().expect("unexpected extra read");
+                buf[..frame.len()].copy_from_slice(frame);
+                Ok(frame.len())
+            },
+            || unreachable!(),
+        )
+    }
+
+    #[test]
+    fn keepalive_uses_payload_and_only_reports_transitions() {
+        let touch = [0, 0, 0, 1, 0xbb, 0, 1, 2];
+        let busy = [0, 0, 0, 1, 0xbb, 0, 1, 1];
+        let other = [0, 0, 0, 2, 0xbb, 0, 1, 2];
+        let done = [0, 0, 0, 1, 0x90, 0, 1, 0];
+        let (sender, events) = async_channel::bounded(8);
+        let reply = ctap::with_progress(sender, ctap::Cancel::default(), || {
+            transcript(&[&other, &busy, &touch, &[], &touch, &busy, &touch, &done])
+        });
+        assert_eq!(reply.unwrap(), [0]);
+        for status in [
+            Progress::TouchRequired,
+            Progress::Processing,
+            Progress::TouchRequired,
+            Progress::Processing,
+        ] {
+            assert_eq!(events.try_recv().unwrap(), status);
+        }
+        assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn truncated_frames_and_invalid_lengths_are_rejected() {
+        for bad in [
+            &[0, 0, 0][..],
+            &[0, 0, 0, 1, 0xbb, 0, 1],
+            &[0, 0, 0, 1, 0xbb, 0, 2, 2, 2],
+            &[0, 0, 0, 1, 0xbf, 0, 0, 4],
+            &[0, 0, 0, 1, 0x90, 0, 2, 0],
+            &[0, 0, 0, 1, 0x90, 0xff, 0xff],
+        ] {
+            assert!(matches!(transcript(&[bad]), Err(PFError::Io(_))));
+        }
+        assert!(matches!(
+            transcript(&[&[0, 0, 0, 1, 0xbf, 0, 1, 6]]),
+            Err(PFError::CtapHid(6))
+        ));
+    }
+
+    #[test]
+    fn continuation_skips_empty_reads_and_validates_sequence() {
+        let mut first = [0; 64];
+        first[..7].copy_from_slice(&[0, 0, 0, 1, 0x90, 0, 58]);
+        let last = [0, 0, 0, 1, 0, 42];
+        let result = transcript(&[&first, &[], &last]).unwrap();
+        assert_eq!(result.len(), 58);
+        assert_eq!(result[57], 42);
+        assert!(transcript(&[&first, &last[..5]]).is_err());
+        assert!(transcript(&[&first, &[0, 0, 0, 1, 1, 42]]).is_err());
+        assert!(matches!(
+            read_response(1, CTAPHID_CBOR, 0, |_, _| unreachable!(), || Ok(())),
+            Err(PFError::DeviceTimeout)
+        ));
+    }
 
     #[test]
     fn windows_denial_is_identified_by_code_across_locales() {

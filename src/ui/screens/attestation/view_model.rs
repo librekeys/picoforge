@@ -274,7 +274,7 @@ impl AttestationViewModel {
         cx.notify();
         let weak = cx.entity().downgrade();
         self._task = Some(cx.spawn(async move |_, cx| {
-            let res = blocking::unblock(op).await;
+            let res = dialog::status_request(cx, &status, op).await;
             let _ = weak.update(cx, |this, cx| {
                 this.loading = false;
                 match res {
