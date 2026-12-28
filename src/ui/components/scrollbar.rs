@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Adwaita overlay indicators. The kit owns scrolling, hit testing, dragging
 //! and idle wakeups. Its track is rectangular, so paint both pills together.
 use gpui_kit::base::{self, Scrollbar};

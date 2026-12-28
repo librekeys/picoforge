@@ -1,4 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
 // SPDX-License-Identifier: AGPL-3.0-only
+
 // Copyright (C) 2026 PicoForge contributors
 
 //! Keep macOS HID enumeration and its CoreFoundation run loop off the UI thread.

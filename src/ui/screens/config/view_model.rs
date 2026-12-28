@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! View model for the configuration screen — form state and save logic.
 
 use crate::hal::types::{AppConfig, RescueCurves};

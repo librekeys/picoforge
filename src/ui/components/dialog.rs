@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Fabrice Bellamy
+// SPDX-FileCopyrightText: 2026 Sylvain Pelissier
+// SPDX-FileCopyrightText: 2026 jetcookies
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Modal dialog components for PIN prompts, confirmations, and status display.
 
 use super::button::{action_button, busy_button};

@@ -4,29 +4,16 @@
 
 <img src="static/appIcons/in.suyogtandel.picoforge.svg" width="512" height="512" alt="PicoForge Logo">
 
-**A desktop utility for configuring RS-Key, Pico FIDO, Pico HSM and Pico OpenPGP devices.**
+**A desktop utility for configuring security keys running RS-Key firmware.**
 
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![GitHub issues](https://img.shields.io/github/issues/librekeys/picoforge)](https://github.com/librekeys/picoforge/issues)
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/librekeys/picoforge/release.yml)
-[![Copr build status](https://copr.fedorainfracloud.org/coprs/lockedmutex/picoforge/package/picoforge/status_image/last_build.png)](https://copr.fedorainfracloud.org/coprs/lockedmutex/picoforge/package/picoforge/)
-[![GitHub stars](https://img.shields.io/github/stars/librekeys/picoforge)](https://github.com/librekeys/picoforge/stargazers)
+<img src="data/rs-key-compatible-dark.svg" alt="Compatible with RS-Key" width="176" height="60">
 
 </div>
 
 > [!IMPORTANT]
-> Check application [Installation Wiki](https://github.com/librekeys/picoforge/wiki/Installation) for installation guide of the PicoForge app on your system.
+> **PicoForge officially supports only [RS-Key](https://github.com/TheMaxMur/RS-Key) and firmware based on it.** Other open-source firmware may continue to work, but future compatibility and bug fixes are not guaranteed.
 >
-> **RP2350 (Pico2) Notice:** If you are using an RP2350-based device (Pico2, etc.), please switch to [RS-Key](https://github.com/TheMaxMur/RS-Key) firmware instead of pico-fido for better support while using picoforge.
->
-> **Supported Firmwares:**
-> - **[RS-Key](https://github.com/TheMaxMur/RS-Key)**: v0.2.X, v0.3.X, v0.4.X, v0.5.X
-> - **[LibreKeys One](https://github.com/librekeys/pico-fido-firmwares/releases)**: v7.4.2
-> - **[pico-fido](https://github.com/polhenarejos/pico-fido)**: v7.0, v7.2, v7.4, v7.6; initial support for v8.0
-> - **[Pico HSM](https://github.com/polhenarejos/pico-hsm)**: initial Rescue support for v6.2–v6.6. Use OpenSC for HSM key management.
-> - **[Pico OpenPGP](https://github.com/polhenarejos/pico-openpgp)**: initial Rescue, OpenPGP and PIV support for v4.0–v5.0.
->
-> See [firmware compatibility](docs/Firmware-compatibility.md) for hardware testing status, required USB interfaces and version limits.
+> See the [firmware compatibility guide](docs/compatibility.md) for versions, available features and limitations.
 
 ## Screenshots
 
@@ -159,12 +146,6 @@ Then you can build from source and run the application with:
 cargo run
 ```
 
-## Contributing
-
-Contributions are welcome (REALLY NEEDED, PLEASE HELP US)! 
-
-Please check the [CONTRIBUTING.md](.github/CONTRIBUTING.md) file for the full contribution process and development guidelines.
-
 ## License
 
 ![AGPL3-Image](https://www.gnu.org/graphics/agplv3-155x51.png)
@@ -177,14 +158,6 @@ See [LICENSE](LICENSE) for full details.
 
 - **Suyog Tandel** ([@lockedmutex](https://github.com/lockedmutex))
 - **Fabrice Bellamy** ([@Lab-8916100448256](https://github.com/Lab-8916100448256))
-
-> We are looking for new maintainers who can help us with actively maintaining the repository. 
-> If you are interested, please reach out to us on [Matrix](https://matrix.to/#/%23librekeys:matrix.org) or [Discord](https://discord.gg/6wYBpSHJY2).
-
-## Package Maintainers
-
-- **JetCookies** ([@jetcookies](https://github.com/jetcookies)): Maintainer of the [Nix](https://nixos.org/) package.
-- **Suyog Tandel** ([@lockedmutex](https://github.com/lockedmutex)): Maintainer of the [RPM](https://rpm.org/) package and Fedora Copr repository.
 
 ## Support
 
@@ -201,8 +174,6 @@ See [LICENSE](LICENSE) for full details.
 ---
 
 <div align="center">
-
-**Made with ❤️ by the LibreKeys community**
 
 Copyright © 2026 Suyog Tandel
 

@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+// SPDX-FileCopyrightText: 2026 Fabrice Bellamy
+// SPDX-FileCopyrightText: 2026 Sylvain Pelissier
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! High-level device I/O dispatching across FIDO and Rescue protocols.
 
 use crate::hal::transport::pcsc::{active_device, set_active_device};

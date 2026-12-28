@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Yubico OTP applet client for slot configuration over CCID.
 
 // Keep protocol helpers available even when an individual helper has no direct UI call site.

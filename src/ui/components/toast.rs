@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Per-window toast overlay following AdwToastOverlay and AdwToastWidget.
 use crate::ui::theme::toast_colors;
 use gpui_kit::base::{Toast, ToastTransitionStatus};

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 #![allow(dead_code)]
 
 //! Firmware-type abstraction layer and per-firmware capability gating.

@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Device repository bridging the UI layer to the HAL.
 
 use crate::error::PFError;

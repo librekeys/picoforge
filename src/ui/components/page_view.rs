@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Contained page layout wrapper for screen content.
 
 use gpui_kit::component::{StyledExt, Theme, v_flex};

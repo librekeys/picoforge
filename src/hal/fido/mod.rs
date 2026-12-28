@@ -1,3 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+// SPDX-FileCopyrightText: 2026 Fabrice Bellamy
+// SPDX-FileCopyrightText: 2026 Sylvain Pelissier
+// SPDX-FileCopyrightText: 2026 kralonur
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! FIDO2/CTAP2 operations, PIN and credential management, audit, and backup.
 
 pub mod audit;

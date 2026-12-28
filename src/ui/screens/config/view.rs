@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+// SPDX-FileCopyrightText: 2026 kralonur
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Rendering implementation for the Configuration screen.
 
 use crate::ui::components::button::{action_button, labeled_button, square_button};

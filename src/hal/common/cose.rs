@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Fabrice Bellamy
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! COSE algorithm, curve, and key-parameter constants for CTAP2.
 
 #![allow(dead_code)]

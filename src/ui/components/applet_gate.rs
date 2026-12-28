@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Shared empty-state gating for CCID applet screens.
 
 /// Why an applet screen cannot show its content — or `Ready` to proceed.

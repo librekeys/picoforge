@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 use super::ApplicationRoot;
 use crate::ui::components::{button::action_button, window_header::windows_header};
 use gpui_kit::{

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Rescue applet client for hardware configuration, status, and device control.
 
 pub mod constants;

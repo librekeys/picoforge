@@ -1,6 +1,6 @@
 # Welcome to the PicoForge Wiki
 
-**PicoForge** configures RS-Key, Pico FIDO, Pico HSM and Pico OpenPGP devices. See [firmware compatibility](Firmware-compatibility.md) for the features available on each family.
+**PicoForge** officially supports RS-Key and firmware based on it. See the [firmware compatibility guide](compatibility.md) for supported versions and guidance on other devices.
 
 > [!WARNING]
 > **Beta status**: Earlier builds were tested on Linux and Windows 10/11 with Raspberry Pi Pico 2, WaveShare RP2350 One and ESP32-S3 boards. The new firmware paths still need hardware testing. For Pico FIDO 7.4 and later, enable CCID for hardware configuration.

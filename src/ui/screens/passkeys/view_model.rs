@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Sylvain Pelissier
+// SPDX-FileCopyrightText: 2026 kralonur
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! View model for the passkeys screen — credential listing and management.
 
 use crate::ui::app::AppModels;

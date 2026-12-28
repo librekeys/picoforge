@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! View model for the about screen — version info and firmware compatibility.
 
 use crate::ui::app::AppModels;

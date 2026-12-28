@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+// SPDX-FileCopyrightText: 2026 Fabrice Bellamy
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Root application component, shared state, and screen navigation.
 
 use crate::ui::components::button::action_button;

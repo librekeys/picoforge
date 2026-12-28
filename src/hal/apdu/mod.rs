@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! ISO 7816-4 APDU encoding, status-word decoding, and BER-TLV helpers.
 
 // Staged applet foundation: some helpers (chaining class, retry decoding) are

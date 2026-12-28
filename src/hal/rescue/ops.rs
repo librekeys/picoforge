@@ -1,3 +1,10 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+// SPDX-FileCopyrightText: 2026 Fabrice Bellamy
+// SPDX-FileCopyrightText: 2026 Vaishakh S Nair
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Rescue applet operations for device details, configuration, LEDs, and reboot.
 
 use crate::error::PFError;

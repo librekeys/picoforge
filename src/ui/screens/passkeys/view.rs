@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Sylvain Pelissier
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Passkeys screen rendering for discoverable credentials and their operations.
 
 use crate::ui::components::button::{action_button, busy_button, icon_button, labeled_button};

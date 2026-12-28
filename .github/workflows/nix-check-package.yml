@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 jetcookies
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
 name: "Check Nix Package"
 on:
   pull_request:

@@ -1,4 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
 // SPDX-License-Identifier: AGPL-3.0-only
+
 // Copyright (C) 2026 PicoForge contributors
 
 //! CTAP operations shared by USB HID and RS-Key's USB CCID binding.

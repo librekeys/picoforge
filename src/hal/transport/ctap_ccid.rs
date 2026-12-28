@@ -1,4 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+// SPDX-FileCopyrightText: 2026 Maxim Muravev
+//
 // SPDX-License-Identifier: AGPL-3.0-only
+
 // Copyright (C) 2026 PicoForge contributors
 
 //! CTAP's ISO 7816 binding over an already-selected PC/SC card.

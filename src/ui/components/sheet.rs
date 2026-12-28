@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! Scope the spring zoom to the dialog content. GPUI resolves rem lengths
 //! during layout, and resolves them again when positioning and painting text.
 use gpui_kit::component::dialog::Dialog;
