@@ -231,9 +231,9 @@ impl Render for AppSidebar {
                         ))
                         .child(self.menu_item(
                             cx,
-                            rust_i18n::t!("nav.security").into_owned(),
+                            rust_i18n::t!("nav.firmware").into_owned(),
                             "icons/shield-check.svg",
-                            Destination::Security,
+                            Destination::Firmware,
                         ))
                         .child(self.menu_item(
                             cx,

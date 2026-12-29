@@ -22,8 +22,6 @@ pub trait RescueOperations {
     fn write_config(&self, config: AppConfigInput) -> Result<String, PFError>;
     /// Reboot the device — either normally or into BOOTSEL (firmware-update) mode.
     fn reboot_device(&self, to_bootsel: bool) -> Result<String, PFError>;
-    /// Enable or lock secure boot on the device (WIP / firmware-specific).
-    fn enable_secure_boot(&self, lock: bool) -> Result<String, PFError>;
     /// Read LED status configuration from the vendor LED applet (RS-Key only).
     fn read_led_config(&self) -> Result<LedStatusConfig, PFError>;
     /// Write a single LED status (color + brightness) via the LED applet (RS-Key only).
@@ -447,7 +445,6 @@ impl RescueOperations for PcscTransport<'_> {
     }
 
     /// Reboots the device, optionally entering BOOTSEL (mass storage) mode for firmware updates.
-    #[allow(dead_code)]
     fn reboot_device(&self, to_bootsel: bool) -> Result<String, PFError> {
         let param = if to_bootsel {
             RebootParam::Bootsel
@@ -470,31 +467,6 @@ impl RescueOperations for PcscTransport<'_> {
             Ok("Reboot command sent".into())
         } else {
             Err(PFError::Device(format!("Reboot failed: {:02X?}", rx)))
-        }
-    }
-
-    /// Enables or disables secure boot on the device. **UNSTABLE — work in progress.**.
-    #[allow(dead_code)]
-    fn enable_secure_boot(&self, lock: bool) -> Result<String, PFError> {
-        // APDU: 80 1D [KeyIndex] [LockBool] 00
-        // KeyIndex = 0 (Default), LockBool = 1 if true
-        let lock_byte = if lock { 0x01 } else { 0x00 };
-
-        let apdu = [
-            APDU_CLA_PROPRIETARY,
-            RescueInstruction::Secure as u8,
-            0x00, // Boot Key Index (0 = Default)
-            lock_byte as u8,
-            0x00,
-        ];
-
-        let mut rx_buf = [0; 256];
-        let rx = self.transmit(&apdu, &mut rx_buf)?;
-
-        if rx.ends_with(&[0x90, 0x00]) {
-            Ok("Secure Boot Enabled".into())
-        } else {
-            Err(PFError::Device(format!("Secure Boot failed: {:02X?}", rx)))
         }
     }
 

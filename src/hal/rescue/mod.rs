@@ -23,16 +23,6 @@ pub fn write_config(config: AppConfigInput) -> Result<String, PFError> {
     PcscTransport::with(constants::RESCUE_AID, |card| card.write_config(config))
 }
 
-/// Reboot the device (normal or BOOTSEL mode) via the Rescue applet.
-pub fn reboot_device(to_bootsel: bool) -> Result<String, PFError> {
-    PcscTransport::with(constants::RESCUE_AID, |card| card.reboot_device(to_bootsel))
-}
-
-/// Enable or lock secure boot via the Rescue applet.
-pub fn enable_secure_boot(lock: bool) -> Result<String, PFError> {
-    PcscTransport::with(constants::RESCUE_AID, |card| card.enable_secure_boot(lock))
-}
-
 /// Read LED status configuration from the vendor LED applet (RS-Key only).
 pub fn read_led_config() -> Result<LedStatusConfig, PFError> {
     PcscTransport::with(constants::VENDOR_LED_AID, |card| card.read_led_config())

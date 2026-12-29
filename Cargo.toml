@@ -35,6 +35,9 @@ ring = "0.17"         # For signing fido2 messages with pin token
 aes = "0.9"
 cbc = "0.2"
 bip39 = "3"           # For rendering the FIDO seed backup as a 24-word mnemonic
+rusb = { version = "0.9", features = ["vendored"] }
+k256 = { version = "0.14", features = ["pem"] }
+ureq = "3"
 
 # For Application UI:
 gpui-kit = "1"
@@ -44,6 +47,9 @@ rust-embed = "8.14"
 
 [dev-dependencies]
 gpui-kit = { version = "1", features = ["test-support"] }
+
+[features]
+driver = ["gpui-kit/driver"]
 
 [profile.dev]
 incremental = true  # Compile your binary in smaller steps.

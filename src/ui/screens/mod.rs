@@ -10,13 +10,13 @@ pub mod attestation;
 pub mod audit;
 pub mod backup;
 pub mod config;
+pub mod firmware;
 pub mod home;
 pub mod lock;
 pub mod offboard;
 pub mod openpgp;
 pub mod passkeys;
 pub mod piv;
-pub mod security;
 pub mod slots;
 
 use crate::ui::{components::dialog, models::device::DeviceRepo};
