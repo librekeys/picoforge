@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::{Error, Image, Result, image::BASE};
@@ -99,6 +101,12 @@ impl<T: Bulk> Drop for Boot<T> {
             let _ = self.write(1, &[0], &[]);
         }
     }
+}
+
+struct Layout {
+    first: Vec<u8>,
+    address: u32,
+    table: Vec<u8>,
 }
 
 impl<T: Bulk> Boot<T> {
@@ -213,6 +221,32 @@ impl<T: Bulk> Boot<T> {
     }
 
     pub fn installed_capacity(&mut self) -> Result<Option<u32>> {
+        self.layout()?
+            .map(|layout| super::image::capacity(&layout.table))
+            .transpose()
+    }
+
+    pub fn installed_image(&mut self) -> Result<Option<Image>> {
+        let Some(Layout {
+            first,
+            address,
+            table,
+        }) = self.layout()?
+        else {
+            return Ok(None);
+        };
+        super::image::capacity(&table)?;
+        Image::installed(&first, address, &table, |base, len| {
+            let mut bytes = Vec::with_capacity(len);
+            while bytes.len() < len {
+                let n = SECTOR.min(len - bytes.len());
+                bytes.extend(self.read(0x84, &range(base + bytes.len() as u32, n), n)?);
+            }
+            Ok(bytes)
+        })
+    }
+
+    fn layout(&mut self) -> Result<Option<Layout>> {
         self.exit_xip()?;
         let first = self.read(0x84, &range(BASE, SECTOR), SECTOR)?;
         let Some(address) = super::image::table_address(&first)? else {
@@ -222,7 +256,11 @@ impl<T: Bulk> Boot<T> {
         let offset = (address - page) as usize;
         let len = (offset + 140).next_multiple_of(256);
         let table = self.read(0x84, &range(page, len), len)?;
-        super::image::capacity(&table[offset..]).map(Some)
+        Ok(Some(Layout {
+            first,
+            address,
+            table: table[offset..].to_vec(),
+        }))
     }
 
     pub fn reboot(&mut self) -> Result<()> {

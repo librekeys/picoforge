@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::{picoboot::Bulk, *};
@@ -132,51 +134,108 @@ fn picoem_provisioning() {
     let Ok(port) = std::env::var("PICOFORGE_DISPOSABLE_PICOEM_PORT") else {
         return;
     };
-    let image_path = PathBuf::from(std::env::var_os("PICOFORGE_TEST_UF2").unwrap());
     let key = PathBuf::from(std::env::var_os("PICOFORGE_TEST_PEM").unwrap());
-    let image = Image::local(&image_path).unwrap().sign(&key, None).unwrap();
+    let path = PathBuf::from(std::env::var_os("PICOFORGE_TEST_UF2").unwrap());
+    let unsigned = Image::local(&path).unwrap();
+    let image = unsigned.sign(&key, None).unwrap();
     let mut boot = Boot::connect(Emulator::connect(port.parse().unwrap())).unwrap();
     let state = boot.inspect().unwrap();
     assert_eq!(state.chip, 0x0100554d454b5352);
     state.check_image(&image).unwrap();
+    let replay = std::env::var_os("PICOFORGE_TEST_JOURNAL").is_some();
     if let Some(path) = std::env::var_os("PICOFORGE_TEST_EXPORT") {
         image.save_signed(&PathBuf::from(path)).unwrap();
     }
     match std::env::var("PICOFORGE_EMULATOR_ACTION").as_deref() {
         Ok("flash") => {
             boot.flash(&image).unwrap();
+            if replay {
+                Checkpoint::save(state.chip, &image, state.stage(), true).unwrap();
+            }
             boot.reboot().unwrap();
             eprintln!("Signed flash and readback passed");
         }
-        Ok("rejection-test") => {
+        Ok(action @ ("rejection-test" | "wrong-signer")) => {
             assert!(state.enabled());
-            let unsigned = Image::local(&image_path).unwrap();
+            let unsigned = if action == "wrong-signer" {
+                let other = k256::ecdsa::SigningKey::from_slice(&[3; 32]).unwrap();
+                let mut wrong = unsigned;
+                wrong.seal(&other, None).unwrap();
+                wrong
+            } else {
+                unsigned
+            };
             assert!(state.check_image(&unsigned).is_err());
             boot.flash(&unsigned).unwrap();
             boot.reboot().unwrap();
         }
         Ok(action @ ("trust" | "harden" | "enforce")) => {
+            let installed = boot.installed_image().unwrap().unwrap();
+            assert_eq!(installed.digest(), image.digest());
+            if replay {
+                let record = Checkpoint::load(state.chip).unwrap().unwrap();
+                assert!(record.matches(&state, &installed));
+                assert!(!record.matches(&state, &unsigned));
+                let mut other = state.clone();
+                other.chip ^= 1;
+                assert!(!record.matches(&other, &installed));
+            }
             let stage = match action {
                 "trust" => Stage::Trust,
                 "harden" => Stage::Harden,
                 _ => Stage::Enforce,
             };
-            boot.provision(&state, &image, stage).unwrap();
+            let updated = boot.provision(&state, &image, stage).unwrap();
+            if replay {
+                Checkpoint::save(updated.chip, &image, updated.stage(), true).unwrap();
+            }
             eprintln!("Verified {stage:?}");
         }
         Ok("check") => {
             assert!(state.enabled());
+            if replay {
+                assert!(
+                    Checkpoint::load(state.chip)
+                        .unwrap()
+                        .unwrap()
+                        .matches(&state, &boot.installed_image().unwrap().unwrap())
+                );
+            }
             let mut other = state.clone();
             other.chip ^= 1;
             assert!(boot.require(&other).is_err());
             boot.verify(&image).unwrap();
-            assert!(
-                state
-                    .check_image(&Image::local(&image_path).unwrap())
-                    .is_err()
-            );
+            assert!(state.check_image(&unsigned).is_err());
         }
         _ => eprintln!("{state:?}"),
+    }
+}
+
+#[test]
+fn signed_recovery_round_trip() {
+    let key = k256::ecdsa::SigningKey::from_slice(&[2; 32]).unwrap();
+    for rollback in [None, Some(1)] {
+        let mut image = Image::parse(String::new(), &image::fixture()).unwrap();
+        image.seal(&key, rollback).unwrap();
+        let path = std::env::temp_dir().join(format!("pf-{}-{rollback:?}.uf2", std::process::id()));
+        image.save_signed(&path).unwrap();
+        let mut data = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let restored = Image::parse(String::new(), &data).unwrap();
+        assert_eq!(restored.digest(), image.digest());
+        assert_eq!(restored.signer(), image.signer());
+        for pos in [
+            32,
+            100,
+            512 + 32 + 132,
+            1024 + 32 + 30,
+            1024 + 32 + 120,
+            1024 + 32 + 255,
+        ] {
+            data[pos] ^= 1;
+            assert!(Image::parse(String::new(), &data).is_err());
+            data[pos] ^= 1;
+        }
     }
 }
 

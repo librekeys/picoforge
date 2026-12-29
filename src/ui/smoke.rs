@@ -29,6 +29,10 @@ fn connected_device() -> FullDeviceStatus {
         config: Default::default(),
         secure_boot: true,
         secure_lock: false,
+        chip_id: None,
+        hardening: None,
+        page_locks: None,
+        boot_known: true,
         method: DeviceMethod::Fido,
         firmware_type: FirmwareType::RSKey,
     }

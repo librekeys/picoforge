@@ -122,6 +122,10 @@ pub struct FullDeviceStatus {
     pub secure_boot: bool,
     /// Whether the device's secure configuration is locked (read-only until reset).
     pub secure_lock: bool,
+    pub chip_id: Option<u64>,
+    pub hardening: Option<bool>,
+    pub page_locks: Option<[bool; 2]>,
+    pub boot_known: bool,
     /// Protocol channel used for the last successful communication.
     pub method: DeviceMethod,
     /// Detected firmware variant.

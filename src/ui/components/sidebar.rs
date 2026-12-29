@@ -110,6 +110,8 @@ impl Render for AppSidebar {
         let state = self.device.read(cx);
         let status_owned = state.status.clone();
         let has_error = state.error.is_some();
+        let bootsel = state.bootsel;
+        let timeout = matches!(state.error, Some(crate::error::PFError::DeviceTimeout));
         let refreshing = state.loading;
 
         let sidebar_bg = cx.theme().sidebar;
@@ -262,6 +264,12 @@ impl Render for AppSidebar {
                 rust_i18n::t!("nav.online").into_owned(),
                 theme.success,
                 theme.success_foreground,
+            ),
+            None if bootsel => ("BOOTSEL".into(), theme.warning, theme.warning_foreground),
+            None if timeout => (
+                tr!("firmware.timeout").to_owned(),
+                theme.danger,
+                theme.danger_foreground,
             ),
             None if has_error => (
                 rust_i18n::t!("nav.error").into_owned(),

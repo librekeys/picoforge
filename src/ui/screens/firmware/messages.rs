@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::hal::firmware::{Error, Image};
@@ -18,6 +20,9 @@ pub(super) fn fingerprint(hash: [u8; 32]) -> String {
 }
 
 pub(super) fn image_label(image: &Image) -> String {
+    if image.name.is_empty() {
+        return tr!("firmware.matched").to_owned();
+    }
     let source = if image.is_local {
         tr!("firmware.local")
     } else {
@@ -39,7 +44,10 @@ pub(super) enum Feedback {
 
 impl Feedback {
     pub fn failed(&self) -> bool {
-        matches!(self, Self::Failure(_) | Self::Mismatch)
+        matches!(
+            self,
+            Self::Failure(_) | Self::Mismatch | Self::Message("firmware.changed_image")
+        )
     }
 
     pub fn text(&self) -> String {

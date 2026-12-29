@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::{
@@ -12,7 +14,7 @@ const KEY0: u16 = 0x80;
 const HARDEN: u32 = 0x76;
 const ENFORCE: u32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Stage {
     Trust,
     Harden,
@@ -32,6 +34,46 @@ pub struct Target {
 }
 
 impl Target {
+    #[cfg(test)]
+    pub(crate) fn example(image: &Image, next: Option<Stage>) -> Self {
+        let trusted = next != Some(Stage::Trust);
+        Self {
+            chip: 0x0100554d454b5352,
+            capacity: Some(image.capacity),
+            crit: match next {
+                None => HARDEN | ENFORCE,
+                Some(Stage::Enforce) => HARDEN,
+                _ => 0,
+            },
+            flags: 0,
+            valid: u32::from(trusted),
+            keys: [
+                if trusted { image.signer() } else { None },
+                None,
+                None,
+                None,
+            ],
+            locks: [0; 2],
+            versions: [0; 2],
+        }
+    }
+    pub fn hardened(&self) -> bool {
+        self.crit & HARDEN == HARDEN
+    }
+    pub fn has_trust(&self) -> bool {
+        self.trusted() != 0
+    }
+    pub fn stage(&self) -> Option<Stage> {
+        if self.enabled() {
+            None
+        } else if !self.has_trust() {
+            Some(Stage::Trust)
+        } else if !self.hardened() {
+            Some(Stage::Harden)
+        } else {
+            Some(Stage::Enforce)
+        }
+    }
     pub fn enabled(&self) -> bool {
         self.crit & ENFORCE != 0
     }
@@ -104,16 +146,10 @@ impl Target {
         if self.locks.iter().any(|v| v & 0x303030 != 0) {
             return Err(Error::Locked);
         }
-        if self.trusted() == 0 {
-            if self.valid & 0x0f0f != 0 {
-                return Err(Error::Occupied);
-            }
-            Ok(Some(Stage::Trust))
-        } else if self.crit & HARDEN != HARDEN {
-            Ok(Some(Stage::Harden))
-        } else {
-            Ok(Some(Stage::Enforce))
+        if self.trusted() == 0 && self.valid & 0x0f0f != 0 {
+            return Err(Error::Occupied);
         }
+        Ok(self.stage())
     }
 }
 

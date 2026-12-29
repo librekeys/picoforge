@@ -152,6 +152,10 @@ pub(crate) fn merge_device_details(
                 },
                 secure_boot: rescue.secure_boot,
                 secure_lock: rescue.secure_lock,
+                chip_id: rescue.chip_id,
+                hardening: rescue.hardening,
+                page_locks: rescue.page_locks,
+                boot_known: rescue.boot_known,
                 method: DeviceMethod::Rescue,
                 firmware_type: fido.firmware_type,
             })

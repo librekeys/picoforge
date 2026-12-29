@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::{Error, Image, Result, image::MAX_FILE, sha256};

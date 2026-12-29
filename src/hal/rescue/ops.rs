@@ -93,18 +93,22 @@ impl RescueOperations for PcscTransport<'_> {
                 APDU_CLA_PROPRIETARY,
                 RescueInstruction::Read as u8,
                 ReadParam::SecureBootStatus as u8,
-                P2_UNUSED,
+                u8::from(*fw_type == FirmwareType::RSKey),
                 0x00,
             ],
             &mut rx_buf,
         )?;
 
-        let (sb_enabled, sb_locked) =
-            if secure_response.ends_with(&[0x90, 0x00]) && secure_response.len() >= 4 {
-                (secure_response[0] != 0, secure_response[1] != 0)
-            } else {
-                (false, false)
-            }; // --- Read PHY Config ---
+        let boot_known = secure_response.ends_with(&[0x90, 0]) && secure_response.len() >= 4;
+        let extended = boot_known && secure_response.len() == 8 && *fw_type == FirmwareType::RSKey;
+        let hardening = (extended && secure_response[5] <= 1).then(|| secure_response[5] == 1);
+        let page_locks = (extended && secure_response[3..5].iter().all(|b| *b <= 1))
+            .then(|| [secure_response[3] == 1, secure_response[4] == 1]);
+        let (sb_enabled, sb_locked) = if boot_known {
+            (secure_response[0] != 0, secure_response[1] != 0)
+        } else {
+            (false, false)
+        }; // --- Read PHY Config ---
         let phy_response = self.transmit(
             &[
                 APDU_CLA_PROPRIETARY,
@@ -254,6 +258,12 @@ impl RescueOperations for PcscTransport<'_> {
             config,
             secure_boot: sb_enabled,
             secure_lock: sb_locked,
+            chip_id: (*fw_type == FirmwareType::RSKey && select_resp.len() == 14).then(|| {
+                u64::from_le_bytes(select_resp[4..12].try_into().expect("Rescue chip ID"))
+            }),
+            hardening,
+            page_locks,
+            boot_known,
             method: DeviceMethod::Rescue,
             firmware_type: fw_type.clone(),
         })

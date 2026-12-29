@@ -529,19 +529,23 @@ impl HomeViewModel {
                                 h_flex()
                                     .gap_2()
                                     .items_center()
-                                    .child(if status.secure_boot {
-                                        Icon::default()
-                                            .path("icons/lock.svg")
-                                            .size_3p5()
-                                            .text_color(theme.success_foreground)
-                                    } else {
-                                        Icon::default()
-                                            .path("icons/lock-open.svg")
-                                            .size_3p5()
-                                            .text_color(theme.warning_foreground)
+                                    .when(status.boot_known, |row| {
+                                        row.child(if status.secure_boot {
+                                            Icon::default()
+                                                .path("icons/lock.svg")
+                                                .size_3p5()
+                                                .text_color(theme.success_foreground)
+                                        } else {
+                                            Icon::default()
+                                                .path("icons/lock-open.svg")
+                                                .size_3p5()
+                                                .text_color(theme.warning_foreground)
+                                        })
                                     })
                                     .child(
-                                        Tag::new(if status.secure_boot {
+                                        Tag::new(if !status.boot_known {
+                                            tr!("home.unknown").to_owned()
+                                        } else if status.secure_boot {
                                             rust_i18n::t!("home.secure").into_owned()
                                         } else {
                                             rust_i18n::t!("home.dev").into_owned()
@@ -557,16 +561,38 @@ impl HomeViewModel {
                             .child(
                                 div()
                                     .text_color(theme.muted_foreground)
-                                    .child(rust_i18n::t!("home.debug").into_owned()),
+                                    .child(tr!("firmware.hardening")),
                             )
                             .child(div().font_medium().text_color(theme.foreground).child(
-                                if status.secure_lock {
-                                    rust_i18n::t!("home.locked").into_owned()
-                                } else {
-                                    rust_i18n::t!("home.enabled").into_owned()
+                                match status.hardening {
+                                    Some(true) => tr!("home.on"),
+                                    Some(false) => tr!("home.off"),
+                                    None if status.secure_lock
+                                        && status.firmware_type == FirmwareType::RSKey =>
+                                    {
+                                        tr!("home.on")
+                                    }
+                                    None => tr!("home.unknown"),
                                 },
                             )),
                     )
+                    .when(status.firmware_type == FirmwareType::RSKey, |column| {
+                        column.child(
+                            h_flex()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_color(theme.muted_foreground)
+                                        .child(tr!("firmware.pages")),
+                                )
+                                .child(match status.page_locks {
+                                    Some([true, true]) => tr!("home.on"),
+                                    Some([false, false]) => tr!("home.off"),
+                                    Some(_) => "1 / 2",
+                                    None => tr!("home.unknown"),
+                                }),
+                        )
+                    })
                     .child(
                         h_flex()
                             .justify_between()
@@ -577,10 +603,12 @@ impl HomeViewModel {
                                     .child(rust_i18n::t!("home.lock").into_owned()),
                             )
                             .child(
-                                Tag::new(if status.secure_lock {
-                                    rust_i18n::t!("home.ack").into_owned()
+                                Tag::new(if !status.boot_known {
+                                    tr!("home.unknown").to_owned()
+                                } else if status.secure_lock {
+                                    tr!("home.on").to_owned()
                                 } else {
-                                    rust_i18n::t!("home.pending").into_owned()
+                                    tr!("home.off").to_owned()
                                 })
                                 .active(status.secure_lock),
                             ),

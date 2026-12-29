@@ -18,7 +18,7 @@ Downloads use the latest stable, immutable GitHub release. PicoForge checks the 
 
 **OTP changes are permanent.** Test on a disposable board first. Keep a recovery image and an offline copy of the signing key. If you lose the key, you may be unable to install future updates.
 
-1. Generate a secp256k1 key in a private directory or use your existing signing PEM. The file is **unencrypted**. Back it up before continuing. Choose **Sign with PEM** and verify the public key fingerprint. Save the signed UF2 for recovery.
+1. Generate a secp256k1 key in a private directory or use your existing signing PEM. The file is **unencrypted**. Back it up before continuing. Choose **Sign selected image with PEM** and verify the public key fingerprint. Save the signed UF2 for recovery.
 2. Flash the signed image. Wait for the running key to reconnect over CCID. Select **Enter BOOTSEL**, then **Inspect**. PicoForge checks the full chip ID and verifies the signed bytes again before each OTP step.
 3. **Trust key** writes the fingerprint to a blank slot 0, verifies it, then marks it valid. Verify that the firmware starts and return to BOOTSEL through PicoForge.
 4. **Disable debug** permanently disables both debug interfaces and enables glitch detection at maximum sensitivity. Unplug the board, reconnect normally and verify debug access is denied. Return to BOOTSEL through PicoForge.
@@ -26,7 +26,17 @@ Downloads use the latest stable, immutable GitHub release. PicoForge checks the 
 
 PicoForge leaves the other key slots available for rotation. It does not burn storage secrets, lock boot pages or advance the rollback floor. If any OTP copies disagree or a key slot is only partly programmed, stop and inspect the device with the upstream tools. **Start over** clears the in-memory workflow only.
 
+### Resume after a restart
+
+Connect the board in BOOTSEL and choose **Inspect**. PicoForge reads the installed image, checks its signature and compares it with the saved chip ID, capacity, signer, image digest and next OTP step. The local `provisioning` directory contains this metadata and whether you saved a recovery copy. It contains no private keys.
+
+If the checkpoint is missing or differs, open your signed recovery UF2 and inspect again. Compare the signing fingerprint with your backup. A valid signature alone cannot identify the intended publisher or prove that firmware ran. If prompted, choose **Boot verified image**, wait for the same chip to reconnect normally, then return to BOOTSEL and inspect again. Every permanent write requires fresh flash and OTP checks and a typed confirmation.
+
+Home reports hardening and boot page locks separately. Older firmware may report **Unknown**. Check hardening and the rollback floor with **Inspect**.
+
 ## Emulator checks
+
+The [Picoem patch](rsk-emu-picoem.patch) targets `rsk-emu` revision `a1429a9f`. It keeps the healthy Picoem USB/IP process alive across `restart` and uses a cold boot when leaving ROM. It does not change explicit restore or fault recovery. Without the patch, restarting in firmware mode can overwrite a flashed image.
 
 The Native RS-Key emulator can exercise CCID and status reads. Use **Picoem** for ROM flash and OTP tests. The test-only USB/IP client connects directly to a disposable `rsk-emu` loopback export, without a kernel USB/IP attachment. It checks the emulator bus ID, ROM USB IDs and default emulated chip ID. It never enumerates the host's USB devices.
 

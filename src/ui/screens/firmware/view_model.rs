@@ -1,8 +1,12 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::messages::{self, Feedback};
 use crate::{
-    hal::firmware::{self, Booted, Error, Flashed, Image, Release, Stage, Target},
+    hal::firmware::{
+        self, Booted, Checkpoint, Error, Flashed, Image, Inspection, Release, Stage, Target,
+    },
     ui::{
         app::AppModels,
         components::{
@@ -79,13 +83,15 @@ pub(super) enum Action {
     Restart,
     Inspect,
     Flash,
+    Boot,
+    Discard,
     Provision(Stage),
     Reset,
 }
 
 impl Action {
     pub fn label(self) -> &'static str {
-        match self {
+        let label = match self {
             Self::Check => tr!("firmware.check"),
             Self::Download => tr!("firmware.download"),
             Self::Local => tr!("firmware.open"),
@@ -95,11 +101,14 @@ impl Action {
             Self::Restart => tr!("firmware.restart"),
             Self::Inspect => tr!("firmware.inspect"),
             Self::Flash => tr!("firmware.flash"),
+            Self::Boot => tr!("firmware.boot"),
+            Self::Discard => tr!("pin.confirm"),
             Self::Provision(Stage::Trust) => tr!("firmware.trust"),
             Self::Provision(Stage::Harden) => tr!("firmware.harden"),
             Self::Provision(Stage::Enforce) => tr!("firmware.enable_secure_boot"),
             Self::Reset => tr!("firmware.reset"),
-        }
+        };
+        label.trim_end_matches(['…', '.'])
     }
 
     fn confirmation(self, chip: u64, blank_capacity: Option<u32>) -> (String, &'static str) {
@@ -124,7 +133,7 @@ enum Outcome {
     Exported,
     Key([u8; 32]),
     Restart(u64),
-    Target(Target),
+    Target(Inspection),
     Flashed(Flashed),
     Booted(Booted),
     Programmed(Stage, Flashed),
@@ -139,6 +148,14 @@ pub struct FirmwareViewModel {
     pub(super) expected: Option<u64>,
     pub(super) flashed: Option<Arc<Flashed>>,
     pub(super) booted: Option<Arc<Booted>>,
+    pub(super) saved: bool,
+    pub(super) installed: Option<Arc<Image>>,
+    pub(super) matched: bool,
+    pub(super) awaiting: Option<Stage>,
+    pub(super) complete: bool,
+    pub(super) resetting: bool,
+    observed_chip: Option<u64>,
+    ignore_checkpoint: bool,
     pub(super) busy: bool,
     pub(super) feedback: Option<Feedback>,
     progress: Option<WeakEntity<StatusContent>>,
@@ -148,8 +165,27 @@ pub struct FirmwareViewModel {
 impl FirmwareViewModel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, models: &AppModels) -> Self {
         let device = models.device.clone();
-        cx.subscribe(&device, |_, _, _: &DeviceEvent, cx| cx.notify())
-            .detach();
+        cx.subscribe(&device, |this, device, _: &DeviceEvent, cx| {
+            let repo = device.read(cx);
+            if let Some(status) = &repo.status
+                && let Some(chip) = status.chip_id
+            {
+                this.observed_chip = Some(chip);
+                this.target = None;
+                this.installed = None;
+                this.matched = false;
+                if this.expected == Some(chip)
+                    && this.flashed.is_some()
+                    && status.secure_boot
+                    && this.awaiting.is_none()
+                {
+                    this.complete = true;
+                    this.awaiting = None;
+                }
+            }
+            cx.notify()
+        })
+        .detach();
         let size = device
             .read(cx)
             .status
@@ -169,7 +205,9 @@ impl FirmwareViewModel {
             )
         });
         cx.subscribe(&profile, |this, _, event, cx| {
-            if let SelectEvent::Confirm(Some(variant)) = event
+            if !this.busy
+                && !this.in_progress()
+                && let SelectEvent::Confirm(Some(variant)) = event
                 && let (Some(release), Some(image)) = (&this.release, &this.image)
                 && !image.is_local
                 && image.name != release.filename(variant)
@@ -181,7 +219,7 @@ impl FirmwareViewModel {
         })
         .detach();
         Self {
-            device,
+            device: device.clone(),
             profile,
             release: None,
             image: None,
@@ -189,6 +227,14 @@ impl FirmwareViewModel {
             expected: None,
             flashed: None,
             booted: None,
+            saved: false,
+            installed: None,
+            matched: false,
+            awaiting: None,
+            complete: false,
+            resetting: false,
+            observed_chip: device.read(cx).status.as_ref().and_then(|s| s.chip_id),
+            ignore_checkpoint: false,
             busy: false,
             feedback: None,
             progress: None,
@@ -223,6 +269,13 @@ impl FirmwareViewModel {
                 this.busy = false;
                 let feedback = match result {
                     Ok(outcome) => this.apply(outcome),
+                    Err(Error::FlashMismatch(address)) => {
+                        this.booted = None;
+                        this.flashed = None;
+                        this.matched = false;
+                        this.installed = None;
+                        Feedback::Failure(Error::FlashMismatch(address))
+                    }
                     Err(error) => Feedback::Failure(error),
                 };
                 if let Some(progress) = this.progress.take() {
@@ -244,11 +297,92 @@ impl FirmwareViewModel {
         self.image = None;
         self.flashed = None;
         self.booted = None;
+        self.saved = false;
+        self.matched = false;
+        self.complete = false;
+        self.awaiting = None;
+        self.resetting = false;
+    }
+
+    pub(super) fn in_progress(&self) -> bool {
+        self.flashed.is_some() || self.booted.is_some() || self.complete
+    }
+
+    fn inspected(&mut self, inspection: Inspection) -> Feedback {
+        let Inspection {
+            target,
+            installed,
+            checkpoint,
+        } = inspection;
+        self.expected = Some(target.chip);
+        self.target = Some(target.clone());
+        self.installed = None;
+        self.matched = false;
+        let installed = match installed {
+            Ok(image) => image,
+            Err(error) => {
+                self.booted = None;
+                self.flashed = None;
+                self.complete = false;
+                self.awaiting = None;
+                return Feedback::Failure(error);
+            }
+        };
+        let resuming = !self.ignore_checkpoint && self.image.is_none() && checkpoint.is_some();
+        if resuming
+            && let (Some(record), Some(image)) = (&checkpoint, &installed)
+            && record.matches(&target, image)
+        {
+            self.image = Some(image.clone());
+            self.saved = record.recovery_saved;
+        }
+        self.installed = installed;
+        self.matched =
+            matches!((&self.image,&self.installed),(Some(a),Some(b)) if a.digest()==b.digest());
+        if !self.matched {
+            let mismatch = self.in_progress()
+                || resuming
+                || (self.installed.is_some() && self.image.is_some());
+            self.booted = None;
+            self.flashed = None;
+            self.complete = false;
+            self.awaiting = None;
+            return if mismatch {
+                Feedback::Message("firmware.changed_image")
+            } else {
+                Feedback::Message("firmware.inspected")
+            };
+        }
+        let Some(image) = self.image.clone() else {
+            return Feedback::Failure(Error::InvalidImage);
+        };
+        let receipt = match Flashed::matched(&target, image) {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                self.booted = None;
+                self.flashed = None;
+                self.complete = false;
+                self.awaiting = None;
+                return Feedback::Failure(error);
+            }
+        };
+        self.complete = target.enabled();
+        self.awaiting = target.stage();
+        if self.observed_chip == Some(target.chip) || self.booted.is_some() {
+            self.booted = receipt.observed(target.chip).ok().map(Arc::new);
+            self.flashed = None;
+        } else {
+            self.flashed = Some(Arc::new(receipt));
+        }
+        Feedback::Message("firmware.matched")
     }
 
     fn apply(&mut self, outcome: Outcome) -> Feedback {
         match outcome {
-            Outcome::Exported => Feedback::Message("firmware.exported"),
+            Outcome::Exported => {
+                self.saved = true;
+                Feedback::Message("firmware.exported")
+            }
             Outcome::Release(release) => {
                 self.release = Some(Arc::new(release));
                 Feedback::Message("firmware.profile")
@@ -266,14 +400,14 @@ impl FirmwareViewModel {
             Outcome::Key(hash) => Feedback::KeySaved(hash),
             Outcome::Restart(chip) => {
                 self.expected = Some(chip);
+                self.observed_chip = Some(chip);
                 Feedback::Message("firmware.restarted")
             }
-            Outcome::Target(target) => {
-                self.expected = Some(target.chip);
-                self.target = Some(target);
-                Feedback::Message("firmware.inspected")
-            }
+            Outcome::Target(inspection) => self.inspected(inspection),
             Outcome::Flashed(receipt) => {
+                self.observed_chip = None;
+                self.matched = false;
+                self.installed = None;
                 self.expected = Some(receipt.chip);
                 self.flashed = Some(Arc::new(receipt));
                 self.booted = None;
@@ -281,14 +415,23 @@ impl FirmwareViewModel {
                 Feedback::Message("firmware.flashed")
             }
             Outcome::Booted(booted) => {
+                self.observed_chip = Some(booted.receipt().chip);
                 self.booted = Some(Arc::new(booted));
                 self.flashed = None;
                 Feedback::Message("firmware.booted")
             }
             Outcome::Programmed(stage, receipt) => {
+                self.observed_chip = None;
+                self.installed = None;
+                self.matched = false;
+                self.awaiting = match stage {
+                    Stage::Trust => Some(Stage::Harden),
+                    Stage::Harden => Some(Stage::Enforce),
+                    Stage::Enforce => None,
+                };
                 self.booted = None;
                 self.target = None;
-                self.flashed = (stage != Stage::Enforce).then(|| Arc::new(receipt));
+                self.flashed = Some(Arc::new(receipt));
                 Feedback::Message(match stage {
                     Stage::Trust => "firmware.trusted",
                     Stage::Harden => "firmware.hardened",
@@ -300,6 +443,14 @@ impl FirmwareViewModel {
 
     pub(super) fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
+            return;
+        }
+        if self.in_progress()
+            && matches!(
+                action,
+                Action::Local | Action::Download | Action::Generate | Action::Sign
+            )
+        {
             return;
         }
         match action {
@@ -334,6 +485,20 @@ impl FirmwareViewModel {
                     cx,
                 );
             }
+            Action::Boot => {
+                let (Some(receipt), Some(target)) = (self.flashed.clone(), self.target.take())
+                else {
+                    return;
+                };
+                self.run(
+                    "firmware.reading",
+                    move || {
+                        receipt.reboot(&target)?;
+                        Ok(Outcome::Flashed((*receipt).clone()))
+                    },
+                    cx,
+                )
+            }
             Action::Restart => {
                 let Some(serial) = self.serial(cx) else {
                     return;
@@ -353,8 +518,15 @@ impl FirmwareViewModel {
                     cx,
                 );
             }
-            Action::Reset => {
+            Action::Reset if self.in_progress() => {
+                self.resetting = !self.resetting;
+                cx.notify();
+            }
+            Action::Discard | Action::Reset => {
+                self.ignore_checkpoint = true;
                 self.clear_image();
+                self.installed = None;
+                self.observed_chip = None;
                 self.target = None;
                 self.expected = None;
                 self.feedback = None;
@@ -419,6 +591,11 @@ impl FirmwareViewModel {
                     this.clear_image();
                 }
                 let image = this.image.clone();
+                let checkpoint = this
+                    .target
+                    .as_ref()
+                    .filter(|_| this.matched)
+                    .map(|target| (target.chip, target.stage()));
                 let rollback = this.target.as_ref().and_then(Target::rollback);
                 this.run(
                     "firmware.preparing",
@@ -429,10 +606,14 @@ impl FirmwareViewModel {
                             .ok_or(Error::InvalidImage)?
                             .sign(&path, rollback)
                             .map(Outcome::Image),
-                        Action::Export => image
-                            .ok_or(Error::InvalidImage)?
-                            .save_signed(&path)
-                            .map(|_| Outcome::Exported),
+                        Action::Export => {
+                            let image = image.ok_or(Error::InvalidImage)?;
+                            image.save_signed(&path)?;
+                            if let Some((chip, next)) = checkpoint {
+                                Checkpoint::save(chip, &image, next, true)?;
+                            }
+                            Ok(Outcome::Exported)
+                        }
                         _ => unreachable!(),
                     },
                     cx,
@@ -466,6 +647,8 @@ impl FirmwareViewModel {
                 }
                 let (target, image) = (target.clone(), image.clone());
                 let booted = this.booted.clone();
+                let saved = this.saved;
+                this.awaiting = target.stage();
                 this.target = None;
                 let message = tr!("firmware.writing");
                 let _ = progress.update(cx, |dialog, cx| dialog.set_loading(message, cx));
@@ -473,11 +656,29 @@ impl FirmwareViewModel {
                 this.run(
                     "firmware.writing",
                     move || match action {
-                        Action::Flash => firmware::flash(&target, image).map(Outcome::Flashed),
-                        Action::Provision(stage) => booted
-                            .ok_or(Error::SignedBootRequired)?
-                            .provision(&target, stage)
-                            .map(|receipt| Outcome::Programmed(stage, receipt)),
+                        Action::Flash => {
+                            target.check_image(&image)?;
+                            if image.signer().is_some() {
+                                Checkpoint::save(target.chip, &image, target.stage(), saved)?;
+                            }
+                            firmware::flash(&target, image).map(Outcome::Flashed)
+                        }
+                        Action::Provision(stage) => {
+                            let booted = booted.ok_or(Error::SignedBootRequired)?;
+                            if !saved || booted.receipt().image().digest() != image.digest() {
+                                return Err(Error::SignedBootRequired);
+                            }
+                            let receipt = booted.provision(&target, stage)?;
+                            let next = match stage {
+                                Stage::Trust => Some(Stage::Harden),
+                                Stage::Harden => Some(Stage::Enforce),
+                                Stage::Enforce => None,
+                            };
+                            if let Err(e) = Checkpoint::save(target.chip, &image, next, saved) {
+                                log::warn!("Could not save verified provisioning stage: {e:?}");
+                            }
+                            Ok(Outcome::Programmed(stage, receipt))
+                        }
                         _ => unreachable!(),
                     },
                     cx,
@@ -508,8 +709,13 @@ impl Action {
                 ),
                 None => rust_i18n::t!("firmware.signer_line", value = tr!("firmware.unsigned")),
             };
+            let label = if self == Action::Flash && image.signer().is_some() {
+                tr!("firmware.flash_signed")
+            } else {
+                self.label()
+            };
             let mut dialog = dialog
-                .title(self.label())
+                .title(label)
                 .child(messages::image_label(&image))
                 .child(signer_line.into_owned());
             if self == Self::Flash && blank {
@@ -534,7 +740,7 @@ impl Action {
                         .danger()
                         .w_full()
                         .flex_none()
-                        .label(self.label())
+                        .label(label)
                         .on_click(move |_, window, cx| {
                             submit(window, cx, *input.read(cx).text() == token);
                         }),
@@ -594,6 +800,38 @@ pub(crate) fn check_localization(
     }
     view.update(cx, |this, cx| this.act(Action::Reset, window, cx));
     assert!(view.read(cx).image.is_none());
+    for next in [
+        Some(Stage::Trust),
+        Some(Stage::Harden),
+        Some(Stage::Enforce),
+        None,
+    ] {
+        view.update(cx, |this, cx| {
+            let target = Target::example(&image, next);
+            let inspection = || Inspection {
+                target: target.clone(),
+                installed: Ok(Some(image.clone())),
+                checkpoint: None,
+            };
+            this.apply(Outcome::Image((*image).clone()));
+            this.observed_chip = None;
+            this.inspected(inspection());
+            assert!(this.booted.is_none());
+            this.observed_chip = Some(target.chip);
+            this.saved = true;
+            this.inspected(inspection());
+            assert_eq!(this.booted.as_ref().unwrap().next(&target), Ok(next));
+            assert_eq!(this.complete, next.is_none());
+            cx.notify();
+        });
+        window.draw(cx).clear(cx);
+        view.update(cx, |this, cx| {
+            this.act(Action::Reset, window, cx);
+            assert!(this.resetting && this.image.is_some());
+            this.act(Action::Discard, window, cx);
+            assert!(!this.in_progress());
+        });
+    }
 }
 
 #[cfg(test)]

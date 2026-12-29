@@ -1,10 +1,12 @@
+// SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+//
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::{Error, Fingerprint, Result, sha256};
 use k256::{
     SecretKey,
     ecdsa::{
-        Signature, SigningKey,
+        Signature, SigningKey, VerifyingKey,
         signature::hazmat::{PrehashSigner, PrehashVerifier},
     },
 };
@@ -325,6 +327,14 @@ impl Image {
                 }),
             }
         }
+        Self::from_segments(name, segments, sha256(data))
+    }
+
+    fn from_segments(
+        name: String,
+        segments: Vec<Segment>,
+        source_hash: Fingerprint,
+    ) -> Result<Self> {
         if !(2..=3).contains(&segments.len()) {
             return Err(Error::InvalidImage);
         }
@@ -345,7 +355,8 @@ impl Image {
             .ok_or(Error::InvalidImage)?;
         let first = BASE + first_offset as u32;
         let header = &code[first_offset..];
-        if word(header, 4) != IMAGE_TYPE
+        let kind = word(header, 4);
+        if !(kind == IMAGE_TYPE || kind == (IMAGE_TYPE & !255 | 0x7e))
             || word(header, 8) != 0x1ff
             || word(header, 16) != BLOCK_END
             || word(code, 4) & 1 == 0
@@ -360,7 +371,7 @@ impl Image {
             .get(table..)
             .filter(|b| b.len() >= 140)
             .ok_or(Error::InvalidImage)?;
-        if !table.is_multiple_of(4) || table_address.wrapping_add(word(metadata, 132)) != first {
+        if !table.is_multiple_of(4) {
             return Err(Error::InvalidImage);
         }
         let capacity = capacity(metadata)?;
@@ -368,18 +379,130 @@ impl Image {
         if tail.end().next_multiple_of(4096) > store {
             return Err(Error::UnsafeLayout);
         }
-        Ok(Self {
+        let next = table_address.wrapping_add(word(metadata, 132));
+        let mut image = Self {
             name,
             is_local: false,
             segments,
-            source_hash: sha256(data),
+            source_hash,
             capacity,
             first,
             table,
             store,
             signer: None,
             rollback: None,
-        })
+        };
+        if next != first {
+            image.verify_signature(next, kind)?;
+        } else if kind != IMAGE_TYPE {
+            return Err(Error::InvalidImage);
+        }
+        Ok(image)
+    }
+
+    pub fn digest(&self) -> Fingerprint {
+        let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+        for region in &self.segments {
+            hash.update(&region.address.to_le_bytes());
+            hash.update(&(region.bytes.len() as u32).to_le_bytes());
+            hash.update(&region.bytes);
+        }
+        hash.finish().as_ref().try_into().expect("SHA-256")
+    }
+
+    fn verify_signature(&mut self, address: u32, kind: u32) -> Result<()> {
+        let tail = self.segments.last_mut().ok_or(Error::InvalidImage)?;
+        if address.checked_add(256) != Some(tail.end())
+            || address < tail.address
+            || ((address - tail.address) as usize) < self.table + 140
+        {
+            return Err(Error::Signature);
+        }
+        let block = tail.bytes.split_off((address - tail.address) as usize);
+        let rollback = (kind != IMAGE_TYPE).then(|| word(&block, 16) & 0xffff);
+        let (metadata, digest) = self.signing_data(rollback)?;
+        let offset = metadata.len();
+        let mut point = [4; 65];
+        point[1..].copy_from_slice(&block[offset + 4..offset + 68]);
+        let key = VerifyingKey::from_sec1_bytes(&point).map_err(|_| Error::Signature)?;
+        let signature = Signature::from_slice(&block[offset + 68..offset + 132])
+            .map_err(|_| Error::Signature)?;
+        key.verify_prehash(&digest, &signature)
+            .map_err(|_| Error::Signature)?;
+        self.attach_signature(metadata, &key, signature, rollback);
+        if !self
+            .segments
+            .last()
+            .is_some_and(|s| s.bytes.ends_with(&block))
+        {
+            return Err(Error::Signature);
+        }
+        Ok(())
+    }
+
+    pub(super) fn installed(
+        first: &[u8],
+        table: u32,
+        metadata: &[u8],
+        mut read: impl FnMut(u32, usize) -> Result<Vec<u8>>,
+    ) -> Result<Option<Self>> {
+        let address = table.wrapping_add(word(metadata, 132));
+        let start = first
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .position(|v| *v == BLOCK_START.to_le_bytes())
+            .ok_or(Error::UnsafeLayout)?;
+        if address == BASE + start as u32 * 4 {
+            return Ok(None);
+        }
+        let limit = BASE + (word(metadata, 44) & 0x1fff) * 4096;
+        if !(table + 140..=limit - 256).contains(&address) || !address.is_multiple_of(256) {
+            return Err(Error::Signature);
+        }
+        let block = read(address, 256)?;
+        let map = if word(&block, 8) == 0x0200_0448 {
+            44
+        } else {
+            28
+        };
+        let count = (word(&block, map) >> 24) as usize;
+        if !(2..=3).contains(&count) {
+            return Err(Error::Signature);
+        }
+        let mut segments = Vec::new();
+        let mut end = BASE;
+        let mut remaining = MAX_FILE as usize / 2;
+        for index in 0..count {
+            let base = word(&block, map + 8 + 12 * index);
+            let len = word(&block, map + 12 + 12 * index) as usize;
+            if base < end
+                || !base.is_multiple_of(4096)
+                || len == 0
+                || !len.is_multiple_of(256)
+                || len > remaining
+                || base > address
+                || len > (address - base) as usize
+            {
+                return Err(Error::Signature);
+            }
+            remaining -= len;
+            end = base + len as u32;
+            let mut bytes = read(base, len)?;
+            if index + 1 == count {
+                if end != address {
+                    return Err(Error::Signature);
+                }
+                bytes.extend_from_slice(&block);
+            }
+            segments.push(Segment {
+                address: base,
+                bytes,
+            });
+        }
+        let image = Self::from_segments(String::new(), segments, [0; 32])?;
+        image.signer.ok_or(Error::Signature)?;
+        Ok(Some(image))
     }
 
     pub fn signer(&self) -> Option<Fingerprint> {
@@ -434,7 +557,17 @@ impl Image {
         Ok(signed)
     }
 
-    fn seal(&mut self, key: &SigningKey, rollback: Option<u32>) -> Result<()> {
+    pub(super) fn seal(&mut self, key: &SigningKey, rollback: Option<u32>) -> Result<()> {
+        let (metadata, digest) = self.signing_data(rollback)?;
+        let signature: Signature = key.sign_prehash(&digest).map_err(|_| Error::Signature)?;
+        key.verifying_key()
+            .verify_prehash(&digest, &signature)
+            .map_err(|_| Error::Signature)?;
+        self.attach_signature(metadata, key.verifying_key(), signature, rollback);
+        Ok(())
+    }
+
+    fn signing_data(&mut self, rollback: Option<u32>) -> Result<(Vec<u8>, Fingerprint)> {
         let region_count = self.segments.len() as u32;
         let tail = self.segments.len() - 1;
         let address = self.segments[tail].end();
@@ -462,21 +595,29 @@ impl Image {
         let link = address - (self.segments[tail].address + self.table as u32);
         self.segments[tail].bytes[self.table + 132..self.table + 136]
             .copy_from_slice(&link.to_le_bytes());
-        let mut metadata = words(&block);
+        let metadata = words(&block);
         let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
         for segment in &self.segments {
             hash.update(&segment.bytes);
         }
         hash.update(&metadata);
-        let digest = hash.finish();
-        let signature: Signature = key
-            .sign_prehash(digest.as_ref())
-            .map_err(|_| Error::Signature)?;
-        key.verifying_key()
-            .verify_prehash(digest.as_ref(), &signature)
-            .map_err(|_| Error::Signature)?;
+        Ok((
+            metadata,
+            hash.finish().as_ref().try_into().expect("SHA-256"),
+        ))
+    }
+
+    fn attach_signature(
+        &mut self,
+        mut metadata: Vec<u8>,
+        key: &VerifyingKey,
+        signature: Signature,
+        rollback: Option<u32>,
+    ) {
+        let tail = self.segments.len() - 1;
+        let address = self.segments[tail].end();
         metadata.extend(0x0100_2109u32.to_le_bytes());
-        metadata.extend(&key.verifying_key().to_sec1_point(false).as_bytes()[1..]);
+        metadata.extend(&key.to_sec1_point(false).as_bytes()[1..]);
         metadata.extend(signature.to_bytes());
         let count = metadata.len() as u32 / 4 - 1;
         metadata.extend(words(&[
@@ -486,8 +627,7 @@ impl Image {
         ]));
         metadata.resize(256, 0);
         self.segments[tail].bytes.extend(metadata);
-        self.signer = Some(key_fingerprint(key));
+        self.signer = Some(sha256(&key.to_sec1_point(false).as_bytes()[1..]));
         self.rollback = rollback;
-        Ok(())
     }
 }
