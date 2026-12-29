@@ -32,6 +32,9 @@ pub enum PFError {
     /// Wrapped error from the PC/SC smart card subsystem.
     #[error("PCSC Error: {0}")]
     Pcsc(#[from] pcsc::Error),
+    /// Generation succeeded; retrying would overwrite the new key.
+    #[error("OpenPGP key generated, but its metadata could not be verified: {0}")]
+    OpenPgpMetadata(#[source] Box<PFError>),
     /// An I/O or encoding/decoding failure (hex, CBOR, transport framing).
     #[error("IO/Hex Error: {0}")]
     Io(String),
@@ -56,6 +59,7 @@ impl serde::Serialize for PFError {
             PFError::HidAccessDenied => "HidAccessDenied",
             PFError::NoDevice => "NoDevice",
             PFError::Pcsc(_) => "Pcsc",
+            PFError::OpenPgpMetadata(_) => "OpenPgpMetadata",
             PFError::Io(_) => "Io",
             PFError::Device(_) => "Device",
         };

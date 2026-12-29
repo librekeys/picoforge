@@ -1,3 +1,14 @@
+## Passkeys work on Linux, but Accounts cannot read OATH
+
+Passkeys can use FIDO over USB HID. Accounts needs the key’s smart-card interface (CCID) through PC/SC. An **Online - FIDO** status alone does not confirm that the smart-card connection works.
+
+1. Check that CCID and OATH are enabled on the key. Reconnect it after changing USB settings.
+2. Run `pcsc_scan -r` as the same user who runs PicoForge. If the service is unavailable, check that `pcscd` is installed and running or socket-activated.
+3. If the reader is missing, compare the USB ID from `lsusb` with the IDs supported by your installed CCID driver. Some Linux packages omit RS-Key IDs such as `1209:0001` or `1209:f1d2`. See the [RS-Key Linux guide](https://github.com/RS-Key/RS-Key/blob/main/docs/linux.md) for driver and permission checks.
+4. If the reader appears, check that your account can access it and that another application has not claimed it exclusively. Reconnect the key and select **Refresh** in Accounts.
+
+Resetting OATH deletes your accounts and won’t resolve a missing reader.
+
 ## 1. My key is not detected by picoforge or picoforge displays a device status of "online - fido" and there are some settings that I cannot configure.
 
 The pico-fido firmware uses by default "generic" USB Vendor ID (VID) and Product ID (PID) that are not not registered IDs and so not known by pcsc-lite. 
