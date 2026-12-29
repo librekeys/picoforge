@@ -916,7 +916,7 @@ pub fn openpgp_generate(admin: String, slot: openpgp::PgpSlot, choice: u8) -> Re
             slot.label()
         ))
     })?;
-    with_openpgp_admin(&admin, |s| openpgp::generate(s, slot, &attr).map(|_| ()))
+    with_openpgp_admin(&admin, |s| openpgp::generate(s, slot, &attr))
 }
 
 pub fn openpgp_reset() -> Result<(), PFError> {

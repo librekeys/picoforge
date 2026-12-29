@@ -11,6 +11,8 @@ use crate::error::PFError;
 use crate::hal::apdu::{Apdu, CLA_ISO, tlv};
 use crate::hal::transport::ccid::CcidSession;
 use crate::hal::types::FirmwareType;
+use ring::digest;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const OPENPGP_AID: &[u8] = &[0xD2, 0x76, 0x00, 0x01, 0x24, 0x01];
 
@@ -76,20 +78,18 @@ impl PgpSlot {
             Self::Aut => CRT_AUT,
         }
     }
-    /// Algorithm-attribute DO tag (C1/C2/C3) and UIF touch DO tag (D6/D7/D8).
-    fn attr_tag(self) -> u16 {
+    fn index(self) -> u16 {
         match self {
-            Self::Sig => 0xC1,
-            Self::Dec => 0xC2,
-            Self::Aut => 0xC3,
+            Self::Sig => 0,
+            Self::Dec => 1,
+            Self::Aut => 2,
         }
     }
+    fn attr_tag(self) -> u16 {
+        0xC1 + self.index()
+    }
     fn uif_tag(self) -> u16 {
-        match self {
-            Self::Sig => 0xD6,
-            Self::Dec => 0xD7,
-            Self::Aut => 0xD8,
-        }
+        0xD6 + self.index()
     }
 }
 
@@ -417,16 +417,111 @@ pub fn set_algo_attr(session: &CcidSession, slot: PgpSlot, attr: &[u8]) -> Resul
     put_data(session, slot.attr_tag(), attr)
 }
 
-/// Set the slot's algorithm then GENERATE a key (returns the `7F49` public key).
-pub fn generate(session: &CcidSession, slot: PgpSlot, attr: &[u8]) -> Result<Vec<u8>, PFError> {
+fn append_mpi(packet: &mut Vec<u8>, bytes: &[u8]) -> Option<()> {
+    let value = &bytes[bytes.iter().position(|&b| b != 0)?..];
+    let bits = u16::try_from(value.len() * 8 - value[0].leading_zeros() as usize).ok()?;
+    packet.extend_from_slice(&bits.to_be_bytes());
+    packet.extend_from_slice(value);
+    Some(())
+}
+
+/// OpenPGP v4 hashes the public-key packet, including the creation time and ECDH parameters.
+fn fingerprint(attr: &[u8], public: &[u8], created: [u8; 4]) -> Option<[u8; 20]> {
+    let key = tlv::find(public, 0x7F49)?;
+    let (&algorithm, params) = attr.split_first()?;
+    let mut packet = vec![0x99, 0, 0, 4];
+    packet.extend_from_slice(&created);
+    packet.push(algorithm);
+    match algorithm {
+        ALGO_RSA => {
+            let bits = u16::from_be_bytes(params.get(..2)?.try_into().ok()?);
+            let modulus = tlv::find(key, 0x81)?;
+            if modulus.len() * 8 != usize::from(bits) {
+                return None;
+            }
+            append_mpi(&mut packet, modulus)?;
+            append_mpi(&mut packet, tlv::find(key, 0x82)?)?;
+        }
+        ALGO_ECDH | ALGO_ECDSA | ALGO_EDDSA => {
+            let point = tlv::find(key, 0x86)?;
+            let (len, kdf) = match params {
+                OID_ED25519 | OID_X25519 => (32, [3, 1, 8, 7]),
+                OID_P256 | OID_K256 | OID_BP256 => (65, [3, 1, 8, 7]),
+                OID_P384 | OID_BP384 => (97, [3, 1, 9, 9]),
+                OID_P521 => (133, [3, 1, 10, 9]),
+                _ => return None,
+            };
+            if point.len() != len {
+                return None;
+            }
+            packet.push(u8::try_from(params.len()).ok()?);
+            packet.extend_from_slice(params);
+            if matches!(params, OID_ED25519 | OID_X25519) {
+                append_mpi(&mut packet, &[&[0x40], point].concat())?;
+            } else if point[0] == 4 {
+                append_mpi(&mut packet, point)?;
+            } else {
+                return None;
+            }
+            if algorithm == ALGO_ECDH {
+                packet.extend_from_slice(&kdf);
+            }
+        }
+        _ => return None,
+    }
+    let len = u16::try_from(packet.len() - 3).ok()?;
+    packet[1..3].copy_from_slice(&len.to_be_bytes());
+    digest::digest(&digest::SHA1_FOR_LEGACY_USE_ONLY, &packet)
+        .as_ref()
+        .try_into()
+        .ok()
+}
+
+fn store_metadata(
+    session: &CcidSession,
+    slot: PgpSlot,
+    attr: &[u8],
+    public: &[u8],
+    created: [u8; 4],
+) -> Result<(), PFError> {
+    let fp = fingerprint(attr, public, created)
+        .ok_or_else(|| PFError::Device("Invalid OpenPGP public key response".into()))?;
+    put_data(session, 0xC7 + slot.index(), &fp)?;
+    put_data(session, 0xCE + slot.index(), &created)?;
+    let data = get_data(session, 0x6E)?;
+    if !metadata_matches(&data, slot, &fp, &created) {
+        return Err(PFError::Device("OpenPGP metadata readback mismatch".into()));
+    }
+    Ok(())
+}
+
+fn metadata_matches(data: &[u8], slot: PgpSlot, fp: &[u8; 20], created: &[u8; 4]) -> bool {
+    let app = tlv::find(data, 0x6E).unwrap_or(data);
+    let disc = tlv::find(app, 0x73).unwrap_or(app);
+    let index = usize::from(slot.index());
+    let matches = |tag, value: &[u8]| {
+        tlv::find(disc, tag).and_then(|all| all.chunks_exact(value.len()).nth(index)) == Some(value)
+    };
+    matches(0xC5, fp) && matches(0xCD, created)
+}
+
+pub fn generate(session: &CcidSession, slot: PgpSlot, attr: &[u8]) -> Result<(), PFError> {
+    let created = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u32::try_from(d.as_secs()).ok())
+        .filter(|&t| t != 0)
+        .ok_or_else(|| PFError::Io("Invalid OpenPGP creation time".into()))?;
     set_algo_attr(session, slot, attr)?;
-    session.transceive_full(&Apdu::read(
+    let public = session.transceive_full(&Apdu::read(
         CLA_ISO,
         INS_GENERATE,
         0x80,
         0x00,
         &[slot.crt(), 0x00],
-    ))
+    ))?;
+    store_metadata(session, slot, attr, &public, created.to_be_bytes())
+        .map_err(|error| PFError::OpenPgpMetadata(Box::new(error)))
 }
 
 // ── Factory reset (block both PINs → TERMINATE → ACTIVATE) ───────────────────
@@ -455,6 +550,85 @@ pub fn reset(session: &CcidSession) -> Result<(), PFError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v4_fingerprints_match_gnupg() {
+        for (slot, choice, size, expected) in [
+            (
+                PgpSlot::Sig,
+                0,
+                256,
+                "6cb85a474ac1143ac2389e1c92c65ddbd9e8dc1c",
+            ),
+            (
+                PgpSlot::Sig,
+                3,
+                64,
+                "5f44e425b656e8997b169a6f38c85a835636897a",
+            ),
+            (
+                PgpSlot::Dec,
+                3,
+                64,
+                "3aab2f29bd252524bb79580dc7c8a0d2bcfb2a14",
+            ),
+            (
+                PgpSlot::Dec,
+                4,
+                96,
+                "e35f5065e9ffed3441f61e6ef030880a1e109301",
+            ),
+            (
+                PgpSlot::Dec,
+                5,
+                132,
+                "d7bb267e13d35bbdf0ff5d1b24142201e29b6251",
+            ),
+            (
+                PgpSlot::Aut,
+                9,
+                32,
+                "094c1c1a2ae918cdac820c247b90b23d56b8c863",
+            ),
+            (
+                PgpSlot::Dec,
+                9,
+                32,
+                "3aaaf9fd429b1077a6c18443a3292ccdb5040b3c",
+            ),
+        ] {
+            let attr = algo_attr(slot, choice).unwrap();
+            let mut key = Vec::new();
+            if choice == 0 {
+                tlv::write(&mut key, 0x81, &vec![0xc1; size]);
+                tlv::write(&mut key, 0x82, &[0, 1, 0, 1]);
+            } else {
+                let mut point = if choice == 9 { vec![] } else { vec![4] };
+                point.extend(0..size as u8);
+                tlv::write(&mut key, 0x86, &point);
+            }
+            let mut public = Vec::new();
+            tlv::write(&mut public, 0x7F49, &key);
+            let fp = fingerprint(&attr, &public, [0x65, 0, 0, 0]).unwrap();
+            assert_eq!(hex::encode(fp), expected);
+            public.pop();
+            assert!(fingerprint(&attr, &public, [0; 4]).is_none());
+        }
+    }
+
+    #[test]
+    fn verifies_both_metadata_fields_in_the_generated_slot() {
+        let mut disc = Vec::new();
+        let mut fps = [0; 60];
+        fps[20..40].fill(1);
+        tlv::write(&mut disc, 0xC5, &fps);
+        let matches = |data: &[u8], slot| metadata_matches(data, slot, &[1; 20], &[2; 4]);
+        assert!(!matches(&disc, PgpSlot::Dec));
+        tlv::write(&mut disc, 0xCD, &[2; 12]);
+        assert!(matches(&disc, PgpSlot::Dec));
+        assert!(!matches(&disc, PgpSlot::Aut));
+        assert!(!metadata_matches(&disc, PgpSlot::Dec, &[1; 20], &[3; 4]));
+    }
 
     #[test]
     fn algo_attr_bytes() {

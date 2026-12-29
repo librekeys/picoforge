@@ -143,6 +143,15 @@ impl OpenPgpViewModel {
                         let _ = status.update(cx, |d, cx| d.set_success(ok_msg.into(), cx));
                         this.load(cx);
                     }
+                    Err(e @ PFError::OpenPgpMetadata(_)) => {
+                        log::warn!("{e}");
+                        this.info = None;
+                        this.loaded = false;
+                        let _ = status.update(cx, |d, cx| {
+                            d.set_error(tr!("openpgp.metadata_failed").into(), cx)
+                        });
+                        this.load(cx);
+                    }
                     Err(e) => {
                         let _ = status.update(cx, |d, cx| d.set_error(format!("{e}"), cx));
                     }
@@ -323,7 +332,7 @@ impl OpenPgpViewModel {
                 let _ = view.update(cx, |this, cx| {
                     this.run(
                         move || DeviceRepo::openpgp_generate_blocking(admin_pin, slot, choice),
-                        tr!("openpgp.key_generated_use_gnupg_to_set"),
+                        tr!("openpgp.key_generated"),
                         status,
                         cx,
                     );
