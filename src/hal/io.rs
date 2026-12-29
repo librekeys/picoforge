@@ -197,18 +197,6 @@ pub(crate) fn merge_device_details(
     }
 }
 
-#[allow(dead_code)]
-/// Enable or lock secure boot on the device (Rescue-only operation).
-pub fn enable_secure_boot(lock: bool) -> Result<String, PFError> {
-    rescue::enable_secure_boot(lock)
-}
-
-#[allow(dead_code)]
-/// Reboot the device (normal or BOOTSEL mode) via the Rescue channel.
-pub fn reboot(to_bootsel: bool) -> Result<String, PFError> {
-    rescue::reboot_device(to_bootsel)
-}
-
 /// Write device configuration, selecting FIDO or Rescue path by method.
 pub fn write_config(
     config: AppConfigInput,

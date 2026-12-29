@@ -15,6 +15,8 @@
 >
 > See the [firmware compatibility guide](docs/compatibility.md) for versions, available features and limitations.
 
+Use **System → Firmware** to check RS-Key releases, install a UF2, or provision Secure Boot on an RP2350. Read the [firmware and recovery guide](docs/firmware.md) before writing a device.
+
 ## Screenshots
 
 <div align="center">

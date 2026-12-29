@@ -8,6 +8,7 @@ pub mod apdu;
 pub mod applets;
 pub mod common;
 pub mod fido;
+pub mod firmware;
 pub mod firmwares;
 pub mod io;
 pub mod offboard;
