@@ -470,7 +470,16 @@ impl Render for ApplicationRoot {
                 }
                 Destination::Firmware => {
                     let view = self.views_store.firmware.get_or_insert_with(|| {
-                        cx.new(|cx| FirmwareViewModel::new(window, cx, &self.models))
+                        let view = cx.new(|cx| FirmwareViewModel::new(window, cx, &self.models));
+                        cx.observe(&view, |this, view, cx| {
+                            let hint = view.read(cx).connection_hint();
+                            this.sidebar.update(cx, |sidebar, cx| {
+                                sidebar.firmware_hint = hint;
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                        view
                     });
                     view.clone().into_any_element()
                 }

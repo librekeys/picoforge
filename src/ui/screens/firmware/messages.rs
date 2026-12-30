@@ -10,6 +10,15 @@ pub(super) fn isolate_ltr(value: impl Display) -> String {
 }
 
 pub(super) fn fingerprint(hash: [u8; 32]) -> String {
+    fingerprint_line(&hash)
+}
+
+pub(super) fn dialog_fingerprint(hash: [u8; 32]) -> String {
+    let (first, second) = hash.split_at(16);
+    format!("{}\n{}", fingerprint_line(first), fingerprint_line(second))
+}
+
+fn fingerprint_line(hash: &[u8]) -> String {
     let groups = hash
         .as_chunks::<8>()
         .0
@@ -46,7 +55,9 @@ impl Feedback {
     pub fn failed(&self) -> bool {
         matches!(
             self,
-            Self::Failure(_) | Self::Mismatch | Self::Message("firmware.changed_image")
+            Self::Failure(_)
+                | Self::Mismatch
+                | Self::Message("firmware.changed_image" | "firmware.unverified")
         )
     }
 
@@ -131,6 +142,19 @@ pub(super) fn diagnostic(error: &Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_preserves_both_halves_of_the_fingerprint() {
+        let hash = std::array::from_fn(|index| index as u8);
+        let text = dialog_fingerprint(hash);
+        assert_eq!(text.lines().count(), 2);
+        assert_eq!(
+            text.chars()
+                .filter(char::is_ascii_hexdigit)
+                .collect::<String>(),
+            hex::encode(hash)
+        );
+    }
 
     #[test]
     fn fingerprint_groups_four_isolated_chunks() {

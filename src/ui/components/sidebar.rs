@@ -30,6 +30,7 @@ pub struct AppSidebar {
     pub(crate) collapsed: bool,
 
     active_destination: Destination,
+    pub(crate) firmware_hint: Option<&'static str>,
     device: Entity<DeviceRepo>,
 }
 
@@ -39,6 +40,7 @@ impl AppSidebar {
             collapsed: false,
 
             active_destination,
+            firmware_hint: None,
             device,
         }
     }
@@ -109,7 +111,13 @@ impl Render for AppSidebar {
 
         let state = self.device.read(cx);
         let status_owned = state.status.clone();
-        let has_error = state.error.is_some();
+        let hint = self.firmware_hint.filter(|_| {
+            self.active_destination == Destination::Firmware
+                && matches!(state.error, None | Some(crate::error::PFError::NoDevice))
+        });
+        let has_error = state.error.is_some()
+            && !(self.active_destination == Destination::Firmware
+                && matches!(state.error, Some(crate::error::PFError::NoDevice)));
         let bootsel = state.bootsel;
         let timeout = matches!(state.error, Some(crate::error::PFError::DeviceTimeout));
         let refreshing = state.loading;
@@ -255,6 +263,17 @@ impl Render for AppSidebar {
         // ── Footer (device status + refresh) ─────────────────────────
         let theme = cx.theme();
         let (status_label, status_bg, status_fg) = match &status_owned {
+            _ if hint.is_some()
+                && (status_owned.is_none()
+                    || refreshing
+                    || hint != Some("firmware.reconnect_status")) =>
+            {
+                (
+                    rust_i18n::t!(hint.unwrap_or("nav.offline")).into_owned(),
+                    theme.muted,
+                    theme.muted_foreground,
+                )
+            }
             Some(status) if status.method == DeviceMethod::Fido => (
                 rust_i18n::t!("nav.online_fido").into_owned(),
                 theme.warning,

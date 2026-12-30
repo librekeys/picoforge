@@ -18,6 +18,14 @@ use gpui_kit::component::{Icon, IconName, Theme, h_flex, progress::Progress, v_f
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+fn security_label(known: bool, enabled: bool) -> &'static str {
+    match (known, enabled) {
+        (false, _) => tr!("home.unknown"),
+        (true, true) => tr!("home.on"),
+        (true, false) => tr!("home.off"),
+    }
+}
+
 impl HomeViewModel {
     fn render_kv(
         label: &str,
@@ -509,6 +517,12 @@ impl HomeViewModel {
     }
 
     fn render_security_status(status: &FullDeviceStatus, theme: &Theme) -> impl IntoElement {
+        let rs_key = status.firmware_type == FirmwareType::RSKey;
+        let unreported = if rs_key && status.boot_known {
+            tr!("home.not_reported")
+        } else {
+            tr!("home.unknown")
+        };
         Card::new()
             .title(rust_i18n::t!("home.security").into_owned())
             .icon(Icon::default().path("icons/shield-check.svg"))
@@ -520,11 +534,11 @@ impl HomeViewModel {
                         h_flex()
                             .justify_between()
                             .items_center()
-                            .child(
-                                div()
-                                    .text_color(theme.muted_foreground)
-                                    .child(rust_i18n::t!("home.boot").into_owned()),
-                            )
+                            .child(div().text_color(theme.muted_foreground).child(if rs_key {
+                                tr!("home.secure")
+                            } else {
+                                tr!("home.boot")
+                            }))
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -543,14 +557,14 @@ impl HomeViewModel {
                                         })
                                     })
                                     .child(
-                                        Tag::new(if !status.boot_known {
-                                            tr!("home.unknown").to_owned()
+                                        Tag::new(if rs_key || !status.boot_known {
+                                            security_label(status.boot_known, status.secure_boot)
                                         } else if status.secure_boot {
-                                            rust_i18n::t!("home.secure").into_owned()
+                                            tr!("home.secure")
                                         } else {
-                                            rust_i18n::t!("home.dev").into_owned()
+                                            tr!("home.dev")
                                         })
-                                        .active(status.secure_boot),
+                                        .active(status.boot_known && status.secure_boot),
                                     ),
                             ),
                     )
@@ -567,16 +581,11 @@ impl HomeViewModel {
                                 match status.hardening {
                                     Some(true) => tr!("home.on"),
                                     Some(false) => tr!("home.off"),
-                                    None if status.secure_lock
-                                        && status.firmware_type == FirmwareType::RSKey =>
-                                    {
-                                        tr!("home.on")
-                                    }
-                                    None => tr!("home.unknown"),
+                                    None => unreported,
                                 },
                             )),
                     )
-                    .when(status.firmware_type == FirmwareType::RSKey, |column| {
+                    .when(rs_key, |column| {
                         column.child(
                             h_flex()
                                 .justify_between()
@@ -589,7 +598,7 @@ impl HomeViewModel {
                                     Some([true, true]) => tr!("home.on"),
                                     Some([false, false]) => tr!("home.off"),
                                     Some(_) => "1 / 2",
-                                    None => tr!("home.unknown"),
+                                    None => unreported,
                                 }),
                         )
                     })
@@ -603,15 +612,19 @@ impl HomeViewModel {
                                     .child(rust_i18n::t!("home.lock").into_owned()),
                             )
                             .child(
-                                Tag::new(if !status.boot_known {
-                                    tr!("home.unknown").to_owned()
-                                } else if status.secure_lock {
-                                    tr!("home.on").to_owned()
-                                } else {
-                                    tr!("home.off").to_owned()
-                                })
-                                .active(status.secure_lock),
+                                Tag::new(security_label(status.boot_known, status.secure_lock))
+                                    .active(status.boot_known && status.secure_lock),
                             ),
+                    )
+                    .when(
+                        rs_key && status.boot_known && status.secure_boot && !status.secure_lock,
+                        |column| {
+                            column.child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(tr!("home.lock_note")),
+                            )
+                        },
                     ),
             )
     }
@@ -653,5 +666,18 @@ impl Render for HomeViewModel {
             },
             cx.theme(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::security_label;
+
+    #[test]
+    fn missing_security_status_is_distinct_from_disabled() {
+        assert_eq!(security_label(false, false), tr!("home.unknown"));
+        assert_eq!(security_label(false, true), tr!("home.unknown"));
+        assert_eq!(security_label(true, false), tr!("home.off"));
+        assert_eq!(security_label(true, true), tr!("home.on"));
     }
 }

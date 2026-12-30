@@ -10,7 +10,7 @@
 ## Features
 
 - **Device Configuration** - Customize USB identifiers, LED behavior, and hardware settings
-- **Security Management** - Enable secure boot and firmware verification (experimental and WIP)
+- **Secure Boot** - [Follow the illustrated RS-Key setup and update guide](secure-boot-tutorial.md)
 - **Real-time Monitoring** - View flash usage, connection status, and system logs
 - **Modern UI** - Clean, responsive interface built with Svelte and shadcn-svelte
 - **Multi-Vendor Support** - Compatible with multiple hardware variants
@@ -19,7 +19,7 @@
     - Reading device information and firmware details
     - Configuring USB VID/PID and product names
     - Adjusting LED settings (GPIO, brightness, driver)
-    - Managing security features (secure boot, firmware locking) (WIP)
+    - Checking Secure Boot status and installing signed RS-Key firmware
     - Real-time system logging and diagnostics
     - Support for multiple hardware variants and vendors
     - Managing Enterprise Attestations

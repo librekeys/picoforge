@@ -112,6 +112,15 @@ pub(crate) fn open_modal(
     cx: &mut App,
     build: impl Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static,
 ) -> DialogId {
+    open_sized_modal(window, cx, 448., build)
+}
+
+pub(crate) fn open_sized_modal(
+    window: &mut Window,
+    cx: &mut App,
+    width: f32,
+    build: impl Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static,
+) -> DialogId {
     let opened = OnceCell::new();
     let closing = Cell::new(None);
     window.open_dialog(cx, move |dialog, window, cx| {
@@ -152,7 +161,7 @@ pub(crate) fn open_modal(
             .centered()
             .entrance(DialogEntrance::Fade)
             .close_button(false)
-            .w(px(448. * scale))
+            .w(px(width).min(window.viewport_size().width - px(32.)) * scale)
             .p(px(24. * scale))
             .gap(px(12. * scale))
             .rounded(px(18. * scale))
