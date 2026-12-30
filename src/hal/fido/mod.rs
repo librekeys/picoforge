@@ -651,6 +651,10 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
             config,
             secure_boot: false,
             secure_lock: false,
+            chip_id: None,
+            hardening: None,
+            page_locks: None,
+            boot_known: false,
             method: DeviceMethod::Fido,
             firmware_type: firmware.firmware_type(),
         })

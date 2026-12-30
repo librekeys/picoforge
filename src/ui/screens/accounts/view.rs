@@ -184,6 +184,26 @@ impl Render for AccountsViewModel {
                 .into_any_element();
         }
 
+        if let Some(error) = &self.load_error {
+            let body = match error {
+                crate::error::PFError::NoDevice => tr!("accounts.pcsc_unavailable").to_owned(),
+                crate::error::PFError::Pcsc(_) => format!(
+                    "{} {}",
+                    tr!("accounts.pcsc_unavailable"),
+                    crate::language::device_error(error)
+                ),
+                _ => crate::language::device_error(error),
+            };
+            let refresh = labeled_button("refresh-oath", tr!("common.refresh"))
+                .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
+            let theme = cx.theme();
+            let content = v_flex()
+                .items_center()
+                .child(empty_state(tr!("accounts.read_failed"), body, theme))
+                .child(refresh);
+            return PageView::build(title, subtitle, content, theme).into_any_element();
+        }
+
         if self.needs_password && !self.loaded {
             let unlock = labeled_button("unlock-oath", tr!("accounts.unlock"))
                 .primary()

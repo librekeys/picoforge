@@ -152,6 +152,10 @@ pub(crate) fn merge_device_details(
                 },
                 secure_boot: rescue.secure_boot,
                 secure_lock: rescue.secure_lock,
+                chip_id: rescue.chip_id,
+                hardening: rescue.hardening,
+                page_locks: rescue.page_locks,
+                boot_known: rescue.boot_known,
                 method: DeviceMethod::Rescue,
                 firmware_type: fido.firmware_type,
             })
@@ -195,18 +199,6 @@ pub(crate) fn merge_device_details(
             Err(PFError::NoDevice)
         }
     }
-}
-
-#[allow(dead_code)]
-/// Enable or lock secure boot on the device (Rescue-only operation).
-pub fn enable_secure_boot(lock: bool) -> Result<String, PFError> {
-    rescue::enable_secure_boot(lock)
-}
-
-#[allow(dead_code)]
-/// Reboot the device (normal or BOOTSEL mode) via the Rescue channel.
-pub fn reboot(to_bootsel: bool) -> Result<String, PFError> {
-    rescue::reboot_device(to_bootsel)
 }
 
 /// Write device configuration, selecting FIDO or Rescue path by method.
@@ -928,7 +920,7 @@ pub fn openpgp_generate(admin: String, slot: openpgp::PgpSlot, choice: u8) -> Re
             slot.label()
         ))
     })?;
-    with_openpgp_admin(&admin, |s| openpgp::generate(s, slot, &attr).map(|_| ()))
+    with_openpgp_admin(&admin, |s| openpgp::generate(s, slot, &attr))
 }
 
 pub fn openpgp_reset() -> Result<(), PFError> {

@@ -17,10 +17,11 @@ use crate::ui::models::device::{DeviceEvent, DeviceRepo};
 use crate::ui::screens::{
     about::AboutViewModel, accounts::AccountsEvent, accounts::AccountsViewModel,
     attestation::AttestationEvent, attestation::AttestationViewModel, audit::AuditViewModel,
-    backup::BackupViewModel, config::ConfigViewModel, home::HomeViewModel, lock::LockViewModel,
-    offboard::OffboardEvent, offboard::OffboardViewModel, openpgp::OpenPgpEvent,
-    openpgp::OpenPgpViewModel, passkeys::PasskeysEvent, passkeys::PasskeysViewModel, piv::PivEvent,
-    piv::PivViewModel, security::SecurityViewModel, slots::SlotsEvent, slots::SlotsViewModel,
+    backup::BackupViewModel, config::ConfigViewModel, firmware::FirmwareViewModel,
+    home::HomeViewModel, lock::LockViewModel, offboard::OffboardEvent, offboard::OffboardViewModel,
+    openpgp::OpenPgpEvent, openpgp::OpenPgpViewModel, passkeys::PasskeysEvent,
+    passkeys::PasskeysViewModel, piv::PivEvent, piv::PivViewModel, slots::SlotsEvent,
+    slots::SlotsViewModel,
 };
 
 use gpui_kit::component::{Disableable, WindowExt, h_flex, v_flex};
@@ -41,7 +42,7 @@ pub struct AppModels {
 pub struct ViewModelStore {
     pub home: Option<Entity<HomeViewModel>>,
     pub about: Option<Entity<AboutViewModel>>,
-    pub security: Option<Entity<SecurityViewModel>>,
+    pub firmware: Option<Entity<FirmwareViewModel>>,
     pub passkeys: Option<Entity<PasskeysViewModel>>,
     pub accounts: Option<Entity<AccountsViewModel>>,
     pub slots: Option<Entity<SlotsViewModel>>,
@@ -61,7 +62,7 @@ impl ViewModelStore {
         Self {
             home: None,
             about: None,
-            security: None,
+            firmware: None,
             passkeys: None,
             accounts: None,
             slots: None,
@@ -92,7 +93,7 @@ pub enum Destination {
     Attestation,
     Offboard,
     Configuration,
-    Security,
+    Firmware,
     About,
 }
 
@@ -467,9 +468,18 @@ impl Render for ApplicationRoot {
                     });
                     view.clone().into_any_element()
                 }
-                Destination::Security => {
-                    let view = self.views_store.security.get_or_insert_with(|| {
-                        cx.new(|cx| SecurityViewModel::new(window, cx, &self.models))
+                Destination::Firmware => {
+                    let view = self.views_store.firmware.get_or_insert_with(|| {
+                        let view = cx.new(|cx| FirmwareViewModel::new(window, cx, &self.models));
+                        cx.observe(&view, |this, view, cx| {
+                            let hint = view.read(cx).connection_hint();
+                            this.sidebar.update(cx, |sidebar, cx| {
+                                sidebar.firmware_hint = hint;
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                        view
                     });
                     view.clone().into_any_element()
                 }

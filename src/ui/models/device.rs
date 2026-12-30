@@ -79,6 +79,9 @@ pub struct DeviceRepo {
     pub(crate) inventory_revision: u64,
     pub(crate) error: Option<PFError>,
     pub loading: bool,
+    pub bootsel: bool,
+    retry_refresh: bool,
+    read_pending: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub device_changed: bool,
     /// Handle to the hot-plug watcher task; dropped (cancelled) with the repo.
     hotplug_watch: Option<Task<()>>,
@@ -100,6 +103,9 @@ impl DeviceRepo {
             inventory_revision: 0,
             error: None,
             loading: false,
+            bootsel: false,
+            retry_refresh: false,
+            read_pending: Default::default(),
             device_changed: false,
             hotplug_watch: None,
             hotplug_guard: Rc::new(()),
@@ -754,20 +760,34 @@ impl DeviceRepo {
         self.hotplug_watch = Some(cx.spawn(async move |_, cx| {
             // Seed with the fingerprint the initial refresh already reflects so
             // the first tick doesn't re-read an already-loaded device.
-            let mut last = blocking::unblock(Self::device_fingerprint_blocking).await;
+            let mut last = (
+                blocking::unblock(Self::device_fingerprint_blocking).await,
+                false,
+            );
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(HOTPLUG_POLL_MS))
                     .await;
-                let current = blocking::unblock(Self::device_fingerprint_blocking).await;
-                if current == last {
-                    continue;
-                }
+                let current = blocking::unblock(|| {
+                    (
+                        Self::device_fingerprint_blocking(),
+                        crate::hal::firmware::bootsel_connected(),
+                    )
+                })
+                .await;
                 // Schedule a refresh. Skip while a device read is in
                 // flight and retry next tick (don't commit `last`, or we'd drop
                 // the change). Break when the repo — and thus the app — is gone.
                 let refreshed = weak.update(cx, |repo, cx| {
-                    if repo.loading || Rc::strong_count(&repo.hotplug_guard) > 1 {
+                    if repo.bootsel != current.1 {
+                        repo.bootsel = current.1;
+                        cx.notify();
+                    }
+                    if (current == last && !repo.retry_refresh)
+                        || repo.loading
+                        || repo.read_pending.load(std::sync::atomic::Ordering::Acquire)
+                        || Rc::strong_count(&repo.hotplug_guard) > 1
+                    {
                         false
                     } else {
                         repo.refresh(cx);
@@ -824,14 +844,50 @@ impl DeviceRepo {
         if self.loading {
             return;
         }
+        use std::sync::atomic::Ordering;
+        if self.read_pending.swap(true, Ordering::AcqRel) {
+            self.clear_device(Some(PFError::DeviceTimeout), cx);
+            return;
+        }
+        let pending = self.read_pending.clone();
         let previous = self.connected_keys.clone();
         let selected = self.selected_key.clone();
         self.loading = true;
         self.error = None;
         cx.notify();
         self.refresh_task = Some(cx.spawn(async move |repo, cx| {
-            let result = blocking::unblock(move || read(previous, selected)).await;
-            let _ = repo.update(cx, |repo, cx| repo.finish_refresh(result, cx));
+            let (send, recv) = async_channel::bounded(1);
+            cx.background_executor()
+                .spawn(async move {
+                    let result = blocking::unblock(move || read(previous, selected)).await;
+                    pending.store(false, Ordering::Release);
+                    let _ = send.try_send(result);
+                })
+                .detach();
+            let start = std::time::Instant::now();
+            loop {
+                if let Ok(result) = recv.try_recv() {
+                    let _ = repo.update(cx, |repo, cx| {
+                        repo.retry_refresh = !repo.retry_refresh
+                            && !repo.bootsel
+                            && !result.keys.is_empty()
+                            && matches!(result.state, Some(Err(_)));
+                        repo.finish_refresh(result, cx)
+                    });
+                    break;
+                }
+                if start.elapsed() >= Duration::from_secs(12) {
+                    let _ = repo.update(cx, |repo, cx| {
+                        repo.loading = false;
+                        repo.retry_refresh = !repo.retry_refresh;
+                        repo.clear_device(Some(PFError::DeviceTimeout), cx)
+                    });
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+            }
         }));
     }
 
@@ -946,6 +1002,10 @@ mod tests {
             config: Default::default(),
             secure_boot: false,
             secure_lock: false,
+            chip_id: None,
+            hardening: None,
+            page_locks: None,
+            boot_known: false,
             method: DeviceMethod::Rescue,
             firmware_type: FirmwareType::RSKey,
         }

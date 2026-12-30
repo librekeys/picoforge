@@ -29,6 +29,10 @@ fn connected_device() -> FullDeviceStatus {
         config: Default::default(),
         secure_boot: true,
         secure_lock: false,
+        chip_id: None,
+        hardening: None,
+        page_locks: None,
+        boot_known: true,
         method: DeviceMethod::Fido,
         firmware_type: FirmwareType::RSKey,
     }
@@ -191,7 +195,7 @@ fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut 
         Destination::Attestation,
         Destination::Offboard,
         Destination::Configuration,
-        Destination::Security,
+        Destination::Firmware,
         Destination::About,
     ] {
         view.update(cx, |root, cx| {
@@ -203,6 +207,10 @@ fn render_screens(view: &Entity<ApplicationRoot>, window: &mut Window, cx: &mut 
             cx.notify();
         });
         window.draw(cx).clear(cx);
+        if destination == Destination::Firmware {
+            let firmware = view.read(cx).views_store.firmware.clone().unwrap();
+            super::screens::firmware::check_localization(&firmware, window, cx);
+        }
         if matches!(
             destination,
             Destination::Home | Destination::Passkeys | Destination::Configuration

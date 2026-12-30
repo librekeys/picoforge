@@ -22,8 +22,6 @@ pub trait RescueOperations {
     fn write_config(&self, config: AppConfigInput) -> Result<String, PFError>;
     /// Reboot the device — either normally or into BOOTSEL (firmware-update) mode.
     fn reboot_device(&self, to_bootsel: bool) -> Result<String, PFError>;
-    /// Enable or lock secure boot on the device (WIP / firmware-specific).
-    fn enable_secure_boot(&self, lock: bool) -> Result<String, PFError>;
     /// Read LED status configuration from the vendor LED applet (RS-Key only).
     fn read_led_config(&self) -> Result<LedStatusConfig, PFError>;
     /// Write a single LED status (color + brightness) via the LED applet (RS-Key only).
@@ -95,18 +93,22 @@ impl RescueOperations for PcscTransport<'_> {
                 APDU_CLA_PROPRIETARY,
                 RescueInstruction::Read as u8,
                 ReadParam::SecureBootStatus as u8,
-                P2_UNUSED,
+                u8::from(*fw_type == FirmwareType::RSKey),
                 0x00,
             ],
             &mut rx_buf,
         )?;
 
-        let (sb_enabled, sb_locked) =
-            if secure_response.ends_with(&[0x90, 0x00]) && secure_response.len() >= 4 {
-                (secure_response[0] != 0, secure_response[1] != 0)
-            } else {
-                (false, false)
-            }; // --- Read PHY Config ---
+        let boot_known = secure_response.ends_with(&[0x90, 0]) && secure_response.len() >= 4;
+        let extended = boot_known && secure_response.len() == 8 && *fw_type == FirmwareType::RSKey;
+        let hardening = (extended && secure_response[5] <= 1).then(|| secure_response[5] == 1);
+        let page_locks = (extended && secure_response[3..5].iter().all(|b| *b <= 1))
+            .then(|| [secure_response[3] == 1, secure_response[4] == 1]);
+        let (sb_enabled, sb_locked) = if boot_known {
+            (secure_response[0] != 0, secure_response[1] != 0)
+        } else {
+            (false, false)
+        }; // --- Read PHY Config ---
         let phy_response = self.transmit(
             &[
                 APDU_CLA_PROPRIETARY,
@@ -256,6 +258,12 @@ impl RescueOperations for PcscTransport<'_> {
             config,
             secure_boot: sb_enabled,
             secure_lock: sb_locked,
+            chip_id: (*fw_type == FirmwareType::RSKey && select_resp.len() == 14).then(|| {
+                u64::from_le_bytes(select_resp[4..12].try_into().expect("Rescue chip ID"))
+            }),
+            hardening,
+            page_locks,
+            boot_known,
             method: DeviceMethod::Rescue,
             firmware_type: fw_type.clone(),
         })
@@ -447,7 +455,6 @@ impl RescueOperations for PcscTransport<'_> {
     }
 
     /// Reboots the device, optionally entering BOOTSEL (mass storage) mode for firmware updates.
-    #[allow(dead_code)]
     fn reboot_device(&self, to_bootsel: bool) -> Result<String, PFError> {
         let param = if to_bootsel {
             RebootParam::Bootsel
@@ -470,31 +477,6 @@ impl RescueOperations for PcscTransport<'_> {
             Ok("Reboot command sent".into())
         } else {
             Err(PFError::Device(format!("Reboot failed: {:02X?}", rx)))
-        }
-    }
-
-    /// Enables or disables secure boot on the device. **UNSTABLE — work in progress.**.
-    #[allow(dead_code)]
-    fn enable_secure_boot(&self, lock: bool) -> Result<String, PFError> {
-        // APDU: 80 1D [KeyIndex] [LockBool] 00
-        // KeyIndex = 0 (Default), LockBool = 1 if true
-        let lock_byte = if lock { 0x01 } else { 0x00 };
-
-        let apdu = [
-            APDU_CLA_PROPRIETARY,
-            RescueInstruction::Secure as u8,
-            0x00, // Boot Key Index (0 = Default)
-            lock_byte as u8,
-            0x00,
-        ];
-
-        let mut rx_buf = [0; 256];
-        let rx = self.transmit(&apdu, &mut rx_buf)?;
-
-        if rx.ends_with(&[0x90, 0x00]) {
-            Ok("Secure Boot Enabled".into())
-        } else {
-            Err(PFError::Device(format!("Secure Boot failed: {:02X?}", rx)))
         }
     }
 

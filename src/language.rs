@@ -442,8 +442,22 @@ mod tests {
                     "offboard.warning",
                     &["OTP", "OATH", "PIV", "OpenPGP", "FIDO", "PIN"],
                 ),
+                ("firmware.warn_flash", &[]),
+                ("firmware.warn_trust", &["OTP", "0"]),
+                ("firmware.warn_harden", &[]),
+                ("firmware.warn_enforce", &[]),
+                ("firmware.verify_size", &[]),
+                ("firmware.permanent", &["OTP"]),
+                ("firmware.signing", &["PEM"]),
+                ("firmware.checksum", &["SHA-256"]),
+                ("firmware.invalid_image", &["RS-Key", "UF2"]),
             ] {
                 let message = t!(key, locale = code);
+                assert!(!message.is_empty(), "{code}: {key}");
+                assert_ne!(message, key, "{code}: {key}");
+                if code != "en" && key.starts_with("firmware.") {
+                    assert_ne!(message, t!(key, locale = "en"), "{code}: {key}");
+                }
                 for term in required {
                     assert!(message.contains(term), "{code}: {key} missing {term}");
                 }
@@ -453,6 +467,51 @@ mod tests {
             assert!(
                 t!("offboard.confirm", locale = code, token = "OFFBOARD").contains("OFFBOARD"),
                 "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn firmware_confirmations_keep_tokens_and_values() {
+        let token = "FLASH 16MB 123456789ABCDEF0";
+        for &(code, _) in LANGUAGES {
+            for (key, value) in [
+                ("firmware.build", "0x0012"),
+                ("firmware.capacity", "4"),
+                ("firmware.source_sha256", "0123456789abcdef"),
+                ("firmware.signer_sha256", "fedcba9876543210"),
+                ("firmware.signer_line", "abcdef0123456789"),
+                ("firmware.layout_size", "16"),
+            ] {
+                let message = t!(key, locale = code, value = value);
+                assert!(message.contains(value), "{code}: {key} lost {value}");
+                assert!(!message.contains("%{"), "{code}: {key} has a placeholder");
+            }
+            let confirm = t!("firmware.type_confirm", locale = code, token = token);
+            assert_eq!(confirm.matches(token).count(), 1, "{code}: type_confirm");
+            assert!(!confirm.contains("%{"), "{code}: type_confirm placeholder");
+            for key in ["firmware.pqc_4", "firmware.fips_4", "firmware.fips_pqc"] {
+                let label = t!(key, locale = code);
+                assert!(label.contains("4 MB"), "{code}: {key}");
+            }
+            for key in ["firmware.fips_4", "firmware.fips_pqc"] {
+                assert!(t!(key, locale = code).contains("FIPS"), "{code}: {key}");
+            }
+            assert!(
+                t!("firmware.fips_pqc", locale = code).contains("PQC"),
+                "{code}: fips_pqc"
+            );
+        }
+        for code in ["ar", "ur"] {
+            let confirm = t!("firmware.type_confirm", locale = code, token = token);
+            assert!(
+                confirm.contains(&format!("\u{2068}{token}\u{2069}")),
+                "{code}: token not isolated"
+            );
+            let build = t!("firmware.build", locale = code, value = "0x0012");
+            assert!(
+                build.contains("\u{2066}0x0012\u{2069}"),
+                "{code}: build not isolated"
             );
         }
     }

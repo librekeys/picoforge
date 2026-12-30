@@ -13,7 +13,7 @@ pub mod page_view;
 pub(crate) mod scrollbar;
 mod sheet;
 pub mod sidebar;
-mod spinner;
+pub(crate) mod spinner;
 pub mod tag;
 pub(crate) mod toast;
 pub mod window_header;

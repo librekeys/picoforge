@@ -49,6 +49,7 @@ pub struct AccountsViewModel {
     pub(super) device: Entity<DeviceRepo>,
     pub(super) accounts: Vec<oath::Account>,
     pub(super) loaded: bool,
+    pub(super) load_error: Option<PFError>,
     pub(super) needs_password: bool,
     password: Option<String>,
     pub(super) loading: bool,
@@ -78,6 +79,7 @@ impl AccountsViewModel {
             device,
             accounts: Vec::new(),
             loaded: false,
+            load_error: None,
             needs_password: false,
             password: None,
             loading: false,
@@ -91,15 +93,20 @@ impl AccountsViewModel {
         this
     }
 
+    fn clear_accounts(&mut self) {
+        self.accounts.clear();
+        self.loaded = false;
+        self.needs_password = false;
+        self.password = None;
+        self.load_error = None;
+    }
+
     /// A device (un)plug: re-lock and try to (re)load for the new device.
     fn on_device_event(&mut self, cx: &mut Context<Self>) {
         if self.device.read(cx).device_changed {
             self._task = None;
             self.loading = false;
-            self.accounts.clear();
-            self.loaded = false;
-            self.needs_password = false;
-            self.password = None;
+            self.clear_accounts();
         }
         self.try_initial_load(cx);
         cx.notify();
@@ -141,6 +148,7 @@ impl AccountsViewModel {
         if self.loaded || self.loading || self.gate(cx) != AppletGate::Ready {
             return;
         }
+        self.load_error = None;
         self.loading = true;
         cx.notify();
         let weak = cx.entity().downgrade();
@@ -168,6 +176,7 @@ impl AccountsViewModel {
         match result {
             Ok(accounts) => {
                 self.accounts = accounts;
+                self.load_error = None;
                 self.loaded = true;
                 self.needs_password = false;
                 self.last_window = self.now / 30;
@@ -177,13 +186,10 @@ impl AccountsViewModel {
             }
             Err(e) => {
                 log::warn!("OATH load failed: {e}");
-                cx.emit(AccountsEvent::Notification(
-                    rust_i18n::t!(
-                        "accounts.accounts_e",
-                        e = crate::language::diagnostic(&e.to_string())
-                    )
-                    .into_owned(),
-                ));
+                if password.is_none() || matches!(e, PFError::NoDevice | PFError::Pcsc(_)) {
+                    self.clear_accounts();
+                    self.load_error = Some(e);
+                }
             }
         }
         cx.notify();
@@ -254,7 +260,11 @@ impl AccountsViewModel {
     }
 
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.reload(cx);
+        if self.loaded {
+            self.reload(cx);
+        } else {
+            self.try_initial_load(cx);
+        }
     }
 
     /// Whether the applet currently has an access code set.
@@ -890,9 +900,7 @@ impl AccountsViewModel {
                         let _ = status.update(cx, |d, cx| {
                             d.set_success(tr!("accounts.oath_applet_reset").into(), cx)
                         });
-                        this.accounts.clear();
-                        this.loaded = false;
-                        this.password = None;
+                        this.clear_accounts();
                         this.try_initial_load(cx);
                     }
                     Err(e) => {
@@ -914,6 +922,7 @@ pub(in crate::ui) async fn check_password_dialogs(handle: AnyWindowHandle, cx: &
             device,
             accounts: Vec::new(),
             loaded: true,
+            load_error: None,
             needs_password: false,
             password: None,
             loading: false,
@@ -1033,6 +1042,14 @@ pub(in crate::ui) async fn check_password_dialogs(handle: AnyWindowHandle, cx: &
             assert!(view.read(cx)._task.is_none());
             dismiss(window, cx);
             assert_eq!(view.read(cx).accounts.len(), 1);
+            view.update(cx, |model, cx| {
+                model.apply_load(Err(PFError::NoDevice), None, cx);
+                assert!(matches!(model.load_error, Some(PFError::NoDevice)));
+                assert!(model.accounts.is_empty() && !model.loaded);
+                assert!(!model.password_is_set());
+                model.apply_load(Ok(Vec::new()), None, cx);
+                assert!(model.loaded && model.load_error.is_none());
+            });
         })
         .unwrap();
 }
