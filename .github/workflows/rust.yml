@@ -1,0 +1,136 @@
+# SPDX-FileCopyrightText: 2026 Suyog Tandel <contact@suyogtandel.in>
+# SPDX-FileCopyrightText: 2026 Maxim Muravev
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: PicoForge CI
+
+on:
+  push:
+    branches:
+      - main
+      - release
+  pull_request:
+    branches:
+      - "**"
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Code Quality Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2.9.3
+
+      - name: install dependencies (linux)
+        run: |
+          sudo apt-get update
+          sudo apt install -y \
+            pkg-config libpcsclite-dev libudev-dev libvulkan-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev \
+            libxcb1-dev libxkbcommon-x11-dev libfontconfig1-dev \
+            libasound2-dev libdbus-1-dev libx11-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libusb-1.0-0-dev
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run cargo check
+        run: cargo check --locked --all-targets
+
+      - name: Run clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Check for missing documentation
+        run: RUSTFLAGS="-D missing_docs" cargo check --locked --all-targets
+
+      - name: Check documentation builds cleanly
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items
+
+      - name: Build project
+        run: cargo build --locked --verbose
+
+      - name: Run tests
+        run: cargo test --locked --verbose
+
+  verify-build:
+    name: Build (${{ matrix.platform }} / ${{ matrix.target }})
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install pinned Rust toolchain
+        run: rustup show
+
+      - name: Install target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: ${{ matrix.platform }}-${{ matrix.target }}
+
+      - name: Test window controls and sidebar layout
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          CARGO_PROFILE_TEST_OPT_LEVEL: "0"
+        run: cargo test --locked --target ${{ matrix.target }} ui::app::window_tests
+
+      - name: Build
+        run: cargo build --locked --release --verbose --target ${{ matrix.target }}
+
+      - name: Package and validate macOS app
+        if: runner.os == 'macOS'
+        run: .github/scripts/package_macos.sh ${{ matrix.target }}
+
+  audit:
+    name: Security Audit
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: rustsec/audit-check@858dc40f52ca2b8570b7a997c1c4e35c6fc9a432
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  codeql:
+    name: CodeQL Analysis
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4.39.7
+        with:
+          languages: rust
+          build-mode: none
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4.39.7
