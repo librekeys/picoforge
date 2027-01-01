@@ -33,7 +33,7 @@ impl FirmwareTrait for RSKeyFirmware {
         false
     }
 
-    /// RS-Key configuration support is checked with a CTAPHID `0x41` CONFIG_READ probe rather than the SDK version.
+    /// Probe CONFIG_READ over the vendor command selected by bcdDevice.
     fn supports_fido_config_write(&self) -> bool {
         true
     }

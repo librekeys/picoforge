@@ -38,6 +38,33 @@ pub trait RescueOperations {
     fn write_management_config(&self, enabled_mask: u16) -> Result<String, PFError>;
 }
 
+impl PcscTransport<'_> {
+    fn firmware_report(
+        &self,
+        phy: &[u8],
+    ) -> Result<super::super::rskey_version::FirmwareReport, PFError> {
+        use crate::hal::rskey_version::{FirmwareReport, READ_VERSION};
+        if self.firmware_type != FirmwareType::RSKey {
+            return Err(PFError::Device("Reported version requires RS-Key".into()));
+        }
+        let mut buf = [0; 258];
+        let response = self.transmit(
+            &[
+                APDU_CLA_PROPRIETARY,
+                RescueInstruction::Read as u8,
+                READ_VERSION,
+                0,
+                0,
+            ],
+            &mut buf,
+        )?;
+        let data = response
+            .strip_suffix(&SW_SUCCESS)
+            .ok_or_else(|| PFError::Device("RS-Key firmware diagnostic unavailable".into()))?;
+        FirmwareReport::parse(data, phy)
+    }
+}
+
 impl RescueOperations for PcscTransport<'_> {
     /// Reads comprehensive device details including identity, flash usage, secure boot status, and PHY configuration.
     fn read_device_details(&self) -> Result<FullDeviceStatus, PFError> {
@@ -134,6 +161,9 @@ impl RescueOperations for PcscTransport<'_> {
             ..Default::default()
         };
         let data = &phy_response[..phy_response.len() - 2];
+        if *fw_type == FirmwareType::RSKey {
+            config.firmware_report = self.firmware_report(data).ok();
+        }
         let mut offset = 0;
         while offset < data.len() {
             if offset + 2 > data.len() {
@@ -248,8 +278,14 @@ impl RescueOperations for PcscTransport<'_> {
                 serial: serial_str,
                 flash_used: Some(used / 1024),
                 flash_total: Some(total / 1024),
-                firmware_version: format!("{}.{}", version_major, version_minor),
-                bcd_device: usb.release_number,
+                firmware_version: config
+                    .firmware_report
+                    .map(|report| crate::hal::rskey_version::display(report.active))
+                    .unwrap_or_else(|| format!("{}.{}", version_major, version_minor)),
+                bcd_device: config
+                    .firmware_report
+                    .map(|report| report.bcd_device)
+                    .or(usb.release_number),
                 manufacturer: usb.manufacturer,
                 flash_files: Some(nfiles),
                 // 0 = an older firmware that doesn't report the chip size.
@@ -406,6 +442,10 @@ impl RescueOperations for PcscTransport<'_> {
             tlv.push(val);
         }
 
+        if let Some(version) = config.reported_version {
+            self.firmware_report(&[])?;
+            version.append(&mut tlv);
+        }
         // 2. Connect and Send
         if tlv.is_empty() {
             log::warn!("No configuration changes to apply");
@@ -446,6 +486,22 @@ impl RescueOperations for PcscTransport<'_> {
         let rx = self.transmit(&apdu, &mut rx_buf)?;
 
         if rx.ends_with(&[0x90, 0x00]) {
+            if let Some(version) = config.reported_version {
+                let mut buf = [0; 258];
+                let reply = self.transmit(
+                    &[
+                        APDU_CLA_PROPRIETARY,
+                        RescueInstruction::Read as u8,
+                        ReadParam::PhyConfig as u8,
+                        0,
+                        0,
+                    ],
+                    &mut buf,
+                )?;
+                version.verify(reply.strip_suffix(&SW_SUCCESS).ok_or_else(|| {
+                    PFError::Device("Could not verify the saved RS-Key version".into())
+                })?)?;
+            }
             log::info!("Configuration applied successfully");
             Ok("Configuration Applied Successfully".into())
         } else {

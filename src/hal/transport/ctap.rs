@@ -15,6 +15,8 @@ use super::{
     pcsc as reader,
 };
 use crate::error::PFError;
+use crate::hal::fido::constants::{RSKEY_VENDOR, RSKEY_VENDOR_LEGACY, RSKEY_VENDOR_RELEASE};
+use crate::hal::rskey_version::{FirmwareReport, READ_VERSION};
 use crate::hal::{
     apdu::{Apdu, CLA_ISO, INS_SELECT},
     rescue::constants::ManagementInstruction,
@@ -83,6 +85,18 @@ pub(super) fn cancelled() -> bool {
 
 /// A CTAP exchange, independent of the USB transport's framing.
 pub(crate) trait CtapIo {
+    fn rskey_release(&self) -> Option<u16> {
+        None
+    }
+
+    fn rskey_command(&self) -> Result<u8, PFError> {
+        match self.rskey_release() {
+            None | Some(0) => Err(PFError::Device("RS-Key USB bcdDevice unavailable".into())),
+            Some(RSKEY_VENDOR_RELEASE..) => Ok(RSKEY_VENDOR),
+            Some(_) => Ok(RSKEY_VENDOR_LEGACY),
+        }
+    }
+
     fn send_raw_with_timeout(
         &self,
         command: u8,
@@ -127,6 +141,10 @@ pub(crate) trait CtapIo {
 }
 
 impl CtapIo for HidTransport {
+    fn rskey_release(&self) -> Option<u16> {
+        Some(self.release_number)
+    }
+
     fn send_raw_with_timeout(
         &self,
         command: u8,
@@ -143,6 +161,7 @@ pub(crate) enum CtapTransport<'a> {
         card: &'a pcsc::Card,
         identity: KeyIdentity,
         management: Vec<u8>,
+        release: Option<u16>,
     },
 }
 
@@ -234,6 +253,11 @@ impl CtapTransport<'_> {
                     Ok(false) => continue,
                     Err(error) => break 'probe Some(error),
                 }
+                let release = if firmware == FirmwareType::RSKey {
+                    rskey_ccid_release(transaction, identity)
+                } else {
+                    None
+                };
                 // Cache DeviceInfo before SELECT FIDO, so reading it cannot
                 // deselect an applet during PIN/MSE authentication.
                 card_response(
@@ -257,6 +281,7 @@ impl CtapTransport<'_> {
                     card: transaction,
                     identity: identity.clone(),
                     management,
+                    release,
                 };
                 if identity.firmware_type == FirmwareType::PicoFido {
                     crate::hal::fido::verify_identity(&transport, Some(identity))?;
@@ -286,7 +311,10 @@ impl CtapTransport<'_> {
     pub(crate) fn read_usb_info(&self) -> super::usb::UsbDeviceInfo {
         match self {
             Self::Hid(hid, _) => super::usb::UsbDeviceInfo::from(hid),
-            Self::Ccid { card, .. } => super::usb::UsbDeviceInfo::read_pcsc(card),
+            Self::Ccid { card, release, .. } => super::usb::UsbDeviceInfo {
+                release_number: *release,
+                ..super::usb::UsbDeviceInfo::read_pcsc(card)
+            },
         }
     }
 }
@@ -329,7 +357,38 @@ fn card_response(card: &pcsc::Card, command: Apdu) -> Result<Vec<u8>, PFError> {
     )
 }
 
+// PC/SC does not supply the USB device revision. Read it on the selected
+// card before opening a PIN session. Legacy cards need a matching HID identity.
+fn rskey_ccid_release(card: &pcsc::Card, identity: &KeyIdentity) -> Option<u16> {
+    use crate::hal::rescue::constants::{APDU_CLA_PROPRIETARY, RESCUE_AID, RescueInstruction};
+    card_response(card, Apdu::read(CLA_ISO, INS_SELECT, 4, 0, RESCUE_AID)).ok()?;
+    let apdu = Apdu::read(
+        APDU_CLA_PROPRIETARY,
+        RescueInstruction::Read as u8,
+        READ_VERSION,
+        0,
+        &[],
+    );
+    let reply = ctap_ccid::transmit(card, &apdu.encode()).ok()?;
+    if reply == [0x6a, 0x86] {
+        let (hid, _) = HidTransport::open_for_key(Some(identity)).ok()?;
+        return Some(hid.release_number);
+    }
+    let report = FirmwareReport::parse(reply.strip_suffix(&[0x90, 0])?, &[]).ok()?;
+    Some(report.bcd_device)
+}
+
 impl CtapIo for CtapTransport<'_> {
+    fn rskey_release(&self) -> Option<u16> {
+        match self {
+            Self::Hid(hid, FirmwareType::RSKey) => Some(hid.release_number),
+            Self::Ccid {
+                identity, release, ..
+            } if identity.firmware_type == FirmwareType::RSKey => *release,
+            _ => None,
+        }
+    }
+
     fn send_raw_with_timeout(
         &self,
         command: u8,
@@ -344,7 +403,10 @@ impl CtapIo for CtapTransport<'_> {
             Self::Ccid { identity, .. } => &identity.firmware_type,
         };
         if command == CTAPHID_CBOR
-            && payload.first() == Some(&crate::hal::fido::constants::RSKEY_CTAPHID_VENDOR_CMD)
+            && matches!(
+                payload.first().copied(),
+                Some(RSKEY_VENDOR | RSKEY_VENDOR_LEGACY)
+            )
             && *firmware != FirmwareType::RSKey
         {
             return Err(PFError::Device(
@@ -376,11 +438,16 @@ mod tests {
     use std::cell::RefCell;
 
     struct CcidTranscript {
+        release: Option<u16>,
         commands: RefCell<Vec<Vec<u8>>>,
         replies: RefCell<std::collections::VecDeque<Vec<u8>>>,
     }
 
     impl CtapIo for CcidTranscript {
+        fn rskey_release(&self) -> Option<u16> {
+            self.release
+        }
+
         fn send_raw_with_timeout(
             &self,
             command: u8,
@@ -396,6 +463,65 @@ mod tests {
                     .pop_front()
                     .expect("unexpected APDU"))
             })
+        }
+    }
+
+    #[test]
+    fn version_setting_uses_the_usb_release_for_both_command_and_authorization() {
+        use ring::hmac;
+        use serde_cbor_2::Value;
+
+        for (release, expected) in [(0x0c1a, 0x41), (0x0c1b, 0x52), (0xffff, 0x52)] {
+            let transport = CcidTranscript {
+                release: Some(release),
+                commands: RefCell::new(Vec::new()),
+                replies: RefCell::new([vec![0, 0x90, 0]].into()),
+            };
+            transport
+                .rs_key_config_write(&[7; 32], 1, &[16, 3, 5, 8, 0])
+                .unwrap();
+            let commands = transport.commands.borrow();
+            assert_eq!(commands.len(), 1);
+            let apdu = &commands[0];
+            assert_eq!(apdu[5], expected);
+            let end = 5 + usize::from(apdu[4]);
+            let Value::Map(map) = serde_cbor_2::from_slice::<Value>(&apdu[6..end]).unwrap() else {
+                panic!()
+            };
+            let mut input = vec![0xff; 32];
+            input.extend([expected, 12, 0xa2, 1, 1, 2, 0x45, 16, 3, 5, 8, 0]);
+            let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &[7; 32]), &input);
+            assert_eq!(
+                map[&Value::Integer(4)],
+                Value::Bytes(tag.as_ref()[..16].to_vec())
+            );
+            assert_eq!(
+                transport.rs_key_vendor_request(5, None, None).unwrap(),
+                [expected, 0xa1, 1, 5]
+            );
+        }
+    }
+
+    #[test]
+    fn unresolved_release_rejects_before_any_pin_or_vendor_traffic() {
+        for release in [None, Some(0)] {
+            let transport = CcidTranscript {
+                release,
+                commands: RefCell::new(Vec::new()),
+                replies: RefCell::default(),
+            };
+            assert!(
+                transport
+                    .rs_key_vendor_request(5, None, Some("123456"))
+                    .is_err()
+            );
+            assert!(transport.rs_key_config_read(1).is_err());
+            assert!(
+                transport
+                    .rs_key_config_write(&[5; 32], 1, &[16, 0])
+                    .is_err()
+            );
+            assert!(transport.commands.borrow().is_empty());
         }
     }
 
@@ -416,6 +542,7 @@ mod tests {
         let mut rest = wire[512..].to_vec();
         rest.extend([0x90, 0]);
         let transport = CcidTranscript {
+            release: Some(0x0c1a),
             commands: RefCell::new(Vec::new()),
             replies: RefCell::new([first, middle, rest].into()),
         };
@@ -435,6 +562,7 @@ mod tests {
     #[test]
     fn pin_failure_is_reported_once_and_never_replayed() {
         let transport = CcidTranscript {
+            release: Some(0x0c1a),
             commands: RefCell::new(Vec::new()),
             replies: RefCell::new([vec![0x31, 0x90, 0]].into()),
         };
@@ -448,6 +576,7 @@ mod tests {
         use serde_cbor_2::Value::{Bytes, Integer, Map, Text};
         let list = |replies: Vec<Vec<u8>>| {
             let transport = CcidTranscript {
+                release: Some(0x0c1a),
                 commands: RefCell::new(Vec::new()),
                 replies: RefCell::new(replies.into()),
             };
@@ -484,6 +613,7 @@ mod tests {
     #[test]
     fn cancellation_stops_the_next_command_and_stays_scoped_to_its_request() {
         let transport = CcidTranscript {
+            release: Some(0x0c1a),
             commands: RefCell::new(Vec::new()),
             replies: RefCell::new([vec![0, 0x90, 0]].into()),
         };
@@ -500,6 +630,7 @@ mod tests {
     #[test]
     fn invalid_pin_length_or_padding_is_rejected_before_transmission() {
         let transport = CcidTranscript {
+            release: Some(0x0c1a),
             commands: RefCell::new(Vec::new()),
             replies: RefCell::default(),
         };

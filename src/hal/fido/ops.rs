@@ -151,12 +151,12 @@ pub trait FidoOperations {
         pin: &str,
         credential_id_map: Value,
     ) -> Result<(), PFError>;
-    /// Read RS-Key configuration via the 0x41 CONFIG_READ vendor command.
+    /// Read RS-Key configuration via the CONFIG_READ vendor command.
     fn rs_key_config_read(&self, target: u8) -> Result<(Vec<u8>, super::EffectivePhy), PFError>;
-    /// Write RS-Key configuration via the 0x41 CONFIG_WRITE vendor command.
+    /// Write RS-Key configuration via the CONFIG_WRITE vendor command.
     fn rs_key_config_write(&self, pin_token: &[u8], target: u8, blob: &[u8])
     -> Result<(), PFError>;
-    /// Send an RS-Key 0x41 vendor subcommand (backup / audit / soft-lock) and return `(ctap_status, response_map)`.
+    /// Send an RS-Key vendor subcommand (backup / audit / soft-lock) and return `(ctap_status, response_map)`.
     fn rs_key_vendor(
         &self,
         sub_cmd: u8,
@@ -1172,9 +1172,10 @@ impl<T: CtapIo> FidoOperations for T {
         Ok(())
     }
 
-    /// Read a device-config record from an RS-Key via CTAP 0x41 CONFIG_READ.
+    /// Read a device-config record from an RS-Key via CTAP CONFIG_READ.
     fn rs_key_config_read(&self, target: u8) -> Result<(Vec<u8>, super::EffectivePhy), PFError> {
         let mut params = BTreeMap::new();
+        let command = self.rskey_command()?;
         params.insert(Value::Integer(1), Value::Integer(RSKEY_CONFIG_READ as i128));
 
         let mut target_map = BTreeMap::new();
@@ -1183,7 +1184,7 @@ impl<T: CtapIo> FidoOperations for T {
 
         let inner = to_vec(&Value::Map(params)).map_err(|e| PFError::Io(e.to_string()))?;
 
-        let mut full_payload = vec![RSKEY_CTAPHID_VENDOR_CMD];
+        let mut full_payload = vec![command];
         full_payload.extend(inner);
         let resp = self.send_cbor(CTAPHID_CBOR, &full_payload)?;
 
@@ -1218,13 +1219,14 @@ impl<T: CtapIo> FidoOperations for T {
         }
     }
 
-    /// Write physical configuration to an RS-Key via CTAP 0x41 CONFIG_WRITE.
+    /// Write physical configuration to an RS-Key via CTAP CONFIG_WRITE.
     fn rs_key_config_write(
         &self,
         pin_token: &[u8],
         target: u8,
         blob: &[u8],
     ) -> Result<(), PFError> {
+        let command = self.rskey_command()?;
         let mut params_map = BTreeMap::new();
         params_map.insert(Value::Integer(1), Value::Integer(target as i128));
         params_map.insert(Value::Integer(2), Value::Bytes(blob.to_vec()));
@@ -1234,7 +1236,7 @@ impl<T: CtapIo> FidoOperations for T {
         // MAC = HMAC-SHA256(pin_token, 0xFF*32 || vendor_cmd || sub_cmd || cbor_params)[..16]
         let mac = {
             let mut input = vec![0xFFu8; 32];
-            input.push(RSKEY_CTAPHID_VENDOR_CMD);
+            input.push(command);
             input.push(RSKEY_CONFIG_WRITE);
             input.extend(&params_bytes);
             let hmac_key = hmac::Key::new(hmac::HMAC_SHA256, pin_token);
@@ -1252,7 +1254,7 @@ impl<T: CtapIo> FidoOperations for T {
 
         let inner = to_vec(&Value::Map(outer)).map_err(|e| PFError::Io(e.to_string()))?;
 
-        let mut full_payload = vec![RSKEY_CTAPHID_VENDOR_CMD];
+        let mut full_payload = vec![command];
         full_payload.extend(inner);
         // CONFIG_WRITE can involve flash erasure/write which takes
         // several seconds on RP2040 — use a generous timeout.
@@ -1266,6 +1268,7 @@ impl<T: CtapIo> FidoOperations for T {
         params: Option<Value>,
         pin: Option<&str>,
     ) -> Result<Vec<u8>, PFError> {
+        let command = self.rskey_command()?;
         let params_bytes = match &params {
             Some(v) => to_vec(v).map_err(|e| PFError::Io(e.to_string()))?,
             None => Vec::new(),
@@ -1286,7 +1289,7 @@ impl<T: CtapIo> FidoOperations for T {
                 None,
             )?;
             let mut input = vec![0xFFu8; 32];
-            input.push(RSKEY_CTAPHID_VENDOR_CMD);
+            input.push(command);
             input.push(sub_cmd);
             input.extend(&params_bytes);
             let hmac_key = hmac::Key::new(hmac::HMAC_SHA256, &token);
@@ -1296,12 +1299,17 @@ impl<T: CtapIo> FidoOperations for T {
         }
 
         let inner = to_vec(&Value::Map(outer)).map_err(|e| PFError::Io(e.to_string()))?;
-        let mut full_payload = vec![RSKEY_CTAPHID_VENDOR_CMD];
+        let mut full_payload = vec![command];
         full_payload.extend(inner);
         Ok(full_payload)
     }
 
     fn send_rs_key_vendor(&self, payload: &[u8]) -> Result<(u8, Option<Value>), PFError> {
+        if payload.first().copied() != Some(self.rskey_command()?) {
+            return Err(PFError::Device(
+                "RS-Key vendor command does not match this device".into(),
+            ));
+        }
         let resp = self.send_raw_with_timeout(CTAPHID_CBOR, payload, INTERACTIVE_TIMEOUT_MS)?;
         if resp.is_empty() {
             return Err(PFError::Device("empty vendor response".into()));

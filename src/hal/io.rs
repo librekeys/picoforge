@@ -104,6 +104,10 @@ pub(crate) fn merge_device_details(
                     flash_chip_size: rescue.info.flash_chip_size,
                 },
                 config: AppConfig {
+                    firmware_report: rescue
+                        .config
+                        .firmware_report
+                        .or(fido.config.firmware_report),
                     vid: if !rescue.config.vid.is_empty() {
                         rescue.config.vid
                     } else {

@@ -15,6 +15,8 @@
 >
 > See the [firmware compatibility guide](docs/compatibility.md) for versions, available features and limitations.
 
+On RS-Key 0.5.3 and later, use **Reported firmware version** in the identity settings to enter three numbers from 0 to 255, separated by dots. Leave the field blank to restore the build default. Reconnect after saving. The [firmware guide](https://docs.rskey.dev/versioning.html#firmware-version) describes how this setting affects client compatibility.
+
 Use **System → Firmware** to check RS-Key releases, install a UF2, or provision Secure Boot on an RP2350. Read the [firmware and recovery guide](docs/firmware.md) before writing a device.
 
 ## Screenshots

@@ -44,6 +44,8 @@ pub struct DeviceInfo {
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firmware_report: Option<super::rskey_version::FirmwareReport>,
     pub vid: String,
     pub pid: String,
     pub product_name: String,
@@ -92,6 +94,7 @@ pub struct AppConfig {
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfigInput {
+    pub reported_version: Option<super::rskey_version::VersionChange>,
     pub vid: Option<String>,
     pub pid: Option<String>,
     pub product_name: Option<String>,

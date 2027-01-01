@@ -12,6 +12,7 @@ pub mod audit;
 pub mod backup;
 pub mod constants;
 pub mod ops;
+use crate::hal::rskey_version::{CONFIG_VERSION, FirmwareReport};
 use crate::hal::transport::{
     ctap::{CtapIo, CtapReadError, CtapTransport},
     fido::{CTAPHID_CBOR, HidTransport},
@@ -493,7 +494,7 @@ pub(crate) struct ManagementInfo {
 pub(crate) fn read_rskey_management_info(
     transport: &impl CtapIo,
 ) -> Result<ManagementInfo, PFError> {
-    // Enabled-apps info is NOT readable over the 0x41 CONFIG_READ path — the
+    // Enabled-apps info is NOT readable over the CONFIG_READ path — the
     // firmware exposes only PHY/LED there and rejects DEV_CONF. Both RS-Key and
     // pico-fido answer the CTAPHID vendor command 0xC2 (logical READ_CONFIG)
     // with the Management DeviceInfo TLV, so read it there directly.
@@ -605,7 +606,7 @@ pub fn read_device_details() -> Result<FullDeviceStatus, PFError> {
             ..Default::default()
         };
         let config = if firmware_type == FirmwareType::RSKey {
-            // RS-Key uses 0x41 CONFIG_READ via CTAPHID_CBOR — not the
+            // RS-Key uses CONFIG_READ via CTAPHID_CBOR — not the
             // legacy 0xC1 vendor command. Always attempt it; pre-v0.3.1
             // firmware gracefully returns the config unchanged with a log.
             read_rskey_physical_config(transport, config)
@@ -877,7 +878,18 @@ fn read_legacy_physical_config(transport: &impl CtapIo, mut config: AppConfig) -
     config
 }
 
-/// Read PHY configuration from an RS-Key via CTAP 0x41 CONFIG_READ.
+fn firmware_report(transport: &impl CtapIo, phy: &[u8]) -> Result<FirmwareReport, PFError> {
+    let (data, _) = transport.rs_key_config_read(CONFIG_VERSION)?;
+    let report = FirmwareReport::parse(&data, phy)?;
+    if Some(report.bcd_device) != transport.rskey_release() {
+        return Err(PFError::Device(
+            "RS-Key firmware diagnostic disagrees with USB bcdDevice".into(),
+        ));
+    }
+    Ok(report)
+}
+
+/// Read PHY configuration from an RS-Key via CTAP CONFIG_READ.
 fn read_rskey_physical_config(transport: &impl CtapIo, mut config: AppConfig) -> AppConfig {
     // `rs_key_config_read` unwraps the CBOR `{1: blob}` and returns the raw
     // `EF_PHY` TLV record — a bare `TAG LEN VALUE` sequence, no length prefix.
@@ -885,6 +897,7 @@ fn read_rskey_physical_config(transport: &impl CtapIo, mut config: AppConfig) ->
         log::info!("RS-Key FIDO config read unavailable (pre-v0.3.1 firmware or transport error)");
         return config;
     };
+    config.firmware_report = firmware_report(transport, &data).ok();
     config.effective_led_gpio = effective.led_gpio;
     config.effective_led_driver = effective.led_driver;
     config.effective_touch_timeout = effective.touch_timeout;
@@ -968,6 +981,9 @@ fn read_rskey_physical_config(transport: &impl CtapIo, mut config: AppConfig) ->
 /// Build a PHY TLV blob from `AppConfigInput` for RS-Key CONFIG_WRITE.
 fn build_rskey_phy_tlv(config: &AppConfigInput) -> Result<Vec<u8>, PFError> {
     let mut tlv = Vec::new();
+    if let Some(version) = config.reported_version {
+        version.append(&mut tlv);
+    }
 
     if let (Some(vid_str), Some(pid_str)) = (&config.vid, &config.pid)
         && let (Ok(vid), Ok(pid)) = (
@@ -1092,7 +1108,7 @@ fn build_rskey_phy_tlv(config: &AppConfigInput) -> Result<Vec<u8>, PFError> {
     Ok(tlv)
 }
 
-/// Write PHY config to an RS-Key via CTAP 0x41 CONFIG_WRITE.
+/// Write PHY config to an RS-Key via CTAP CONFIG_WRITE.
 fn write_rskey_config(
     transport: &impl CtapIo,
     config: &AppConfigInput,
@@ -1103,8 +1119,8 @@ fn write_rskey_config(
         return Ok("No RS-Key configuration changes were needed.".to_string());
     }
 
-    // Probe: CONFIG_READ (0x41 subcommand 0x0D) is ungated and, on success,
-    // confirms the device supports the 0x41 CONFIG_WRITE/CONFIG_READ commands
+    // Probe: CONFIG_READ (subcommand 0x0D) is ungated and, on success,
+    // confirms the device supports the CONFIG_WRITE/CONFIG_READ commands
     // (RS-Key v0.3.1+). Pre-v0.3.1 firmware rejects it with a CTAP error, which
     // surfaces here as `Err`. A supported device may legitimately return an
     // empty PHY blob, so success alone is the signal — never the blob length.
@@ -1118,9 +1134,20 @@ fn write_rskey_config(
             )
         })?;
 
+    if config.reported_version.is_some() {
+        firmware_report(transport, &[])?;
+    }
     let pin_token = config_token(transport, pin)?;
 
     transport.rs_key_config_write(&pin_token, RSKEY_CFG_TARGET_PHY, &tlv)?;
+
+    if let Some(version) = config.reported_version
+        && version.is_only_change(&tlv)
+    {
+        let (stored, _) = transport.rs_key_config_read(RSKEY_CFG_TARGET_PHY)?;
+        version.verify(&stored)?;
+        return Ok("Firmware version saved. Reconnect the device to apply it.".into());
+    }
 
     // RS-Key v0.3.x (bcd 0x083A+) warm-reboots and re-enumerates itself after a
     // PHY write, unless the user disabled power-cycle-on-reset (OPT_DISABLE_
@@ -1155,6 +1182,9 @@ pub fn write_config(config: AppConfigInput, pin: Option<String>) -> Result<Strin
             has_legacy_vendor,
         );
 
+        if config.reported_version.is_some() && firmware_type != FirmwareType::RSKey {
+            return Err(PFError::Device("Reported version requires RS-Key".into()));
+        }
         validate_fido_config_changes(&config, &firmware)?;
 
         let pin_val = pin.as_deref().ok_or_else(|| {
@@ -1184,7 +1214,7 @@ pub fn write_config(config: AppConfigInput, pin: Option<String>) -> Result<Strin
 }
 
 fn is_empty_config_input(config: &AppConfigInput) -> bool {
-    config.vid.is_none()
+    config.reported_version.is_none() && config.vid.is_none()
         && config.pid.is_none()
         && config.product_name.is_none()
         && config.manufacturer_name.is_none()
@@ -1429,7 +1459,7 @@ pub(crate) fn get_enterprise_attestation_csr() -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
-// ── RS-Key audit journal (0x41 vendor AUDIT_READ / AUDIT_CHECKPOINT) ─────
+// ── RS-Key audit journal (vendor AUDIT_READ / AUDIT_CHECKPOINT) ─────
 
 /// Map a non-zero CTAP status from a gated vendor command to a message.
 fn vendor_error(status: u8, op: &str) -> String {
@@ -1604,7 +1634,7 @@ pub(crate) fn audit_set_enabled(on: bool, pin: Option<String>) -> Result<bool, S
     .map_err(|e| e.to_string())?
 }
 
-// ── RS-Key seed backup (0x41 vendor MSE / EXPORT / LOAD / FINALIZE / STATE) ──
+// ── RS-Key seed backup (vendor MSE / EXPORT / LOAD / FINALIZE / STATE) ──
 
 /// Ephemeral ECDH (classical P-256) handshake → `(channel_key, aad)`.
 fn mse_handshake(transport: &impl CtapIo) -> Result<([u8; 32], Vec<u8>), String> {
@@ -1732,7 +1762,7 @@ pub(crate) fn backup_restore(pin: Option<String>, mnemonic: String) -> Result<()
     .map_err(|e| e.to_string())?
 }
 
-// ── RS-Key at-rest soft lock (0x41 UNLOCK + authConfig AUT_ENABLE/DISABLE) ──
+// ── RS-Key at-rest soft lock (UNLOCK + authConfig AUT_ENABLE/DISABLE) ──
 
 /// MSE-wrap a 32-byte secret for the vendor channel: `nonce(12) ‖ ct‖tag`.
 fn wrap_secret(transport: &impl CtapIo, secret: &[u8; 32]) -> Result<Vec<u8>, String> {
@@ -1743,7 +1773,7 @@ fn wrap_secret(transport: &impl CtapIo, secret: &[u8; 32]) -> Result<Vec<u8>, St
     backup::chacha_seal(&key, &nonce, secret, &aad)
 }
 
-/// Load the soft-locked seed into RAM for this power cycle (the lock key comes as a BIP-39 phrase). Ungated over the 0x41 channel.
+/// Load the soft-locked seed into RAM for this power cycle (the lock key comes as a BIP-39 phrase). Ungated over the RS-Key channel.
 pub(crate) fn lock_unlock(mnemonic: String) -> Result<(), String> {
     let key = backup::mnemonic_to_seed(&mnemonic)?;
     CtapTransport::with(|transport| {
@@ -1815,7 +1845,7 @@ pub(crate) fn lock_disable(pin: String, mnemonic: String) -> Result<(), String> 
     .map_err(|e| e.to_string())?
 }
 
-// ── RS-Key org attestation (0x41 vendor ATT_STATE / ATT_CLEAR / ATT_IMPORT) ──
+// ── RS-Key org attestation (vendor ATT_STATE / ATT_CLEAR / ATT_IMPORT) ──
 
 /// Org-attestation state.
 #[derive(Debug, Clone)]
@@ -1982,6 +2012,7 @@ pub(crate) fn write_rskey_led_config(
         block[3 + 4 * i] = brightness;
     }
 
+    transport.rskey_command()?;
     let pin_token = transport.get_pin_token_with_permission(
         pin,
         PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG,
@@ -2011,6 +2042,7 @@ pub(crate) fn write_rskey_dev_config(
         (enabled_mask & 0xFF) as u8,
     ];
 
+    transport.rskey_command()?;
     let pin_token = transport.get_pin_token_with_permission(
         pin,
         PinUvAuthTokenPermissions::AUTHENTICATOR_CONFIG,
@@ -2086,6 +2118,10 @@ mod tests {
     }
 
     impl CtapIo for JournalReply {
+        fn rskey_release(&self) -> Option<u16> {
+            Some(0x0c1b)
+        }
+
         fn send_raw_with_timeout(
             &self,
             command: u8,
@@ -2093,10 +2129,7 @@ mod tests {
             _timeout_ms: i32,
         ) -> Result<Vec<u8>, PFError> {
             assert_eq!(command, CTAPHID_CBOR);
-            assert_eq!(
-                payload,
-                [RSKEY_CTAPHID_VENDOR_CMD, 0xa1, 1, RSKEY_VENDOR_AUDIT_READ]
-            );
+            assert_eq!(payload, [RSKEY_VENDOR, 0xa1, 1, RSKEY_VENDOR_AUDIT_READ]);
             Ok(vec![self.0])
         }
     }
@@ -2115,6 +2148,7 @@ mod tests {
 
     fn empty_config_input() -> AppConfigInput {
         AppConfigInput {
+            reported_version: None,
             vid: None,
             pid: None,
             product_name: None,
@@ -2515,6 +2549,26 @@ mod tests {
             },
         ] {
             assert!(!is_empty_config_input(&c));
+        }
+    }
+
+    #[test]
+    fn reported_version_does_not_replace_other_phy_fields() {
+        use crate::hal::rskey_version::VersionChange;
+        for (change, bytes) in [
+            (VersionChange::Set([0, 5, 3]), vec![16, 3, 0, 5, 3]),
+            (VersionChange::UseDefault, vec![16, 0]),
+        ] {
+            let mut config = empty_config_input();
+            config.reported_version = Some(change);
+            assert!(!is_empty_config_input(&config));
+            let tlv = build_rskey_phy_tlv(&config).unwrap();
+            assert_eq!(tlv, bytes);
+            assert!(change.is_only_change(&tlv));
+            config.led_gpio = Some(8);
+            let mixed = build_rskey_phy_tlv(&config).unwrap();
+            assert_eq!(mixed, [bytes, vec![RSKEY_PHY_TAG_LED_GPIO, 1, 8]].concat());
+            assert!(!change.is_only_change(&mixed));
         }
     }
 
