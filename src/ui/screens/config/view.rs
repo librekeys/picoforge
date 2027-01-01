@@ -32,8 +32,9 @@ impl ConfigViewModel {
         is_fido: bool,
         is_rskey: bool,
         hardware_config_disabled: bool,
+        report: Option<crate::hal::rskey_version::FirmwareReport>,
     ) -> impl IntoElement {
-        let content = v_flex()
+        let mut content = v_flex()
             .gap_4()
             .child(
                 v_flex()
@@ -76,6 +77,31 @@ impl ConfigViewModel {
                             .label(rust_i18n::t!("home.manufacturer").into_owned()),
                     ),
             );
+
+        if let Some(report) = report.filter(|_| is_rskey) {
+            use crate::hal::rskey_version::display;
+            content = content.child(
+                v_flex()
+                    .gap_2()
+                    .child(
+                        Entry::new(&self.reported_version_input)
+                            .monospace()
+                            .disabled(hardware_config_disabled)
+                            .label(tr!("config.reported_version")),
+                    )
+                    .child(
+                        div().text_sm().text_color(theme.muted_foreground).child(
+                            rust_i18n::t!(
+                                "config.version_help",
+                                build = display(report.build),
+                                active = display(report.active),
+                                fallback = display(report.default)
+                            )
+                            .into_owned(),
+                        ),
+                    ),
+            );
+        }
 
         Card::new()
             .title(tr!("config.identity"))
@@ -572,6 +598,7 @@ impl Render for ConfigViewModel {
                 is_fido_no_rskey,
                 is_rskey,
                 hardware_config_disabled,
+                status.as_ref().and_then(|s| s.config.firmware_report),
             )
             .into_any_element();
         let touch_card = self

@@ -17,6 +17,7 @@ struct Emulator {
     stream: RefCell<TcpStream>,
     approvals: Cell<usize>,
     pin_requests: Cell<usize>,
+    release: Cell<Option<u16>>,
     deny: Cell<bool>,
     delay: Cell<Duration>,
 }
@@ -31,12 +32,16 @@ impl Drop for Emulator {
 
 impl Emulator {
     fn start(port_flag: &str) -> Self {
+        Self::start_binary(port_flag, "RSK_EMU")
+    }
+
+    fn start_binary(port_flag: &str, variable: &str) -> Self {
         let addr = TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
             .unwrap();
         let mut child =
-            Command::new(std::env::var_os("RSK_EMU").expect("set RSK_EMU to the rsk-emu binary"))
+            Command::new(std::env::var_os(variable).expect("set the requested rsk-emu binary"))
                 .args([
                     "raw",
                     "--touch",
@@ -71,6 +76,7 @@ impl Emulator {
             stream: RefCell::new(stream),
             approvals: Cell::new(0),
             pin_requests: Cell::new(0),
+            release: Cell::new(None),
             deny: Cell::new(false),
             delay: Cell::new(Duration::ZERO),
         }
@@ -153,6 +159,10 @@ impl Emulator {
 }
 
 impl CtapIo for Emulator {
+    fn rskey_release(&self) -> Option<u16> {
+        self.release.get()
+    }
+
     fn send_raw_with_timeout(
         &self,
         command: u8,
@@ -202,6 +212,84 @@ fn native_openpgp_restoration_clears_admin_verification() {
     assert!(pcsc::restore_applet(&FirmwareType::RSKey, true, select));
     assert_eq!(verify(&[]), [0x63, 0xc3]);
     assert_eq!(read().unwrap(), initial);
+}
+
+#[test]
+#[ignore = "needs RSK_EMU_052 with RS-Key 0.5.2, isolated in-memory key"]
+fn native_legacy_vendor_uses_the_usb_release_for_authorized_writes() {
+    use crate::hal::{
+        fido::{config_token, constants::RSKEY_CFG_TARGET_LED},
+        rescue::constants::{APDU_CLA_PROPRIETARY, RESCUE_AID, RescueInstruction},
+        rskey_version::{CONFIG_VERSION, READ_VERSION},
+    };
+    let emu = Emulator::start_binary("--ccid-port", "RSK_EMU_052");
+    emu.exchange(0x62, &[]);
+    let select = Apdu::read(CLA_ISO, INS_SELECT, 4, 0, RESCUE_AID);
+    assert!(emu.exchange(0x6f, &select.encode()).ends_with(&[0x90, 0]));
+    let read = Apdu::read(
+        APDU_CLA_PROPRIETARY,
+        RescueInstruction::Read as u8,
+        READ_VERSION,
+        0,
+        &[],
+    );
+    assert_eq!(emu.exchange(0x6f, &read.encode()), [0x6a, 0x86]);
+    assert!(select_fido_with(&FirmwareType::RSKey, |apdu| Ok(emu.exchange(0x6f, apdu))).unwrap());
+    assert!(emu.rs_key_config_read(RSKEY_CFG_TARGET_LED).is_err());
+    // Simulate the release number obtained from the matching HID interface.
+    emu.release.set(Some(0x0c16));
+    assert_eq!(emu.rskey_command().unwrap(), 0x41);
+    assert!(emu.rs_key_config_read(CONFIG_VERSION).is_err());
+    assert_eq!(emu.pin_requests.get(), 0);
+    let pin = "Emu-test-5762";
+    emu.set_pin(pin).unwrap();
+    let token = config_token(&emu, pin).unwrap();
+    let leds = [1u8; 17];
+    emu.rs_key_config_write(&token, RSKEY_CFG_TARGET_LED, &leds)
+        .unwrap();
+    assert_eq!(
+        emu.rs_key_config_read(RSKEY_CFG_TARGET_LED).unwrap().0,
+        leds
+    );
+}
+
+#[test]
+#[ignore = "needs RSK_EMU with RS-Key 0.5.3, isolated in-memory key"]
+fn native_reported_version_is_verified_on_the_selected_device() {
+    use crate::hal::{
+        fido::{config_token, constants::RSKEY_CFG_TARGET_PHY},
+        rescue::constants::{APDU_CLA_PROPRIETARY, RESCUE_AID, RescueInstruction},
+        rskey_version::{CONFIG_VERSION, FirmwareReport, READ_VERSION, VersionChange},
+    };
+    let emu = Emulator::ccid();
+    let exchange = |cmd: Apdu| {
+        let reply = emu.exchange(0x6f, &cmd.encode());
+        reply.strip_suffix(&[0x90, 0]).unwrap().to_vec()
+    };
+    exchange(Apdu::read(CLA_ISO, INS_SELECT, 4, 0, RESCUE_AID));
+    let bytes = exchange(Apdu::read(
+        APDU_CLA_PROPRIETARY,
+        RescueInstruction::Read as u8,
+        READ_VERSION,
+        0,
+        &[],
+    ));
+    let boot = FirmwareReport::parse(&bytes, &[]).unwrap();
+    emu.release.set(Some(boot.bcd_device));
+    assert!(select_fido_with(&FirmwareType::RSKey, |apdu| Ok(emu.exchange(0x6f, apdu))).unwrap());
+    assert_eq!(emu.rs_key_config_read(CONFIG_VERSION).unwrap().0, bytes);
+    let pin = "Emu-test-5762";
+    emu.set_pin(pin).unwrap();
+    for change in [VersionChange::Set([5, 8, 0]), VersionChange::UseDefault] {
+        let mut patch = Vec::new();
+        change.append(&mut patch);
+        let token = config_token(&emu, pin).unwrap();
+        emu.rs_key_config_write(&token, RSKEY_CFG_TARGET_PHY, &patch)
+            .unwrap();
+        let phy = emu.rs_key_config_read(RSKEY_CFG_TARGET_PHY).unwrap().0;
+        change.verify(&phy).unwrap();
+        assert_eq!(emu.rs_key_config_read(CONFIG_VERSION).unwrap().0, bytes);
+    }
 }
 
 #[test]

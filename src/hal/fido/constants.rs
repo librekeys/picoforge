@@ -634,7 +634,7 @@ pub enum MemoryResponseKey {
 // ══════════════════════════════════════════════════════════════════════════════
 //
 // The following constants are specific to RS-Key firmware. Some overlap with
-// pico-fido (RS-Key is a rust rewrite of pico-fido), but the Rescue applet AIDs and CTAPHID 0x41
+// pico-fido (RS-Key is a rust rewrite of pico-fido), but the Rescue applet AIDs and CTAP
 // vendor command are RS-Key additions.
 
 /// Vendor CBOR command opcode (pico-fido/RS-Key extension).
@@ -643,8 +643,10 @@ pub const CTAP_VENDOR_CBOR_CMD: u8 = 0xC1;
 /// Vendor config command opcode (pico-fido/RS-Key extension).
 pub const CTAP_VENDOR_CONFIG_CMD: u8 = 0xC2;
 
-/// RS-Key CTAPHID vendor command (0x41).
-pub const RSKEY_CTAPHID_VENDOR_CMD: u8 = 0x41;
+/// Inner CTAP commands inside CTAPHID_CBOR or the FIDO CCID applet.
+pub const RSKEY_VENDOR_LEGACY: u8 = 0x41;
+pub const RSKEY_VENDOR: u8 = 0x52;
+pub const RSKEY_VENDOR_RELEASE: u16 = 0x0c1b;
 
 /// RS-Key CONFIG_READ sub-command ID (0x0D).
 pub const RSKEY_CONFIG_READ: u8 = 0x0D;
@@ -652,7 +654,7 @@ pub const RSKEY_CONFIG_READ: u8 = 0x0D;
 /// RS-Key CONFIG_WRITE sub-command ID (0x0C).
 pub const RSKEY_CONFIG_WRITE: u8 = 0x0C;
 
-// RS-Key 0x41 vendor subcommands for seed backup, soft-lock, and the audit
+// RS-Key vendor subcommands for seed backup, soft-lock, and the audit
 // journal. Backup export/load and audit read/checkpoint are ACFG-gated
 // (PIN token or, absent a PIN, a physical touch); MSE / STATE / UNLOCK are not.
 /// MSE — ephemeral-ECDH channel setup for backup export/restore and unlock.
@@ -682,7 +684,7 @@ pub const RSKEY_VENDOR_AUDIT_CONFIG: u8 = 14;
 
 // authenticatorConfig VendorPrototype (0xFF) 64-bit IDs for the at-rest soft
 // lock: they wrap / restore the FIDO seed and so run over authenticatorConfig
-// (PIN required), not the 0x41 channel.
+// (PIN required), independently of the RS-Key vendor command.
 /// AUT_ENABLE — wrap the seed under a host lock key and erase the plaintext.
 pub const RSKEY_AUT_ENABLE: u64 = 0x03E4_3F56_B342_85E2;
 /// AUT_DISABLE — restore the plaintext seed (requires a prior unlock).
@@ -1062,7 +1064,8 @@ mod tests {
 
     #[test]
     fn test_rskey_vendor_cmd_value() {
-        assert_eq!(RSKEY_CTAPHID_VENDOR_CMD, 0x41);
+        assert_eq!(RSKEY_VENDOR_LEGACY, 0x41);
+        assert_eq!(RSKEY_VENDOR, 0x52);
     }
 
     // ── Shared protocol constants ────────────────────────────────────────────

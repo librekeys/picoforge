@@ -281,6 +281,7 @@ pub struct ConfigViewModel {
     pub(super) pid_input: Entity<InputState>,
     pub(super) product_name_input: Entity<InputState>,
     pub(super) manufacturer_input: Entity<InputState>,
+    pub(super) reported_version_input: Entity<InputState>,
     pub(super) led_gpio_input: Entity<InputState>,
     pub(super) led_driver_select: Entity<SelectState<Vec<DriverSelectOption>>>,
     pub(super) led_order_select: Entity<SelectState<Vec<OrderSelectOption>>>,
@@ -464,6 +465,10 @@ impl ConfigViewModel {
             .position(|p| *p == initial_preset)
             .unwrap_or(0);
 
+        let stored_version = config
+            .and_then(|c| c.firmware_report)
+            .map(|report| report.input_value())
+            .unwrap_or_default();
         let vendor_select = cx.new(|cx| {
             SelectState::new(
                 vendors,
@@ -477,6 +482,8 @@ impl ConfigViewModel {
         let pid_input = cx.new(|cx| InputState::new(window, cx).default_value(current_pid.clone()));
         let product_name_input =
             cx.new(|cx| InputState::new(window, cx).default_value(current_product_name.clone()));
+        let reported_version_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(stored_version));
         let manufacturer_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(tr!("config.vid_derived_default"))
@@ -555,6 +562,7 @@ impl ConfigViewModel {
             pid_input,
             product_name_input,
             manufacturer_input,
+            reported_version_input,
             led_gpio_input,
             led_driver_select,
             led_order_select,
@@ -599,6 +607,7 @@ impl ConfigViewModel {
         cx: &mut Context<Self>,
     ) {
         let expected_key = self.device.read(cx).status.as_ref().map(|s| s.identity());
+        let version_change = phy.as_ref().and_then(|settings| settings.reported_version);
 
         self.loading = true;
         cx.notify();
@@ -688,8 +697,17 @@ impl ConfigViewModel {
                         blocking::unblock(move || DeviceRepo::read_device_state_blocking().ok())
                             .await
                     {
-                        state = Some(s);
-                        break;
+                        let verified = version_change.is_none_or(|version| {
+                            expected_key == Some(s.status.identity())
+                                && s.status
+                                    .config
+                                    .firmware_report
+                                    .is_some_and(|report| report.stored == version.value())
+                        });
+                        if verified {
+                            state = Some(s);
+                            break;
+                        }
                     }
                     cx.background_executor()
                         .timer(POST_WRITE_READ_INTERVAL)
@@ -699,6 +717,15 @@ impl ConfigViewModel {
             } else {
                 None
             };
+
+            let result = result.and_then(|msg| {
+                if version_change.is_some() && fresh_state.is_none() {
+                    return Err(crate::error::PFError::Device(
+                        tr!("config.version_unverified").to_string(),
+                    ));
+                }
+                Ok(msg)
+            });
 
             let _ = weak_self.update(cx, |this, cx| {
                 this.loading = false;
@@ -985,7 +1012,23 @@ impl ConfigViewModel {
             final_enabled_usb_itf = self.enabled_usb_itf;
         }
 
+        let reported_version =
+            if let Some(report) = status.config.firmware_report.filter(|_| is_rskey) {
+                match report.change(&self.reported_version_input.read(cx).text().to_string()) {
+                    Ok(change) => change,
+                    Err(_) => {
+                        let handle = dialog::open_status_dialog(tr!("config.identity"), window, cx);
+                        let _ = handle.update(cx, |dialog, cx| {
+                            dialog.set_error(tr!("config.invalid_version").to_string(), cx)
+                        });
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
         let mut changes = AppConfigInput {
+            reported_version,
             vid: Some(vid),
             pid: Some(pid),
             product_name: Some(product_name),
@@ -1003,6 +1046,13 @@ impl ConfigViewModel {
             enabled_usb_itf: final_enabled_usb_itf,
             led_num,
         };
+        if reported_version.is_some() && !has_changes {
+            changes = AppConfigInput {
+                reported_version,
+                ..Default::default()
+            };
+            has_changes = true;
+        }
         if !is_rskey && method == DeviceMethod::Rescue {
             changes = changes.sdk_changes(&status.config);
         }
@@ -1139,6 +1189,10 @@ impl ConfigViewModel {
         let new_product = config
             .map(|c| c.product_name.clone())
             .unwrap_or_else(|| "My Key".into());
+        let new_version = config
+            .and_then(|c| c.firmware_report)
+            .map(|r| r.input_value())
+            .unwrap_or_default();
         let new_gpio = config
             .and_then(|c| c.led_gpio)
             .map(|g| g.to_string())
@@ -1198,6 +1252,8 @@ impl ConfigViewModel {
             .update(cx, |input, cx| input.set_value(new_pid, window, cx));
         self.product_name_input
             .update(cx, |input, cx| input.set_value(new_product, window, cx));
+        self.reported_version_input
+            .update(cx, |input, cx| input.set_value(new_version, window, cx));
         self.led_gpio_input
             .update(cx, |input, cx| input.set_value(new_gpio, window, cx));
         self.touch_timeout_input

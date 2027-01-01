@@ -13,5 +13,6 @@ pub mod firmwares;
 pub mod io;
 pub mod offboard;
 pub mod rescue;
+pub mod rskey_version;
 pub mod transport;
 pub mod types;
